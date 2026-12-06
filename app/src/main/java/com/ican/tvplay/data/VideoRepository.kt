@@ -6,6 +6,8 @@ import com.ican.tvplay.data.model.Episode
 import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.data.model.VideoCategory
+import com.ican.tvplay.data.model.VideoFilter
+import com.ican.tvplay.data.model.VideoFilterValue
 import com.ican.tvplay.data.remote.JxParser
 import com.ican.tvplay.data.remote.LoadedSite
 import com.ican.tvplay.data.remote.SpiderManager
@@ -36,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -67,6 +70,17 @@ data class PlaySource(
     val subs: List<com.ican.tvplay.player.core.SubItem> = emptyList(),
     /** 站点随播放一起下发的封面（fongmi Result.artwork）：纯音频源没有视频轨，由 PlayerView 把封面画成画面 */
     val artwork: String = "",
+    /** 站点随播放一起下发的可跳过片段（fongmi Result.skips）：片头/中段广告/片尾 */
+    val skips: List<com.ican.tvplay.data.model.SkipSegment> = emptyList(),
+    /** 站点给出的续播起点（fongmi Result.position，通常来自观看记录接口）：>0 时作为起播位置候选 */
+    val resumeMs: Long = 0L,
+    /** 站点返回的提示文案（fongmi Result.msg）：「请扫码」「需 VIP」等，非空说明这次没拿到可用地址 */
+    val msg: String = "",
+    /**
+     * 这条地址还需要二次解析才能播（fongmi Result.needParse / jx 分支）。
+     * 预加载据此放弃：后台跑一次解析可能拉起 WebView 或额外网络流程，代价不划算。
+     */
+    val needParse: Boolean = false,
 )
 
 /**
@@ -285,11 +299,12 @@ class VideoRepository(
             Log.d("Startup", "reload: homeContent begin")
             val homeJson = spiderManager.homeContent(spider, filter = true)
             val classes = parseClasses(homeJson)
-            Log.d("Startup", "reload: homeContent done classes=${classes.size}")
+            val filterMap = parseFilters(homeJson)
+            Log.d("Startup", "reload: homeContent done classes=${classes.size} filterTypes=${filterMap.size}")
             val rec = homeRecVideos(spider, homeJson)
             // 分类就绪后把上次落盘的首页数据读回内存（冷启动秒出）；先读盘再发布，避免旧的推荐卡片覆盖新抓的
             loadDiskCacheIntoMemory(loaded.site.key)
-            publishCategories(loaded.site.key, classes.map { it.toCategory() }, rec)
+            publishCategories(loaded.site.key, classes.map { it.toCategory(filterMap[it.typeId]) }, rec)
             Log.d("Startup", "reload: categories published size=${_categories.value.size} rec=${rec.size}")
         } else {
             // HTTP 采集站
@@ -617,11 +632,16 @@ class VideoRepository(
         }
     }
 
-    suspend fun getVideos(categoryId: String, refresh: Boolean = false): List<Video> {
+    suspend fun getVideos(
+        categoryId: String,
+        refresh: Boolean = false,
+        /** 分类筛选项（fongmi extend）；空表 = 站点默认 */
+        extend: Map<String, String> = emptyMap(),
+    ): List<Video> {
         ensureLoaded()
         val loaded = _currentSite.value ?: return emptyList()
         val cat = _categories.value.firstOrNull { it.id == categoryId } ?: return emptyList()
-        return loadCategoryVideos(loaded, cat, page = 1, refresh = refresh)
+        return loadCategoryVideos(loaded, cat, page = 1, refresh = refresh, extend = extend)
     }
 
     /**
@@ -814,12 +834,24 @@ class VideoRepository(
             val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
             Log.d(REPO_TAG, "playerContent url=${rawUrl.take(120)} parse=$parse jx=$jx headers=${headers.keys}")
             // parse=1/2 或 jx=1 → 需 jx 解析（很多 spider 返回的是解析页 URL 而非真实流）
-            val finalUrl = if (JxParser.needsParse(rawUrl, parse, jx)) {
+            val needParse = JxParser.needsParse(rawUrl, parse, jx)
+            val finalUrl = if (needParse) {
                 JxParser.resolve(rawUrl, headers).ifBlank { rawUrl }
             } else {
                 rawUrl
             }
-            PlaySource(url = finalUrl.ifBlank { fallbackUrl }, headers = headers, qualities = qualities, qualityPosition = pos)
+            // 站点提示文案（fongmi Result.msg）：非空说明这次没给出可用地址
+            val msg = obj["msg"]?.let { el ->
+                runCatching { el.jsonPrimitive.content }.getOrNull()
+            }?.trim().orEmpty()
+            PlaySource(
+                url = finalUrl.ifBlank { fallbackUrl },
+                headers = headers,
+                qualities = qualities,
+                qualityPosition = pos,
+                msg = msg,
+                needParse = needParse,
+            )
         }.onFailure { Log.e(REPO_TAG, "parse playerContent fail", it) }
             .getOrDefault(PlaySource(fallbackUrl, siteHeaders))
     }
@@ -831,14 +863,18 @@ class VideoRepository(
         cat: VideoCategory,
         page: Int,
         refresh: Boolean = false,
+        /** 分类筛选项；非默认条件时绕开首页缓存（筛选结果与站点默认列表不同源，混用会互相覆盖） */
+        extend: Map<String, String> = emptyMap(),
     ): List<Video> {
+        // 与站点默认等价的筛选（含站点 init 与空表）视为「默认态」，仍可走首屏缓存；
+        // 其余条件绕开缓存与落盘，真发一次 categoryContent。
+        val isDefaultExtend = extend == cat.defaultExtend()
         // 首页第一页走内存缓存（只有真正访问过的分类才在里面）；翻页不缓存。
-        // refresh=true（下拉刷新）绕开该缓存，真发一次 categoryContent（对齐 fongmi）。
-        val list = if (page == 1) {
+        val list = if (page == 1 && isDefaultExtend) {
             val key = "${loaded.site.key}|${cat.id}"
             // 空结果不入缓存：spider 未就绪 / 网络异常时取到空列表若被缓存，
             // 之后首页会一直命中空缓存（历史 bug：首次启动首页没有视频卡片）
-            (if (refresh) null else homeCache[key]) ?: fetchCategoryVideos(loaded, cat)
+            (if (refresh) null else homeCache[key]) ?: fetchCategoryVideos(loaded, cat, extend)
                 .also {
                     if (it.isNotEmpty()) {
                         homeCache[key] = it
@@ -847,7 +883,7 @@ class VideoRepository(
                     }
                 }
         } else {
-            fetchCategoryVideos(loaded, cat)
+            fetchCategoryVideos(loaded, cat, extend)
         }
         Log.d(
             REPO_TAG,
@@ -860,6 +896,8 @@ class VideoRepository(
     private suspend fun fetchCategoryVideos(
         loaded: LoadedSite,
         cat: VideoCategory,
+        /** 分类筛选项（fongmi Filter.key → 选中值）；空表 = 站点默认列表 */
+        extend: Map<String, String> = emptyMap(),
     ): List<Video> {
         // 「推荐」是虚拟分类，卡片只来自 homeContent 本地缓存；缓存未命中就返回空，绝不发 categoryContent
         if (cat.id == HOME_REC_CATEGORY_ID) return emptyList()
@@ -871,7 +909,7 @@ class VideoRepository(
                 loadMutex.withLock { }
                 currentSpider
             } ?: return emptyList()
-            val json = spiderManager.categoryContent(spider, cat.id, 1, filter = true)
+            val json = spiderManager.categoryContent(spider, cat.id, 1, filter = true, extend = extend)
             parseList(json).map { it.toVideo(cat) }
         } else {
             apiClient.categoryVideos(loaded.site, cat.id, 1).map { it.toVideo(cat) }
@@ -1018,8 +1056,60 @@ class VideoRepository(
         }.onFailure { Log.e(REPO_TAG, "parseClasses fail", it) }.getOrDefault(emptyList())
     }
 
+    /**
+     * homeContent 根级 `filters` 解析（对齐 fongmi gson/FilterAdapter）：
+     * 结构是 `{ type_id: [ {key,name,init,value:[{n,v}]} ] }`，某个 type_id 也可能直接给单个对象而不是数组。
+     * 返回值只保留 value 非空的维度，避免面板出现点了没反应的空行。
+     */
+    private fun parseFilters(json: String): Map<String, List<VideoFilter>> {
+        if (json.isBlank()) return emptyMap()
+        return runCatching {
+            val root = rawJson.parseToJsonElement(json).jsonObject
+            val obj = root["filters"] as? JsonObject ?: return emptyMap()
+            buildMap {
+                obj.forEach { (typeId, el) ->
+                    val list = when (el) {
+                        is JsonArray -> el.mapNotNull { parseFilter(it) }
+                        is JsonObject -> listOfNotNull(parseFilter(el))
+                        else -> emptyList()
+                    }.filter { it.key.isNotBlank() && it.value.isNotEmpty() }
+                    if (list.isNotEmpty()) put(typeId, list)
+                }
+            }
+        }.onFailure { Log.e(REPO_TAG, "parseFilters fail", it) }.getOrDefault(emptyMap())
+    }
+
+    private fun parseFilter(el: JsonElement): VideoFilter? {
+        val obj = el as? JsonObject ?: return null
+        val values = (obj["value"] as? JsonArray).orEmpty().mapNotNull { v ->
+            val vo = v as? JsonObject ?: return@mapNotNull null
+            VideoFilterValue(
+                n = (vo["n"] as? JsonPrimitive)?.content.orEmpty(),
+                v = (vo["v"] as? JsonPrimitive)?.content.orEmpty(),
+            )
+        }
+        return VideoFilter(
+            key = (obj["key"] as? JsonPrimitive)?.content.orEmpty(),
+            name = (obj["name"] as? JsonPrimitive)?.content.orEmpty(),
+            init = (obj["init"] as? JsonPrimitive)?.content,
+            value = values,
+        )
+    }
+
+    /**
+     * 分类的「站点默认筛选」（对齐 fongmi：进分类时用各维度声明的 init 作为默认 extend）。
+     * 没声明 init 的维度不出现在返回表里，等于该维度不传。
+     */
+    fun defaultExtend(categoryId: String): Map<String, String> =
+        _categories.value.firstOrNull { it.id == categoryId }?.defaultExtend().orEmpty()
+
+    private fun VideoCategory.defaultExtend(): Map<String, String> =
+        filters.mapNotNull { f ->
+            f.init?.takeIf { it.isNotBlank() }?.let { f.key to it }
+        }.toMap()
+
     /** 分类模型映射：带上 fongmi Class.getStyle 的卡片样式（分类自己声明的样式优先于站点样式之外的那一层） */
-    private fun VodClass.toCategory(): VideoCategory {
+    private fun VodClass.toCategory(filters: List<VideoFilter>? = null): VideoCategory {
         val st = cardStyle()
         return VideoCategory(
             id = typeId,
@@ -1027,6 +1117,7 @@ class VideoRepository(
             typeFlag = typeFlag,
             cardStyleType = st?.normalizedType().orEmpty(),
             cardStyleRatio = st?.effectiveRatio() ?: 0f,
+            filters = filters.orEmpty(),
         )
     }
 

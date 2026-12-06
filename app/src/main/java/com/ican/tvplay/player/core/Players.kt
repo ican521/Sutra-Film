@@ -15,9 +15,10 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,6 +33,8 @@ import androidx.media3.exoplayer.upstream.Allocator
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.mpvplayer.MpvPlayer
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
@@ -135,6 +138,10 @@ object Players {
         val isoSource: Boolean = false,
         /** HDR 片源粘滞标志：true 时 PlayerScreen 强制用 surface_view 直通（本次播放内保持，换源/切集重置） */
         val forceSurface: Boolean = false,
+        /** 错误建议动作（[ErrorAction.label]，空 = 无建议）：错误页据此给一键按钮，不只是甩一句失败原因 */
+        val errorAction: String = "",
+        /** 站源给的「中段可跳过」提示（广告/前情）：非空时播放页显示跳过按钮 */
+        val middleSkip: com.ican.tvplay.data.model.SkipSegment? = null,
     )
 
     /** 视频信息面板的数据快照：只取当前媒体轨的编码参数（标题/内核/网速这类界面可见项不重复展示） */
@@ -299,11 +306,89 @@ object Players {
 
     private val handler = Handler(Looper.getMainLooper())
 
-    /** 带宽计：用于缓冲时实时网速显示 */
+    /**
+     * 播放专用 OkHttp 客户端。换成 OkHttp 数据源是因为 jar 本地代理会给「200 + 全量
+     * Content-Length + Transfer-Encoding: chunked」这种自相矛盾的响应：HttpURLConnection
+     * 按全量长度算 bytesToRead，读完即判连接异常，mkv 绝对偏移解析随之错位（Invalid integer
+     * size）。OkHttp 对 chunked 报 contentLength=-1，读到 EOF 即止，与蜂米一致。
+     * 超时对齐 fongmi（catvod OkHttp.TIMEOUT = 30s）：网盘转存任务未完成时本地代理
+     * 可能十几二十秒才吐首字节，8~15 秒就判超时会把「慢」当成「坏」，直接触发容器解析失败。
+     *
+     * 播放与预加载共用这一个实例（对齐 fongmi：两条路径同走 ExoMediaSourceFactory 的那一套
+     * OkHttp）：预加载是唯一往缓存写入的路径，若它用另一套 HTTP 栈，对畸形 chunked 响应的
+     * 处理不同步，写进缓存的就是坏数据，播放读缓存时 mkv 按绝对偏移解析直接错位。
+     */
+    internal val okHttpClient: okhttp3.OkHttpClient by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            // 同一 host 同时只放 1 个请求：jar 的 /proxy/play/ 不幂等，收到并发请求会把
+            // sharepage/save 挤在一起，返回残缺数据（实测 read=0/1/63 字节就 EOF）。
+            // seek 时 media3 会 cancel 旧 connect，队列能立刻让位，不会互相等死。
+            .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 1 })
+            .build()
+    }
+
+    /**
+     * 本地代理源（jar 的 NanoHTTPD `127.0.0.1:6677/proxy/play/`）专用重试策略。
+     *
+     * 那个代理在单条连接连续传 20~30MB 后会内部 NPE（`Attempt to read from null array`，
+     * 栈顶在 `com.github.catvod.spider.merge.sU.i`）并掐断连接，服务端侧报
+     * `Communication with the client broken, or an bug in the handler code`。这是 jar 的 bug，
+     * 客户端改不了，但能决定断线之后怎么接：
+     *
+     * - 默认策略对媒体数据只重试 [DefaultLoadErrorHandlingPolicy.DEFAULT_MIN_LOADABLE_RETRY_COUNT]
+     *   次（3 次），三次都撞在同一段就判 FATAL，播放页直接停住——这正是「网速可以但卡住」的真相；
+     * - 这里提到 20 次、退避固定 500ms：每次断线都从已加载到的位置重新 open 续读，代价是
+     *   崩一次卡半秒，但能一直播下去。
+     *
+     * 只挂在本地代理源上，普通 HTTP/HLS 源仍走 media3 默认策略。
+     */
+    private val localProxyRetryPolicy: LoadErrorHandlingPolicy =
+        object : DefaultLoadErrorHandlingPolicy(20) {
+            override fun getRetryDelayMsFor(
+                loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo,
+            ): Long {
+                // ParserException：断线后 ExtractingLoadable 用「已消费字节数」续读，
+                // 这个位置不对齐 mp4 的 stco chunk 起点（实测差 7KB~55KB），Mp4Extractor
+                // 找不到 sample 边界必然再抛同一个异常。原地重试只会在同一错位点空转，
+                // 直接放弃，交给 handleError 按 chunk 边界重新定位。
+                if (loadErrorInfo.exception is ParserException) return C.TIME_UNSET
+                return 500L
+            }
+        }
+
+    /** 带宽计：仍保留给 media3 做码率估计，但不再驱动 UI 网速显示 */
     private var bandwidthMeter: DefaultBandwidthMeter? = null
-    private val bandwidthListener = BandwidthMeter.EventListener { elapsedMs, bytesTransferred, bitrateEstimate ->
-        // 用本次采样实际速率（bytes/ms → bps）作为实时网速，比估计带宽更贴近瞬时速度
-        val bps = if (elapsedMs > 0) bytesTransferred * 8 * 1000 / elapsedMs else bitrateEstimate
+    private val bandwidthListener = BandwidthMeter.EventListener { _, _, _ -> }
+
+    /**
+     * UI 网速显示（对齐蜂米 `Traffic.getSpeed()`）：用 `TrafficStats.getUidRxBytes(本 App uid)`
+     * 按 1 秒差值算，统计的是整个进程的真实接收字节（jar 从网盘拉的、接口、封面图都算），
+     * 与系统状态栏同源，只是范围限定在本 App。
+     *
+     * 之前用 media3 的 BandwidthMeter：它只统计播放器从数据源读到的字节。走本地代理时
+     * 读的是 127.0.0.1，读多快取决于代理里攒了多少，和真实下载完全脱节，所以会和状态栏对不上。
+     */
+    private var lastTrafficRx = -1L
+    private var lastTrafficMs = 0L
+
+    private fun updateTrafficSpeed() {
+        val rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
+        if (rx < 0L) return  // TrafficStats.UNSUPPORTED
+        val now = System.currentTimeMillis()
+        if (lastTrafficRx < 0) {
+            lastTrafficRx = rx
+            lastTrafficMs = now
+            return
+        }
+        val dt = now - lastTrafficMs
+        if (dt < 1000L) return
+        val bps = ((rx - lastTrafficRx).coerceAtLeast(0L)) * 8 * 1000 / dt
+        lastTrafficRx = rx
+        lastTrafficMs = now
         if (_state.value.networkSpeedBps != bps) {
             _state.value = _state.value.copy(networkSpeedBps = bps)
         }
@@ -338,6 +423,28 @@ object Players {
     private var appContext: Context? = null
     private var currentSpec: PlaySpec? = null
     private var retryCount = 0
+
+    /** 本地代理源「续读错位」最多重定位几次；超了就走原有 m3u8/format=null 回退 */
+    private const val MAX_PROXY_RESEK = 12
+
+    /** 本地代理源 seek 合并窗口：窗口内的多次拖动只保留最后一次，避免连发请求打爆 jar */
+    private const val PROXY_SEEK_GAP_MS = 1200L
+
+    /**
+     * 本地代理源「续读错位」重定位次数。
+     * 独立于 [retryCount]，否则长片每断一次就吃掉 2 次额度，几次就走到错误页。
+     */
+    private var proxyReseekCount = 0
+
+    /** 当前这一集的可跳过片段（站源下发，pipe：opening/middle/ending） */
+    private var skipSegments: List<com.ican.tvplay.data.model.SkipSegment> = emptyList()
+
+    /** 已自动跳过的中段片段（同一次播放内不重复提示/不重复 seek） */
+    private val skippedMiddle = mutableSetOf<String>()
+
+    /** 设置仓库（预加载/缓存开关都从这里读；拿不到就按「关闭」处理，绝不崩） */
+    private fun settings(): com.ican.tvplay.data.SettingsRepository? =
+        runCatching { (appContext as? TvPlayApplication)?.container?.settingsRepository }.getOrNull()
 
     /** 字幕字号倍率（持久化设置，绑定视图 / 修改时应用到 SubtitleView） */
     private var subtitleScale = 1.0f
@@ -615,6 +722,7 @@ object Players {
                     bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
                 )
             }
+            updateTrafficSpeed()
             // 后台续播（页面已退出）时的片尾自动切下一集；页面存活时由 PlayerScreen 负责
             val ctx = playbackContext
             if (uiEpisodeNavigator == null && ctx != null && ctx.endingMs > 0 &&
@@ -623,6 +731,17 @@ object Players {
             ) {
                 autoNextFired = true
                 skipEpisode(+1)
+            }
+            // 中段（广告/前情提要）提示：进入片段区间就亮「跳过」按钮，离开区间/跳过一次后自动收起。
+            // 只提示不自动跳：站源标注的区间不一定准，硬跳可能吃掉正片。
+            if (skipSegments.isNotEmpty()) {
+                val pos = p.currentPosition
+                val active = skipSegments.firstOrNull {
+                    it.isMiddle && it.contains(pos) && segmentKey(it) !in skippedMiddle
+                }
+                if (active != _state.value.middleSkip) {
+                    _state.value = _state.value.copy(middleSkip = active)
+                }
             }
             handler.postDelayed(this, 500L)
         }
@@ -755,11 +874,17 @@ object Players {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "onPlayerError [retry=$retryCount]: ${error.errorCodeName}", error)
+            PlaybackLog.record(TAG, "playerError code=${error.errorCodeName} retry=$retryCount url=${currentSpec?.url?.take(160)}")
             if (handleError(error)) {
-                _state.value = _state.value.copy(error = null)  // 重试成功后清掉错误提示
+                _state.value = _state.value.copy(error = null, errorAction = "")  // 重试成功后清掉错误提示
                 return
             }
-            _state.value = _state.value.copy(error = describeError(error))
+            // 错误归一化：文案 + 建议动作一起给 UI，错误页可以把动作做成按钮
+            val guide = PlaybackErrorCatalog.guideOf(error)
+            _state.value = _state.value.copy(
+                error = guide.message,
+                errorAction = if (guide.action == ErrorAction.NONE) "" else guide.action.label,
+            )
         }
     }
 
@@ -835,6 +960,12 @@ object Players {
         val token = ++startToken
         currentSpec = spec
         retryCount = 0  // 新源重置错误计数
+        proxyReseekCount = 0  // 新源重置「续读错位」重定位计数
+        lastTrafficRx = -1L   // 新源重置网速采样基准
+        lastTrafficMs = 0L
+        handler.removeCallbacks(seekPump)  // 丢弃上一集排队的 seek
+        pendingSeekMs = -1L
+        lastProxySeekMs = 0L
         // 新源重置视频信息面板的解码器/丢帧（上一集的解码器名不能留到新一集）
         videoDecoderName = null
         droppedVideoFrames = 0
@@ -858,7 +989,7 @@ object Players {
             startResolved(spec, startPositionMs)
             return
         }
-        val inferred = spec.format ?: ContentTypeProbe.fromUrl(spec.url)
+        val inferred = spec.format ?: ContentTypeProbe.infer(spec.url)
         val needProbe = inferred == null && _state.value.kernel == Kernel.EXO &&
             (spec.url.startsWith("http://") || spec.url.startsWith("https://"))
         if (!needProbe) {
@@ -1090,7 +1221,13 @@ object Players {
     /** 播放页解析阶段（spider playerContent / jx 二次解析）致命错误上报：转错误页提示而不是崩溃 */
     fun notifyError(message: String) {
         Log.e(TAG, "notifyError: $message")
-        _state.value = _state.value.copy(error = message, switching = false)
+        PlaybackLog.record(TAG, "notifyError $message")
+        // 解析阶段的失败基本都是「这个地址/线路不通」，默认建议换线路
+        _state.value = _state.value.copy(
+            error = message,
+            errorAction = ErrorAction.SWITCH_LINE.label,
+            switching = false,
+        )
     }
 
     /**
@@ -1124,6 +1261,8 @@ object Players {
             switching = false,
             ready = false,
             error = message,
+            errorAction = "",
+            middleSkip = null,
         )
     }
 
@@ -1133,7 +1272,9 @@ object Players {
      * 若不丢弃会把正在播放的好源切走，并引发换线/换站循环。
      */
     fun clearError() {
-        if (_state.value.error != null) _state.value = _state.value.copy(error = null)
+        if (_state.value.error != null || _state.value.errorAction.isNotEmpty()) {
+            _state.value = _state.value.copy(error = null, errorAction = "")
+        }
     }
 
     /** 退出播放页但继续后台播放（保活开关开启）：解绑视图，播放器保持，转交前台服务 */
@@ -1150,6 +1291,14 @@ object Players {
         offsetApplyJob = null
         startToken++
         handler.removeCallbacks(ticker)
+        handler.removeCallbacks(seekPump)
+        pendingSeekMs = -1L
+        // 退出播放：停预加载（缓存实例保留，下次进播放页直接命中已缓存片段）
+        cancelPreload()
+        // 预加载解析出来的下一集地址一并丢弃：退出后可能换片/换线路，留着只会占着一条过期直链
+        PlaySourceCache.clear()
+        skippedMiddle.clear()
+        skipSegments = emptyList()
         bandwidthMeter?.removeEventListener(bandwidthListener)
         bandwidthMeter = null
         playerView?.player = null
@@ -1162,6 +1311,9 @@ object Players {
         player = null
         tieredLoadControl = null
         currentSpec = null
+        // 播放器已释放，此时才安全按「设置里的新缓存上限」重建实例：
+        // 用户改完档位当场没生效的，会在这里落到下一次播放
+        appContext?.let { ctx -> settings()?.let { s -> PlaybackCache.onLimitChanged(ctx, s.playerCacheMb.value) } }
         appContext = null
         playbackContext = null
         autoNextFired = false
@@ -1169,7 +1321,7 @@ object Players {
         _state.value = _state.value.copy(
             ready = false, playing = false, buffering = false, switching = false,
             audioTracks = emptyList(), textTracks = emptyList(),
-            subtitleOffsetMs = 0L, error = null,
+            subtitleOffsetMs = 0L, error = null, errorAction = "", middleSkip = null,
             networkSpeedBps = 0L,
         )
         _progress.value = ProgressState()
@@ -1201,7 +1353,40 @@ object Players {
 
     fun seekTo(positionMs: Long) {
         val dur = durationMs().takeIf { it > 0 } ?: Long.MAX_VALUE
-        player?.seekTo(positionMs.coerceIn(0L, dur))
+        val target = positionMs.coerceIn(0L, dur)
+        val p = player ?: return
+        val isProxy = currentSpec?.let { PlaybackCache.isLocalProxy(it.url) } == true
+        if (!isProxy) {
+            p.seekTo(target)
+            return
+        }
+        // 本地代理源：jar 的 /proxy/play/ 每次 Range 请求都要重新 sharepage/save，
+        // 连发会返回残缺数据（实测 read=0/1/63 字节就 EOF，随后 moov 解析出垃圾偏移）。
+        // 这里把 1.2s 内的多次 seek 合并成最后一次，保证每个请求都能独占代理。
+        val now = android.os.SystemClock.elapsedRealtime()
+        val since = now - lastProxySeekMs
+        if (since >= PROXY_SEEK_GAP_MS) {
+            lastProxySeekMs = now
+            pendingSeekMs = -1L
+            p.seekTo(target)
+        } else {
+            pendingSeekMs = target
+            handler.removeCallbacks(seekPump)
+            handler.postDelayed(seekPump, PROXY_SEEK_GAP_MS - since)
+            Log.d(TAG, "proxy seek queued target=$target wait=${PROXY_SEEK_GAP_MS - since}ms")
+        }
+    }
+
+    /** 节流队列里待执行的那一次 seek；<0 表示没有 */
+    private var pendingSeekMs = -1L
+    private var lastProxySeekMs = 0L
+
+    private val seekPump = Runnable {
+        val target = pendingSeekMs
+        if (target < 0L) return@Runnable
+        pendingSeekMs = -1L
+        lastProxySeekMs = android.os.SystemClock.elapsedRealtime()
+        player?.seekTo(target)
     }
 
     fun setSpeed(speed: Float) {
@@ -1524,6 +1709,11 @@ object Players {
     private fun buildExoPlayer(ctx: Context, decode: Decode, tier: BufferTier): ExoPlayer {
         val renderersFactory = DefaultRenderersFactory(ctx)
             .setEnableDecoderFallback(true)
+            // 解码器预热（仿 fongmi ExoUtil.buildRenderersFactory 的同名开关）：
+            // 起播前把 MediaCodec 实例先建好，省掉首帧前的解码器初始化等待；设置里可关。
+            .experimentalSetEnableMediaCodecVideoRendererPrewarming(
+                settings()?.playerDecoderPrewarm?.value ?: true,
+            )
             .setExtensionRendererMode(
                 when (decode) {
                     Decode.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
@@ -1566,6 +1756,44 @@ object Players {
                     true,
                 )
                 setHandleAudioBecomingNoisy(true)
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    // 拖动崩排查：记录数据源每次 open 的字节位置与实际收到的字节数。
+                    // mkv 的 Cluster 位置靠绝对偏移，只要 position 与实收字节错开，EBML 就会读到非法长度。
+                    addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                        override fun onLoadStarted(
+                            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                        ) {
+                            val ds = loadEventInfo.dataSpec
+                            Log.d("LoadTrace", "open pos=${ds.position} len=${ds.length}")
+                        }
+
+                        override fun onLoadCompleted(
+                            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                        ) {
+                            Log.d(
+                                "LoadTrace",
+                                "done pos=${loadEventInfo.dataSpec.position} bytes=${loadEventInfo.bytesLoaded} ms=${loadEventInfo.loadDurationMs}",
+                            )
+                        }
+
+                        override fun onLoadError(
+                            eventTime: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime,
+                            loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                            mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData,
+                            error: java.io.IOException,
+                            wasCanceled: Boolean,
+                        ) {
+                            Log.d(
+                                "LoadTrace",
+                                "err pos=${loadEventInfo.dataSpec.position} canceled=$wasCanceled ${error.javaClass.simpleName}",
+                            )
+                        }
+                    })
+                }
                 if (com.ican.tvplay.BuildConfig.DEBUG) {
                     // 字幕链路诊断：确认外挂字幕是否真正发起加载/读取成功/产生 cues
                     addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
@@ -1627,6 +1855,86 @@ object Players {
             }
     }
 
+    /**
+     * 播放/预加载共用的数据源链（仿 fongmi ExoMediaSourceFactory.createDataSourceFactory）：
+     * DefaultDataSource 负责 http/content/file 三种协议分发（外挂字幕的 content:// 不能走 HttpDataSource），
+     * 外层再包一层 CacheDataSource —— 命中磁盘直接出画，未命中回源并顺手缓存。
+     * 缓存上限取设置值，设置为 0 时 [PlaybackCache.wrap] 原样返回上游，等于不启用。
+     */
+    private fun buildDataSource(
+        ctx: Context,
+        headers: Map<String, String>,
+        url: String,
+    ): DataSource.Factory {
+        val httpDs = OkHttpDataSource.Factory(okHttpClient)
+            .setDefaultRequestProperties(headers)
+        val upstream = DefaultDataSource.Factory(ctx, httpDs)
+        // 本机代理源（jar 的 /proxy/play/）不能进 CacheDataSource：
+        // 那个地址不幂等——jar 收到第二个请求会重新 sharepage/save 转存一次再取一条新直链，
+        // 同一 URL 在不同时刻返回的字节来自不同副本。CacheDataSource 会把一次长读切成多段、
+        // 每段重开一次连接，拼接处跨了副本，mkv 按绝对偏移解析 EBML 就读到非法长度
+        // （Invalid integer size），表现为拖动两三次后黑屏卡死。这类源退回「一次长连接读到底」。
+        if (PlaybackCache.isLocalProxy(url)) {
+            Log.i(TAG, "dataSource direct: local proxy, cache skipped url=${url.take(100)}")
+            return upstream
+        }
+        val cacheMb = settings()?.playerCacheMb?.value ?: 0
+        return PlaybackCache.wrap(upstream, ctx, cacheMb)
+    }
+
+    /**
+     * 预加载下一集开头（仿 fongmi ExoPlayerSession 的 DefaultPreloadManager）：
+     * 只对直链源生效。spider jar 的 playerContent 可能弹扫码窗、也可能一次拉几十 MB 清单，
+     * 由调用方判断「这一集能不能便宜地拿到地址」后再调，播放器这边不再二次判断。
+     */
+    fun preloadNextEpisode(key: String, spec: PlaySpec, format: String? = null) {
+        val ctx = appContext ?: return
+        val s = settings() ?: return
+        if (!s.playerPreloadNext.value) return
+        // 本机代理源每次请求都会重新转存网盘取新直链，写进缓存的分片和播放时读到的不是同一份数据，
+        // 预加载不但没用还会污染缓存，直接跳过。
+        if (PlaybackCache.isLocalProxy(spec.url)) {
+            Log.i(TAG, "preload skip: local proxy url=${spec.url.take(100)}")
+            return
+        }
+        EpisodePreloader.preload(
+            context = ctx,
+            key = key,
+            url = spec.url,
+            headers = MediaItemFactory.checkUa(spec.headers),
+            format = format ?: ContentTypeProbe.infer(spec.url),
+            cacheMb = s.playerCacheMb.value,
+        )
+    }
+
+    /** 取消预加载：切集/退出时立刻把带宽让给正在播的这一集 */
+    fun cancelPreload() {
+        EpisodePreloader.cancel()
+    }
+
+    /**
+     * 载入这一集的可跳过片段（站源下发的 skips）。
+     * 片头/片尾由播放页换算成既有的 openingMs/endingMs 走老逻辑，这里只负责中段提示。
+     */
+    fun setSkipSegments(segments: List<com.ican.tvplay.data.model.SkipSegment>) {
+        skipSegments = segments.filter { it.isValid() }
+        skippedMiddle.clear()
+        if (_state.value.middleSkip != null) _state.value = _state.value.copy(middleSkip = null)
+        PlaybackLog.record(TAG, "skipSegments=${skipSegments.size}")
+    }
+
+    /** 跳过当前中段（广告/前情提要）：跳到片段结尾，并记下本集不再提示 */
+    fun skipMiddleSegment() {
+        val seg = _state.value.middleSkip ?: return
+        skippedMiddle += segmentKey(seg)
+        PlaybackLog.record(TAG, "skip middle ${seg.startMs}-${seg.endMs}")
+        seekTo(seg.endMs)
+        _state.value = _state.value.copy(middleSkip = null)
+    }
+
+    private fun segmentKey(seg: com.ican.tvplay.data.model.SkipSegment): String =
+        "${seg.type}:${seg.startMs}:${seg.endMs}"
+
     /** 仿 fongmi LangUtil.getPreferredTextLanguages：按系统语言生成首选字幕语言列表 */
     private fun preferredTextLanguages(): Array<String> {
         val locale = java.util.Locale.getDefault()
@@ -1637,6 +1945,12 @@ object Players {
 
     private fun startInternal(p: Player, spec: PlaySpec, positionMs: Long) {
         Log.d(TAG, "startInternal kernel=${_state.value.kernel} url=${spec.url.take(120)} headers=${spec.headers.keys}")
+        appContext?.let { PlaybackLog.init(it) }
+        PlaybackLog.record(TAG, "start kernel=${_state.value.kernel} decode=${_state.value.decode} pos=$positionMs url=${spec.url.take(160)}")
+        cancelPreload()   // 新一集开播：先停掉上一轮「下一集预加载」，把带宽让出来
+        skipSegments = emptyList()
+        skippedMiddle.clear()
+        if (_state.value.middleSkip != null) _state.value = _state.value.copy(middleSkip = null)
         autoNextFired = false   // 新一集重新武装后台片尾自动切集
         // 换源前先 stop 释放上一个 MediaSource，避免资源冲突导致无声/崩溃
         p.stop()
@@ -1666,17 +1980,15 @@ object Players {
         if (p is ExoPlayer) {
             val ctx = appContext
             if (ctx != null) {
-                // EXO：http(s) 走 DefaultHttpDataSource 注入 UA/headers；content/file 由 DefaultDataSource 分发，
-                // 避免外挂字幕 content:// 被 HttpDataSource 当成 http 打开（unknown protocol: content）。
-                val httpDs = DefaultHttpDataSource.Factory()
-                    .setDefaultRequestProperties(headers)
-                    .setAllowCrossProtocolRedirects(true)
-                val ds = DefaultDataSource.Factory(ctx, httpDs)
-                p.setMediaSource(
-                    DefaultMediaSourceFactory(ds)
-                        .setSubtitleParserFactory(SubtitleOffsetParserFactory { _state.value.subtitleOffsetMs })
-                        .createMediaSource(item),
-                )
+                val ds = buildDataSource(ctx, headers, spec.url)
+                val msFactory = DefaultMediaSourceFactory(ds)
+                    .setSubtitleParserFactory(SubtitleOffsetParserFactory { _state.value.subtitleOffsetMs })
+                // 本地代理源：jar 的 NanoHTTPD 单连接传 ~20-30MB 后会内部 NPE 掐连接，
+                // 默认只重试 3 次就 FATAL。换成 20 次 + 500ms 退避，断线后从已读位置续上。
+                if (PlaybackCache.isLocalProxy(spec.url)) {
+                    msFactory.setLoadErrorHandlingPolicy(localProxyRetryPolicy)
+                }
+                p.setMediaSource(msFactory.createMediaSource(item))
             } else {
                 p.setMediaItem(item)
             }
@@ -1734,6 +2046,32 @@ object Players {
 
     /** 错误回退（仿 fongmi ExoPlayerEngine.handleError）：解码失败→自动切软解；容器解析失败→改 mimeType 重试 */
     private fun handleError(e: PlaybackException): Boolean {
+        // 本地代理源 + 容器解析失败：实测必然是 ExtractingLoadable 的续读位置落在
+        // mp4 chunk 中间（stco 37139 个起点之外），Mp4Extractor 从 chunk 腰部开始
+        // 找不到 sample 边界。原地重试无意义，改用 seekTo 让 ProgressiveMediaPeriod
+        // 重新问 seekMap，按 stco 算出的真实 chunk 起点重开——比重建 MediaSource 轻，
+        // 也不会退回 00:00（用户之前踩过 FLAG_DISABLE_SEEK 那个坑）。
+        if (e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED) {
+            val spec = currentSpec
+            val p = player
+            if (spec != null && p != null &&
+                PlaybackCache.isLocalProxy(spec.url) &&
+                proxyReseekCount < MAX_PROXY_RESEK
+            ) {
+                proxyReseekCount++
+                val pos = p.currentPosition.takeIf { it > 0L } ?: _progress.value.positionMs
+                Log.w(
+                    TAG,
+                    "proxy chunk-misaligned parse error, reseek pos=$pos (${proxyReseekCount}/$MAX_PROXY_RESEK)",
+                )
+                PlaybackLog.record(TAG, "proxyReseek pos=$pos try=$proxyReseekCount")
+                val ok = runCatching {
+                    p.seekTo(pos)
+                    p.prepare()
+                }.onFailure { Log.e(TAG, "proxy reseek fail", it) }.isSuccess
+                if (ok) return true
+            }
+        }
         if (retryCount >= 2) return false
         when (e.errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
@@ -1751,7 +2089,21 @@ object Players {
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             -> {
                 val spec = currentSpec ?: return false
+                // 已是 HLS 就没得再换
                 if (spec.format == MimeTypes.APPLICATION_M3U8) return false
+                // 网盘源常把 mkv 挂 .mp4 后缀，format 标成 VIDEO_MP4。这种源改成 m3u8 必然
+                // MANIFEST_MALFORMED，白烧一轮；直接抹掉 format 让 media3 重新嗅探重开。
+                // 这条恢复路径正是 b4c4dd1 平板版「连续拖动不崩」的原因：容器报错后靠
+                // format=null 在当前位置续上，而不是直接黑屏退出。
+                if (spec.format == MimeTypes.VIDEO_MP4) {
+                    retryCount++
+                    val p = player ?: return false
+                    currentSpec = spec.copy(format = null)
+                    Log.w(TAG, "container error, retry without mimeType (mp4) pos=${p.currentPosition}")
+                    return runCatching { startInternal(p, currentSpec!!, p.currentPosition) }
+                        .onFailure { Log.e(TAG, "retry without mimeType fail", it); notifyError(describeError(it)) }
+                        .isSuccess
+                }
                 retryCount++
                 Log.w(TAG, "container error, retry as m3u8")
                 currentSpec = spec.copy(format = MimeTypes.APPLICATION_M3U8)
@@ -1778,62 +2130,31 @@ object Players {
                 player?.prepare()
                 return true
             }
+            // 本地代理源的重试次数耗尽（jar 的 NanoHTTPD 反复 NPE 掐连接）：
+            // 再做一次整源重开，从当前播放位置续上，而不是把播放页停在错误页。
+            // 普通源不受影响，仍按默认策略报错。
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            -> {
+                val spec = currentSpec ?: return false
+                if (!PlaybackCache.isLocalProxy(spec.url)) return false
+                retryCount++
+                val p = player ?: return false
+                Log.w(TAG, "proxy connection lost, restart at pos=${p.currentPosition}")
+                return runCatching { startInternal(p, spec, p.currentPosition) }
+                    .onFailure { Log.e(TAG, "proxy restart fail", it); notifyError(describeError(it)) }
+                    .isSuccess
+            }
         }
         return false
     }
 
     /**
      * 把任意播放/解析异常归类成用户可读的具体中文提示。
-     * 先沿 cause 链识别网络层具体异常（HTTP 状态码/DNS/超时/内容类型/解析器），
-     * 再按 PlaybackException.errorCode 兜底。
+     * 归类规则统一放在 [PlaybackErrorCatalog]（同一份规则还给出「建议动作」），
+     * 这里只取文案，避免两处逻辑各改一半。
      */
-    private fun describeError(t: Throwable): String {
-        var c: Throwable? = t
-        while (c != null) {
-            when (c) {
-                is HttpDataSource.InvalidResponseCodeException -> return when (c.responseCode) {
-                    401, 403 -> "视频地址鉴权失败（HTTP ${c.responseCode}），该站源可能需要权限、Cookie 或已失效"
-                    404 -> "视频地址不存在（HTTP 404），该资源可能已下架"
-                    in 500..599 -> "源站服务器异常（HTTP ${c.responseCode}），请稍后重试或切换站源"
-                    else -> "源站拒绝访问（HTTP ${c.responseCode}），请切换线路或站源"
-                }
-                is UnknownHostException -> return "无法连接视频源站（域名解析失败），请检查网络后重试"
-                is SocketTimeoutException -> return "连接视频源站超时，请切换网络或站源后重试"
-                is ParserException -> return "视频内容解析失败，地址可能已失效或不是真实播放地址"
-                is ClassNotFoundException, is NoClassDefFoundError ->
-                    return "当前视频格式缺少播放组件支持，请更新 App 后重试"
-            }
-            c = c.cause
-        }
-        val pe = t as? PlaybackException
-        return when (pe?.errorCode) {
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-            -> "网络连接失败，请检查网络或稍后重试"
-            PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE ->
-                "返回内容不是视频流（可能是网页或验证页），该站源解析失败"
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS ->
-                "源站拒绝访问该视频地址，请切换线路或站源"
-            PlaybackException.ERROR_CODE_IO_NO_PERMISSION ->
-                "没有网络访问权限，请检查 App 联网设置"
-            PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED ->
-                "该站源使用不安全的明文 HTTP 地址，无法播放"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
-            -> "当前视频格式暂不支持，请切换线路或站源"
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
-            -> "视频数据损坏或地址已失效，请切换线路重试"
-            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-            PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            -> "视频解码失败，可在播放菜单切换为软解后重试"
-            PlaybackException.ERROR_CODE_TIMEOUT -> "视频加载超时，请切换网络或站源后重试"
-            else -> pe?.errorCodeName?.let { "播放失败：$it" }
-                ?: (t.message?.takeIf { it.isNotBlank() }?.let { "播放失败：${it.take(60)}" }
-                    ?: "播放失败，请切换线路或站源重试")
-        }
-    }
+    private fun describeError(t: Throwable): String = PlaybackErrorCatalog.guideOf(t).message
 
     private fun collectOptions(tracks: Tracks, trackType: @C.TrackType Int): List<TrackOption> {
         val nameProvider = androidx.media3.ui.DefaultTrackNameProvider(

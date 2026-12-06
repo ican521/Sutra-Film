@@ -213,12 +213,20 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     /**
      * 按分类 id 独立取该分类下视频（每页独立加载，不依赖 selectedCategory 选中态）。
      * [refresh] 为 true（下拉刷新）时跳过已访问缓存，真发一次 spider categoryContent（对齐 fongmi）。
+     * [extend] 为分类筛选项（fongmi Filter.key → 选中值）：只有与站点默认（各维度 init）等价时
+     * 才读写「已访问分类」缓存，其余条件直连站点，避免筛选结果和默认列表互相覆盖。
      */
-    suspend fun getCategoryVideos(categoryId: String, refresh: Boolean = false): List<Video> {
-        if (!refresh) cachedCategoryVideos(categoryId)?.let { return it }
-        val list = repo.getVideos(categoryId, refresh)
+    suspend fun getCategoryVideos(
+        categoryId: String,
+        refresh: Boolean = false,
+        extend: Map<String, String> = emptyMap(),
+    ): List<Video> {
+        // 与站点默认等价的筛选（含 init 默认值）就是「默认列表」，可复用已访问缓存
+        val isDefault = extend == repo.defaultExtend(categoryId)
+        if (isDefault && !refresh) cachedCategoryVideos(categoryId)?.let { return it }
+        val list = repo.getVideos(categoryId, refresh, extend)
         // 空结果不入缓存：冷启动 spider 未就绪时取到的空列表若被缓存，该分类会一直空白
-        if (list.isNotEmpty()) {
+        if (isDefault && list.isNotEmpty()) {
             categoryCacheLock.withLock { categoryCache[categoryCacheKey(categoryId)] = list }
         }
         return list
@@ -643,6 +651,10 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val playerRender: StateFlow<String> = settings.playerRender
     val playerAacFirst: StateFlow<Boolean> = settings.playerAacFirst
     val playerTunnel: StateFlow<Boolean> = settings.playerTunnel
+    // 预加载 / 缓存（仿 fongmi PreloadSetting）
+    val playerPreloadNext: StateFlow<Boolean> = settings.playerPreloadNext
+    val playerDecoderPrewarm: StateFlow<Boolean> = settings.playerDecoderPrewarm
+    val playerCacheMb: StateFlow<Int> = settings.playerCacheMb
     val configUrl: StateFlow<String> = settings.configUrl
     val favoriteUpdatePeriod: StateFlow<Int> = settings.favoriteUpdatePeriod
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
@@ -671,6 +683,9 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerRender(render: String) = settings.setPlayerRender(render)
     fun setPlayerAacFirst(enabled: Boolean) = settings.setPlayerAacFirst(enabled)
     fun setPlayerTunnel(enabled: Boolean) = settings.setPlayerTunnel(enabled)
+    fun setPlayerPreloadNext(enabled: Boolean) = settings.setPlayerPreloadNext(enabled)
+    fun setPlayerDecoderPrewarm(enabled: Boolean) = settings.setPlayerDecoderPrewarm(enabled)
+    fun setPlayerCacheMb(mb: Int) = settings.setPlayerCacheMb(mb)
     fun setFavoriteUpdatePeriod(period: Int) = settings.setFavoriteUpdatePeriod(period)
     fun setFavoriteUpdatePopupMode(mode: Int) = settings.setFavoriteUpdatePopupMode(mode)
 

@@ -73,6 +73,7 @@ import top.yukonga.miuix.kmp.utils.pressable
  * @param showRating 是否显示右上角评分胶囊（跨站源搜索结果不显示）
  * @param topStartBadge 海报右上角胶囊文字（跨站源搜索结果传站源名）；null 不显示
  * @param tagLine 海报左下角标签文字（跨站源搜索结果传更新状态/备注）；null 不显示
+ * @param yearBadge 海报左上角胶囊文字（首页竖卡传年份）；null 不显示。横版 4:3 宽卡不传，保持原样
  */
 @Composable
 fun VideoCard(
@@ -83,6 +84,7 @@ fun VideoCard(
     showRating: Boolean = true,
     topStartBadge: String? = null,
     tagLine: String? = null,
+    yearBadge: String? = null,
     /** 整卡宽高比：默认 5:7 竖版（卡片底部固定一行标题，海报高度已扣出标题行）；传 4:3 即「横过来的宽卡」 */
     aspectRatio: Float = 5f / 7f,
     /**
@@ -137,6 +139,24 @@ fun VideoCard(
                     cover = video.cover,
                     modifier = Modifier.fillMaxSize(),
                 )
+
+                // 左上角：年份胶囊（首页竖卡用；横版 4:3 宽卡不传，保持原样）
+                if (yearBadge != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(Spacing.posterOverlayMargin)
+                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                    ) {
+                        Text(
+                            text = yearBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
 
                 // 右上角：站源/来源胶囊（跨站源搜索结果用；搜索卡片 showRating=false，不会与评分胶囊冲突）
                 if (topStartBadge != null) {

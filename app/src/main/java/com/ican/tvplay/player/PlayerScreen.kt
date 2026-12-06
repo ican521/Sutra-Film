@@ -123,6 +123,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
@@ -210,6 +211,9 @@ import com.ican.tvplay.data.local.upsertKeepingCover
 import com.ican.tvplay.data.model.Episode
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.player.core.PlaybackService
+import com.ican.tvplay.player.core.PlaySourceCache
+import com.ican.tvplay.player.core.PlaybackAction
+import com.ican.tvplay.player.core.PlaybackIntent
 import com.ican.tvplay.player.core.PlaySpec
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.player.core.SubItem
@@ -383,6 +387,8 @@ fun PlayerScreen(
     // 片头/片尾标记（ms；片尾存"距结尾时长"，fongmi History.opening/ending 同款）
     var openingMs by remember { mutableLongStateOf(0L) }
     var endingMs by remember { mutableLongStateOf(0L) }
+    // 站源下发的片尾绝对起点（fongmi SkipSegment ending.start）：拿到总时长后再折算成 endingMs
+    var jarEndingStartMs by remember(episodeIndex) { mutableLongStateOf(0L) }
     val skipFirstStart = remember { mutableStateOf(preInitialized) }
 
     // 线路切换
@@ -603,29 +609,35 @@ fun PlayerScreen(
         if (drawable != null) sharedPlayerView.setDefaultArtwork(drawable)
     }
 
-    // 应用持久化设置到 Players
-    LaunchedEffect(savedSpeed) { Players.setSpeed(savedSpeed) }
+    // 应用持久化设置到 Players（统一走命令层 PlaybackAction，命令可打日志、可复用给通知栏/遥控器）
+    LaunchedEffect(savedSpeed) { PlaybackAction.dispatch(PlaybackIntent.SetSpeed(savedSpeed)) }
     LaunchedEffect(savedScale) {
-        Players.setScaleMode(
-            Players.ScaleMode.entries.firstOrNull { it.name == savedScale }
-                ?: Players.ScaleMode.FIT,
+        PlaybackAction.dispatch(
+            PlaybackIntent.SetScale(
+                Players.ScaleMode.entries.firstOrNull { it.name == savedScale }
+                    ?: Players.ScaleMode.FIT,
+            ),
         )
     }
     LaunchedEffect(savedEngine) {
-        Players.setKernel(
-            Players.Kernel.entries.firstOrNull { it.name == savedEngine }
-                ?: Players.Kernel.EXO,
+        PlaybackAction.dispatch(
+            PlaybackIntent.SetKernel(
+                Players.Kernel.entries.firstOrNull { it.name == savedEngine }
+                    ?: Players.Kernel.EXO,
+            ),
         )
     }
     LaunchedEffect(savedBuffer) {
-        Players.setBufferTier(
-            Players.BufferTier.entries.firstOrNull { it.multiplier == savedBuffer }
-                ?: Players.BufferTier.LOW,
+        PlaybackAction.dispatch(
+            PlaybackIntent.SetBufferTier(
+                Players.BufferTier.entries.firstOrNull { it.multiplier == savedBuffer }
+                    ?: Players.BufferTier.LOW,
+            ),
         )
     }
     LaunchedEffect(savedDecode) {
         val decode = Players.Decode.entries.firstOrNull { it.name == savedDecode } ?: Players.Decode.AUTO
-        if (Players.state.value.decode != decode) Players.setDecode(decode)
+        if (Players.state.value.decode != decode) PlaybackAction.dispatch(PlaybackIntent.SetDecode(decode))
     }
     // 输出设置（仿 fongmi）：AAC 优先只重选音轨，隧道模式重建渲染管线
     LaunchedEffect(savedAacFirst) { Players.setAacFirst(savedAacFirst) }
@@ -775,7 +787,7 @@ fun PlayerScreen(
         // 每次重新进入观看视频：倍速重置为 1 倍速（用户要求），不沿用上次会话的设定值；
         // 同步写回设置，保证全屏长按快进松手恢复的 playbackSpeed（实时读取设置）与此一致；
         // 切集（videoId 不变）与后台续播返回（上方提前 return）不受影响
-        Players.setSpeed(1f)
+        PlaybackAction.dispatch(PlaybackIntent.SetSpeed(1f))
         settings.setPlayerSpeed(1f)
         // 跨站源场景优先：MultiSourceSearchScreen 提前 cache 的视频直接命中，
         // 避免先在 VideoRepository 的当前站点上发起慢查询（错站查询既慢又可能查错视频）
@@ -993,8 +1005,24 @@ fun PlayerScreen(
         val pos = pendingPosition
         pendingPosition = 0L
 
+        // 预加载命中（对齐 fongmi seekToPreloaded）：这一集的地址已提前解析过、或正在解析中，
+        // 直接等它，不再调 jar 的 playerContent——网盘类源这里省掉的就是五六秒。
+        val preloaded = if (qualityRequest < 0) {
+            PlaySourceCache.await(
+                PlaySourceCache.key(
+                    v.id, cached?.site?.key.orEmpty(), curFlag, episodeIndex, qualityRequest,
+                ),
+            )
+        } else {
+            null
+        }
+
         try {
             val source = when {
+                preloaded != null -> {
+                    android.util.Log.i("PlayerScreen", "play source from preload: ${preloaded.url.take(80)}")
+                    preloaded
+                }
                 cached?.site != null -> {
                     // 跨站源：在播放页内解析（某些网盘 jar 在 playerContent 时触发扫码弹窗，
                     // 解析必须发生在进入播放页之后，弹窗时机才正确）
@@ -1032,6 +1060,17 @@ fun PlayerScreen(
             // 站点下发的字幕（fongmi Result.subs，音乐源的歌词）随播放一起挂上；
             // artwork 决定纯音频源显示什么画面（没有则回退详情页封面）
             artworkUrl = source.artwork.ifBlank { v.cover }
+            // 站源下发的可跳过片段（fongmi Result.skips）：
+            // 片头 → 换算成既有的 openingMs（比手动标记的准，且写回历史下次直接生效）
+            // 片尾 → 记下绝对起点，等播放器报出总时长后换算成 endingMs（见下方 effect）
+            // 中段广告/前情 → 交给 Players 在播放中给「跳过」按钮
+            val jarSkips = source.skips
+            val jarOpening = jarSkips.firstOrNull { it.isOpening && !it.isToEnd }?.endMs ?: 0L
+            if (jarOpening > openingMs) {
+                openingMs = jarOpening
+                android.util.Log.i("PlayerScreen", "skip: jar opening -> ${jarOpening}ms")
+            }
+            jarEndingStartMs = jarSkips.firstOrNull { it.isEnding }?.startMs ?: 0L
             val spec = PlaySpec(url = source.url, headers = source.headers, subs = source.subs)
             // 注册播放上下文：通知栏展示 / 上一集下一集 / 后台片尾自动切集依赖
             Players.playbackContext = Players.PlaybackContext(
@@ -1043,14 +1082,16 @@ fun PlayerScreen(
                 endingMs = endingMs,
             )
             // start 内部已兜底同步异常；这里再包一层防止 spider/jx 解析或上下文构造异常导致闪退
-            // 每次开播（含换集）都跳过片头：startPositionMs = max(续播位置, openingMs)
+            // 每次开播（含换集）都跳过片头：startPositionMs = max(续播位置, openingMs, 站点给的续播点)
             Players.start(
                 context = context,
                 spec = spec,
-                startPositionMs = maxOf(pos, openingMs),
+                startPositionMs = maxOf(pos, openingMs, source.resumeMs),
             )
             // 真正开播后才允许写历史（此前 player 为空，落库会把进度清零）
             playbackStarted = true
+            // 中段跳过提示的片段来源（片头/片尾已在上方折算，这里整份塞进去，中段由 ticker 判区间）
+            Players.setSkipSegments(jarSkips)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) {
                 // 本轮解析被新一轮请求取消：放掉去重标记，让新请求能正常发起
@@ -1307,6 +1348,80 @@ fun PlayerScreen(
                 }
             }
         }
+    }
+
+    // 站源给了片尾起点（fongmi SkipSegment ending）：等播放器报出总时长再折算成「距片尾 ms」
+    // 写进 endingMs，片尾自动切集直接复用上面的老判定，不再引入第二套触发条件。
+    LaunchedEffect(episodeIndex, jarEndingStartMs) {
+        if (jarEndingStartMs <= 0L) return@LaunchedEffect
+        // 用户手动标过片尾时以用户为准
+        if (endingMs > 0L) return@LaunchedEffect
+        val dur = Players.progress.first { it.durationMs > 0L }.durationMs
+        endingMs = (dur - jarEndingStartMs).coerceIn(1L, dur)
+        android.util.Log.i("PlayerScreen", "skip: jar ending start=${jarEndingStartMs}ms remain=${endingMs}ms")
+        saveProgress()
+    }
+
+    // 下一集预加载（对齐 fongmi VodPreloader）：
+    // 1) 本集首帧出来（STATE_READY）就动手，对齐 fongmi startPreloadIfReady；
+    //    早于「播了几秒」的墙钟判断，且天然避开首缓抢带宽；
+    // 2) 不按站源类型排除，改按结果把关：需要二次解析、带 msg（扫码/需 VIP 提示）、
+    //    非 http(s)、磁力链，一律不预加载；当前集能正常播，说明这条线路的
+    //    playerContent 不需要交互，下一集大概率也不需要（fongmi 的判断依据也是这个）；
+    // 3) 解析出的地址存进 PlaySourceCache 并预取首段，切集时命中缓存不再调 jar。
+    LaunchedEffect(episodeIndex, lineFlag, playbackStarted) {
+        if (!playbackStarted) return@LaunchedEffect
+        val v = video ?: return@LaunchedEffect
+        val next = lineEpisodes.getOrNull(episodeIndex + 1) ?: return@LaunchedEffect
+        if (!container.settingsRepository.playerPreloadNext.value) return@LaunchedEffect
+        val cachedNow = Players.cachedVideo?.takeIf { it.video.id == v.id }
+        val curFlag = playLine?.flag ?: v.playFrom
+        // 等本集真正 ready 再发；报错或等太久就放弃这一轮，别在错误挂起后空转
+        val st = withTimeoutOrNull(PRELOAD_READY_TIMEOUT_MS) {
+            Players.state.first { (it.ready && !it.switching) || it.error != null }
+        } ?: return@LaunchedEffect
+        if (st.error != null) return@LaunchedEffect
+        val cacheKey = PlaySourceCache.key(
+            v.id, cachedNow?.site?.key.orEmpty(), curFlag, episodeIndex + 1, -1,
+        )
+        // 解析扔到应用级 scope 并发跑：用户若在解析途中就点了下一集，切集那侧能 await 同一个任务，
+        // 不会重复调一次 playerContent（网盘站一次 5~6 秒，重复发等于把等待翻倍）
+        val task = container.appScope.async {
+            val src = runCatching {
+                when {
+                    cachedNow?.site != null -> container.spiderManager.resolvePlayUrl(
+                        site = cachedNow.site,
+                        jarSpec = cachedNow.jarSpec,
+                        playUrl = next.playUrl,
+                        flag = curFlag,
+                        qualityPosition = -1,
+                    )
+                    cachedNow != null -> com.ican.tvplay.data.PlaySource(next.playUrl)
+                    else -> container.videoRepository.resolvePlaySource(v, next, curFlag, -1)
+                }
+            }.getOrNull() ?: return@async null
+            // fongmi isPreloadable：结果不干净就当没有，切集时照常重新解析
+            val skipReason = when {
+                src.needParse -> "needParse"
+                src.msg.isNotBlank() -> "msg=${src.msg.take(40)}"
+                src.url.isBlank() -> "empty url"
+                !src.url.startsWith("http") -> "not http"
+                isTorrentOnlyLink(src.url) -> "torrent"
+                else -> null
+            }
+            if (skipReason != null) {
+                android.util.Log.i("PlayerScreen", "preload skip: $skipReason")
+                null
+            } else {
+                src
+            }
+        }
+        PlaySourceCache.put(cacheKey, task)
+        val src = runCatching { task.await() }.getOrNull() ?: return@LaunchedEffect
+        Players.preloadNextEpisode(
+            key = "${v.id}|$curFlag|${episodeIndex + 1}",
+            spec = PlaySpec(url = src.url, headers = src.headers, subs = src.subs),
+        )
     }
 
     // 连播：一集播完（STATE_ENDED）后自动进下一集；关掉则停在最后一帧等手动切
@@ -1979,8 +2094,13 @@ fun PlayerScreen(
                             shape = SquircleShape(animCorner.value)
                             clip = true
                             // 离屏合成：圆角边缘只做一次抗锯齿，避免视频层与覆盖层边缘各自的
-                            // 半透明像素叠出弧线黑边
-                            compositingStrategy = CompositingStrategy.Offscreen
+                            // 半透明像素叠出弧线黑边。
+                            // HDR 片源（EXO 读到 PQ/HLG → forceSurface）必须放弃 Offscreen：
+                            // 离屏会把整窗合成到一张 SDR 图层，10bit/PQ 直通失效，小窗就发灰。
+                            // 代价是 SurfaceView 不吃 shape 裁剪，HDR 下圆角失效（优先保 HDR）。
+                            if (!playerState.forceSurface) {
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
                         }
                 else ->
                     // 竖屏：静止态与缩放动画共用同一套 offset/宽高修饰符
@@ -2018,6 +2138,10 @@ fun PlayerScreen(
                                     "ratio=${"%.3f".format(videoRatio)}",
                             )
                         }
+                        // HDR headroom 不在这里干预：SurfaceView.setDesiredHdrHeadroom 的取值口径
+                        // 是「内容期望的峰值亮度」（HDR10 片源上是 10000 nits 的 PQ 满量程），
+                        // 拿去当面板能力用会把 SDR 白点压到 20nits 级别，整幅画面中间调下沉发灰。
+                        // 交回系统按 HDR 层面积自行调度。
                         // PlayerView 背景直接用黑色：视频 FIT 模式黑边区显示黑色。
                         view.setBackgroundColor(android.graphics.Color.BLACK)
                         if (view.player !== Players.player) Players.bindPlayerView(view)
@@ -2089,9 +2213,9 @@ fun PlayerScreen(
             // 侧栏打开即把控制栏显隐状态落为「隐藏」：侧栏收起后控制栏不会自己弹回来，需用户再点一下才唤出
             onHideControls = { controlsVisible = false },
             onControlInteract = { controlsTick++ },
-            onTogglePlay = { Players.playPause() },
-            onPrev = { if (episodeIndex > 0) episodeIndex-- },
-            onNext = { if (episodeIndex < lineEpisodes.size - 1) episodeIndex++ },
+            onTogglePlay = { PlaybackAction.dispatch(PlaybackIntent.TogglePlayPause) },
+            onPrev = { if (episodeIndex > 0) requestEpisodeChange(episodeIndex - 1) },
+            onNext = { if (episodeIndex < lineEpisodes.size - 1) requestEpisodeChange(episodeIndex + 1) },
             onExitFullscreen = { handleBack() },
             onLockToggle = { locked = true; controlsVisible = false },
             onUnlock = { locked = false; controlsVisible = true },
@@ -2109,7 +2233,10 @@ fun PlayerScreen(
                 settings.setPlayerEngine(kernel.name)
             },
             onBufferChange = { settings.setPlayerBuffer(it.multiplier) },
-            onDecodeChange = { Players.setDecode(it); settings.setPlayerDecode(it.name) },
+            onDecodeChange = {
+                PlaybackAction.dispatch(PlaybackIntent.SetDecode(it))
+                settings.setPlayerDecode(it.name)
+            },
             openingMs = openingMs,
             endingMs = endingMs,
             onMarkOpening = { markOpening() },
@@ -2157,9 +2284,9 @@ fun PlayerScreen(
                 screenHeight = screenH,
                 pageHorizontal = pageHorizontal,
                 onToggleControls = { controlsVisible = !controlsVisible },
-                onTogglePlay = { Players.playPause() },
-                onPrev = { if (episodeIndex > 0) episodeIndex-- },
-                onNext = { if (episodeIndex < lineEpisodes.size - 1) episodeIndex++ },
+                onTogglePlay = { PlaybackAction.dispatch(PlaybackIntent.TogglePlayPause) },
+                onPrev = { if (episodeIndex > 0) requestEpisodeChange(episodeIndex - 1) },
+                onNext = { if (episodeIndex < lineEpisodes.size - 1) requestEpisodeChange(episodeIndex + 1) },
                 onEnterFullscreen = {
                     // 已在横屏：无旋转事件，启动小窗→全屏放大动画，
                     // 动画结束（LaunchedEffect）后再挂全屏布局且工具栏默认隐藏
@@ -2201,9 +2328,9 @@ fun PlayerScreen(
             controlsVisible = controlsVisible,
             locked = locked,
             onToggleControls = { controlsVisible = !controlsVisible },
-            onTogglePlay = { Players.playPause() },
-            onPrev = { if (episodeIndex > 0) episodeIndex-- },
-            onNext = { if (episodeIndex < lineEpisodes.size - 1) episodeIndex++ },
+            onTogglePlay = { PlaybackAction.dispatch(PlaybackIntent.TogglePlayPause) },
+            onPrev = { if (episodeIndex > 0) requestEpisodeChange(episodeIndex - 1) },
+            onNext = { if (episodeIndex < lineEpisodes.size - 1) requestEpisodeChange(episodeIndex + 1) },
             onEnterFullscreen = {
                 controlsTick++
                 // 视频宽高比 <1 视为竖屏片源（OK猫 changedLandscape 同款判据：只有 width>height 才请求横屏）
@@ -2787,6 +2914,31 @@ private fun Modifier.animatedHeight(height: State<Dp>): Modifier =
  * PlayerView 常驻根 Box 最底层、从不销毁重建，这里只承载小窗控制层/加载/错误覆盖层，
  * 区域尺寸完全由 [modifier] 决定，保证覆盖层与底层 PlayerView 像素对齐。
  */
+/**
+ * 中段跳过按钮（站源下发 middle 片段时出现，仿 fongmi 的片头/广告跳过胶囊）。
+ * 只提示、不自动跳：站源标注的区间不一定准，硬跳可能把正片吃掉。
+ * 倒计时取自 500ms 一跳的进度流，跳到片段结尾后 Players 会清掉 middleSkip，按钮自动消失。
+ */
+@Composable
+private fun MiddleSkipChip(modifier: Modifier = Modifier) {
+    val seg = Players.state.collectAsStateWithLifecycle().value.middleSkip ?: return
+    val progress = Players.progress.collectAsStateWithLifecycle().value
+    val remainSec = ((seg.endMs - progress.positionMs).coerceAtLeast(0L) / 1000L)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable { Players.skipMiddleSegment() }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = if (remainSec > 0) "跳过广告 ${remainSec}s" else "跳过广告",
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp),
+            color = Color.White,
+        )
+    }
+}
+
 @Composable
 private fun PreviewPlayerArea(
     modifier: Modifier,
@@ -2921,14 +3073,34 @@ private fun PreviewPlayerArea(
                     .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = msg,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White.copy(alpha = 0.9f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.9f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    )
+                    // 错误归一化给出的建议动作（换线路/切软解/检查网络）：只提示，具体操作走各按钮
+                    if (playerState.errorAction.isNotEmpty()) {
+                        Text(
+                            text = "建议：${playerState.errorAction}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = Color.White.copy(alpha = 0.6f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
             }
         }
+
+        // 中段跳过（站源下发 middle 片段）：与控制层解耦，控件自动隐藏后仍然常驻，
+        // 否则广告播完才看到按钮，等于没做
+        MiddleSkipChip(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 8.dp, bottom = 8.dp),
+        )
 
         // 预览小窗控制层：单击视频区显示/隐藏（fongmi 同款交互）
         // 返回键随控制层显隐（fongmi 同款：控制层隐藏时返回键一起消失），48dp 纯图标无背景
@@ -3969,31 +4141,10 @@ private fun FullscreenPlayLayout(
     // 视频信息面板里「HDR 是否真的在输出」取决于实际渲染方式：设置 SURFACE，或 HDR 片源强制 Surface
     val infoRenderSurface by settings.playerRender.collectAsStateWithLifecycle()
     val infoPlayerState by Players.state.collectAsStateWithLifecycle()
-    // 亮度持久化（仿 fongmi PlayerSetting）：进全屏应用上次保存的亮度，离开时保存当前值并恢复「跟随系统」
-    LaunchedEffect(Unit) {
-        val saved = settings.playerBrightness.value
-        if (saved >= 0f) {
-            (context as? Activity)?.window?.let { w ->
-                val lp = w.attributes
-                lp.screenBrightness = saved
-                w.attributes = lp
-            }
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            val window = (context as? Activity)?.window
-            // 保存当前亮度（跟随系统时为 -1），退出后恢复跟随系统，避免把系统亮度改掉
-            settings.setPlayerBrightness(window?.attributes?.screenBrightness ?: -1f)
-            window?.let { w ->
-                val lp = w.attributes
-                if (lp.screenBrightness >= 0f) {
-                    lp.screenBrightness = -1f
-                    w.attributes = lp
-                }
-            }
-        }
-    }
+    // 全屏不再做独立亮度覆盖：窗口亮度全程跟随系统（screenBrightness = -1）。
+    // 曾经的「进全屏套用上次保存的亮度、退出保存」会让全屏和竖屏预览处于两个亮度基准，
+    // 而预览详情页在浅色模式下是纯白底，观感上视频更暗——两态对比失真，已移除。
+    // 手势上下滑仍然只临时改窗口亮度，退出播放页随窗口销毁自然恢复。
     // 锁定状态下的解锁按钮显隐（单击唤出，2.5s 自动隐藏）
     var unlockHint by remember { mutableStateOf(false) }
     LaunchedEffect(unlockHint) {
@@ -4234,6 +4385,13 @@ private fun FullscreenPlayLayout(
                     ),
             )
         }
+
+        // 中段跳过（站源下发 middle 片段）：与控制层解耦，控件自动隐藏后仍常驻
+        MiddleSkipChip(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 16.dp, bottom = 88.dp),
+        )
 
         // fongmi 手势反馈浮层：顶部居中显示快进/快退目标时间（无胶囊底，纯文字+图标）
         // 拖动底部进度条：顶部居中实时显示「跳转至 MM:SS」，跟随手指位置更新（无胶囊底）
@@ -6125,6 +6283,13 @@ private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 
 /** 连播：一集播完后停顿多久再进下一集（留出最后一帧的观感） */
 private const val AUTO_NEXT_DELAY_MS = 1_200L
+
+/**
+ * 下一集预加载：等本集 STATE_READY 就动手（对齐 fongmi startPreloadIfReady）。
+ * 原来按「累计播放满 N 秒」计时，网盘站 playerContent 要 5~6 秒，等计时结束再解析就赶不上；
+ * 改成首帧一出立刻发，既比计时早，也不会和本集首缓抢带宽。
+ */
+private const val PRELOAD_READY_TIMEOUT_MS = 30_000L
 
 /** 播放页内补拉完整详情的超时：避免慢/坏站源让骨架无限转圈 */
 private const val DETAIL_TIMEOUT_MS = 15_000L

@@ -12,6 +12,28 @@ data class VideoCategory(
     /** 分类自带的卡片样式（fongmi Class.getStyle 的 land/circle/ratio 折算），空 = 无信号 */
     val cardStyleType: String = "",
     val cardStyleRatio: Float = 0f,
+    /** 分类筛选维度（fongmi bean/Class.filters，来自 homeContent 根级 filters 按 type_id 分发）；空 = 该分类无筛选 */
+    val filters: List<VideoFilter> = emptyList(),
+)
+
+/**
+ * 分类筛选的一个维度（对齐 fongmi bean/Filter）：
+ * key 为 categoryContent 的 extend 键，name 是面板上的行标题，init 是站点声明的默认值，
+ * value 为该维度的全部候选（点击切换，再点同一个值取消）。
+ */
+@Serializable
+data class VideoFilter(
+    val key: String = "",
+    val name: String = "",
+    val init: String? = null,
+    val value: List<VideoFilterValue> = emptyList(),
+)
+
+/** 筛选项（对齐 fongmi bean/Value）：n = 展示名，v = 传给站点的值 */
+@Serializable
+data class VideoFilterValue(
+    val n: String = "",
+    val v: String = "",
 )
 
 /** 单集（电影通常只有一个「正片」） */
@@ -29,6 +51,35 @@ data class PlayLine(
     val flag: String,
     val episodes: List<Episode>,
 )
+
+/**
+ * 站源下发的可跳过片段（对齐 fongmi bean/SkipSegment）：
+ * - type=opening 片头（start 通常为 0）
+ * - type=middle 中段（广告/前情提要），落在区间内时给一键跳过
+ * - type=ending 片尾（end 缺省表示一直到片尾）
+ *
+ * 单位毫秒。endMs < 0 表示「没有结束点」，只有 ending 允许这样。
+ */
+@Serializable
+data class SkipSegment(
+    val type: String,
+    val startMs: Long,
+    val endMs: Long = -1L,
+) {
+    val isOpening: Boolean get() = type.equals("opening", ignoreCase = true)
+    val isMiddle: Boolean get() = type.equals("middle", ignoreCase = true)
+    val isEnding: Boolean get() = type.equals("ending", ignoreCase = true)
+    val isToEnd: Boolean get() = endMs < 0L
+
+    fun isValid(): Boolean {
+        if (startMs < 0L) return false
+        if (!isOpening && !isMiddle && !isEnding) return false
+        return if (isToEnd) isEnding && startMs > 0L else endMs > startMs
+    }
+
+    fun contains(positionMs: Long): Boolean =
+        isValid() && positionMs >= startMs && (isToEnd || positionMs < endMs)
+}
 
 /** 视频条目 */
 @Serializable

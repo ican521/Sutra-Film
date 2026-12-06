@@ -56,6 +56,22 @@ class TvPlayApplication : Application(), SingletonImageLoader.Factory {
             }.onFailure { android.util.Log.e("Startup", "LocalProxyServer start fail", it) }
         }
 
+        // 播放缓存预热：SimpleCache 首次创建要读索引/做一次 LRU 清理，
+        // 放在起播路径上会卡主线程；这里在启动后空闲线程先建好，进播放页时直接复用。
+        appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val mb = container.settingsRepository.playerCacheMb.value
+                if (mb > 0) {
+                    val start = android.os.SystemClock.elapsedRealtime()
+                    com.ican.tvplay.player.core.PlaybackCache.ensure(this@TvPlayApplication, mb)
+                    android.util.Log.d(
+                        "Startup",
+                        "PlaybackCache warm ${android.os.SystemClock.elapsedRealtime() - start}ms",
+                    )
+                }
+            }.onFailure { android.util.Log.w("Startup", "PlaybackCache warm fail", it) }
+        }
+
         // 启动时预加载已保存的接口配置，拉取站点与分类
         appScope.launch {
             android.util.Log.d("Startup", "ensureLoaded launch")

@@ -47,6 +47,29 @@ internal object ContentTypeProbe {
     }
 
     /**
+     * 本机代理地址（jar 生成的 `127.0.0.1:9978/proxy?do=m3u8&url=真实地址`）的容器推断。
+     *
+     * 这类地址没有文件后缀，[fromUrl] 一律返回 null，media3 会退化成「按普通 MP4 解析」，
+     * 结果是 HLS 播放列表被当成视频文件读。播放路径靠 [probe] 嗅探内容补救，
+     * 但预加载没有探测步骤，必须在这里从 `do` 参数或内层真实地址推出来。
+     */
+    fun fromProxyUrl(url: String): String? {
+        if (!url.contains("/proxy?", ignoreCase = true)) return null
+        val parsed = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return null
+        when (parsed.getQueryParameter("do")?.lowercase(Locale.ROOT)) {
+            "m3u8", "hls", "live" -> return MimeTypes.APPLICATION_M3U8
+            "mpd", "dash" -> return MimeTypes.APPLICATION_MPD
+            "mp4" -> return MimeTypes.VIDEO_MP4
+        }
+        // do 参数不认识时退回看内层真实地址的后缀
+        val inner = parsed.getQueryParameter("url").orEmpty()
+        return if (inner.isNotBlank()) fromUrl(inner) else null
+    }
+
+    /** 依次按「URL 后缀 → 本机代理参数」推断容器；都不认识时返回 null */
+    fun infer(url: String): String? = fromUrl(url) ?: fromProxyUrl(url)
+
+    /**
      * 读取少量字节判定容器类型；网络异常或超时返回 null，由播放器自行识别。
      * 必须在 IO 线程调用。
      */

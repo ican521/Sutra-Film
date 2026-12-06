@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
@@ -238,6 +239,8 @@ class SpiderManager(private val appContext: Context) {
         tid: String,
         pg: Int,
         filter: Boolean = true,
+        /** 分类筛选项（fongmi Filter.key → 选中值）：空表等于站点默认 */
+        extend: Map<String, String> = emptyMap(),
     ): String = withContext(Dispatchers.IO) {
         lockOf(spider).withLock {
             runCatching {
@@ -247,7 +250,7 @@ class SpiderManager(private val appContext: Context) {
                     String::class.java,
                     Boolean::class.javaPrimitiveType,
                     HashMap::class.java,
-                ).invoke(spider, tid, pg.toString(), filter, HashMap<String, String>()) as? String ?: ""
+                ).invoke(spider, tid, pg.toString(), filter, HashMap(extend)) as? String ?: ""
             }.onSuccess { res ->
                 // 排查「jar 调通了但这页是空的」：记录原始返回体，判断是 jar 返回空还是我们解析丢了
                 Log.d(TAG, "categoryContent tid=$tid pg=$pg bytes=${res.length} head=${res.take(240)}")
@@ -402,20 +405,23 @@ class SpiderManager(private val appContext: Context) {
     }
 
     /**
-     * 把 jar 返回的代理地址（127.0.0.1:端口 或 127.0.0.1:-1）替换为本机实际端口。
+     * 把 jar 返回的本机代理地址改写为本机 LocalProxyServer 端口。
      * 处理两种情形：
      * 1. jar 未读取 Proxy.getPort() 直接写死 -1 → 用当前启动端口替换
-     * 2. jar 已拿到端口 → 原样返回（不需要替换）
+     * 2. jar 写死了自己的代理端口（catvod spider 常见 6677）：多个影视 App 的 jar 抢同一段端口时，
+     *    播放器直连会落到对面进程的代理上（那边没有本进程的任务，404 / 挂住）。
+     *    统一改到本机端口，由 LocalProxyServer 的 /proxy/ 子路径在本进程内转发给自己 jar。
      */
     private fun fixProxyUrl(url: String): String {
         if (url.isBlank() || !url.startsWith("http://127.0.0.1")) return url
         val port = com.github.catvod.Proxy.getPort()
         if (port <= 0) return url
-        return if (url.contains("127.0.0.1:-1")) {
-            url.replace("127.0.0.1:-1", "127.0.0.1:$port")
-        } else {
-            url
+        if (url.contains("127.0.0.1:-1")) {
+            return url.replace("127.0.0.1:-1", "127.0.0.1:$port")
         }
+        // 只改代理路径，普通本机地址（比如 jar 返回的其它本机服务）不动
+        if (!url.contains("/proxy")) return url
+        return url.replace(Regex("^http://127\\.0\\.0\\.1:\\d+"), "http://127.0.0.1:$port")
     }
 
     /** 完整播放地址解析：spider 走 playerContent + 可选 jx/parse 二次解析，HTTP 站直接返回原 URL。
@@ -460,16 +466,26 @@ class SpiderManager(private val appContext: Context) {
             val subs = parseSubs(obj["subs"])
             val artwork = obj["artwork"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
                 ?.trim().orEmpty()
+            // 站点随播放下发的片头/中段/片尾片段（fongmi Result.skips）与续播起点（Result.position）：
+            // 这两个字段 jar 早就在返回，之前只是没解析，导致「明明有片头数据却要手动标」。
+            val skips = parseSkips(obj["skips"])
+            val resumeMs = obj["position"]?.let { el ->
+                runCatching { el.jsonPrimitive.longOrNull }.getOrNull()
+            } ?: 0L
             val parse = obj["parse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
             val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
             Log.d(TAG, "resolvePlayUrl rawUrl=$rawUrl parse=$parse jx=$jx pos=$pos/${qualities.size} headers=${headers.keys}")
             val fixedUrl = fixProxyUrl(rawUrl)
             if (fixedUrl != rawUrl) Log.d(TAG, "resolvePlayUrl proxy fixed: $fixedUrl")
-            val finalUrl = if (com.ican.tvplay.data.remote.JxParser.needsParse(fixedUrl, parse, jx)) {
+            val needParse = com.ican.tvplay.data.remote.JxParser.needsParse(fixedUrl, parse, jx)
+            val finalUrl = if (needParse) {
                 com.ican.tvplay.data.remote.JxParser.resolve(fixedUrl, headers).ifBlank { fixedUrl }
             } else {
                 fixedUrl
             }
+            // 站点提示文案（fongmi Result.msg）：非空说明这次没给出可用地址
+            val msg = obj["msg"]?.let { el -> runCatching { el.jsonPrimitive.content }.getOrNull() }
+                ?.trim().orEmpty()
             // 每个画质条目也要走一遍代理端口修正，播放页切画质时直接用（省一次 jar 解析）
             val fixedQualities = qualities.map { q -> q.copy(url = fixProxyUrl(q.url)) }
             com.ican.tvplay.data.PlaySource(
@@ -479,6 +495,10 @@ class SpiderManager(private val appContext: Context) {
                 qualityPosition = pos,
                 subs = subs,
                 artwork = artwork,
+                skips = skips,
+                resumeMs = resumeMs,
+                msg = msg,
+                needParse = needParse,
             )
         }.getOrNull()?.let { source ->
             // 网盘分享描述（形如 {"pg":"1","sToken":...}）不是可播放地址：
@@ -542,6 +562,26 @@ class SpiderManager(private val appContext: Context) {
     }
 
     /**
+     * 解析 jar 返回的 skips（对齐 fongmi bean/SkipSegment）：
+     * [{"type":"opening","start":0,"end":90000},{"type":"middle","start":600000,"end":660000},{"type":"ending","start":2400000}]
+     * 单位毫秒；end 缺省只对 ending 有意义（表示一直到片尾）。类型不认识或区间非法的条目直接丢弃。
+     */
+    private fun parseSkips(el: JsonElement?): List<com.ican.tvplay.data.model.SkipSegment> {
+        val arr = el as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            val type = runCatching { o["type"]?.jsonPrimitive?.contentOrNull }.getOrNull()
+                ?.trim().orEmpty()
+            if (type.isEmpty()) return@mapNotNull null
+            val start = runCatching { o["start"]?.jsonPrimitive?.longOrNull }.getOrNull()
+                ?: return@mapNotNull null
+            val end = runCatching { o["end"]?.jsonPrimitive?.longOrNull }.getOrNull() ?: -1L
+            com.ican.tvplay.data.model.SkipSegment(type = type, startMs = start, endMs = end)
+                .takeIf { it.isValid() }
+        }
+    }
+
+    /**
      * 解析 jar 返回的 header 字段。三种形态都要吃下：
      * 1. JSON 对象：{"User-Agent":"..."}
      * 2. JSON 字符串（网盘类 jar 最常见）："{\"cookie\":\"__puus=...\",\"Referer\":\"https://pan.quark.cn/\"}"
@@ -589,6 +629,8 @@ class SpiderManager(private val appContext: Context) {
     /**
      * 本机代理 URL 活性预检：非本机地址直接放行；本机地址做 TCP 连接测试，
      * 连不上时按「服务器可能慢启动」重试 3 次（每次间隔 400ms），全部失败判死。
+     * 改写后的地址指向自己的 LocalProxyServer（常驻，连接恒通），这时真正要确认的是
+     * 本进程 jar 代理端是否就绪 —— 没就绪就让上层走换线路，与旧行为一致。
      */
     private suspend fun awaitLocalProxyAlive(url: String): Boolean {
         val uri = runCatching { android.net.Uri.parse(url) }.getOrNull() ?: return true
@@ -596,6 +638,9 @@ class SpiderManager(private val appContext: Context) {
         if (host != "127.0.0.1" && host != "localhost") return true
         val port = uri.port
         if (port <= 0) return true
+        if (port == LocalProxyServer.localPort() && url.contains("/proxy/")) {
+            return LocalProxyServer.jarProxyReady()
+        }
         repeat(3) { attempt ->
             val ok = runCatching {
                 java.net.Socket().use { s ->

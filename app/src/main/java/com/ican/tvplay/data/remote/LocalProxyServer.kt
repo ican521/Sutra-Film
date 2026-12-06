@@ -52,6 +52,9 @@ object LocalProxyServer {
     /** 本机回环地址 */
     private const val LOCAL_HOST = "127.0.0.1"
 
+    /** /proc/net/tcp 列分隔（连续空白） */
+    private val WHITESPACE = Regex("\\s+")
+
     /** 上游不可达时返回的网关错误码 */
     private const val BAD_GATEWAY_CODE = 502
 
@@ -163,7 +166,7 @@ object LocalProxyServer {
     }
 
     /**
-     * 探测 jar 自带本地代理端口（[JAR_PORT_START]..[JAR_PORT_END]）：首个可连通端口即缓存；
+     * 探测 jar 自带本地代理端口（[JAR_PORT_START]..[JAR_PORT_END]）：首个「能连通且属于本进程」的端口即缓存；
      * 跳过本服务自己的监听端口，避免把自己当 jar 造成回环。探测失败返回 -1。
      */
     private fun detectJarPort(): Int {
@@ -172,21 +175,67 @@ object LocalProxyServer {
             val ownPort = boundPort
             for (port in JAR_PORT_START..JAR_PORT_END) {
                 if (port == ownPort) continue
-                var socket: Socket? = null
-                try {
-                    socket = Socket()
-                    socket.connect(InetSocketAddress(LOCAL_HOST, port), JAR_PROBE_TIMEOUT_MS)
-                    cachedJarPort = port
-                    Log.i(TAG, "jar proxy detected at port=$port")
-                    return port
-                } catch (_: IOException) {
-                    runCatching { socket?.close() }
+                if (!isPortAlive(port)) continue
+                // 「能连上」不等于「是本进程 jar 起的」：别的 App（如 fongmi）也有 jar 代理，
+                // 同样从 6677 起绑，谁先绑谁占。串到对方进程只会拿到 404 / 空响应，
+                // 所以这里必须确认监听者 uid 是自己，不是就跳过继续扫
+                if (!isOwnedBySelf(port)) {
+                    Log.w(TAG, "jar proxy port $port belongs to another app, skip")
+                    continue
                 }
+                cachedJarPort = port
+                Log.i(TAG, "jar proxy detected at port=$port")
+                return port
             }
             Log.w(TAG, "jar proxy port not found in $JAR_PORT_START..$JAR_PORT_END")
             return -1
         }
     }
+
+    /** 端口是否有本机进程在监听（TCP connect 探测） */
+    private fun isPortAlive(port: Int): Boolean {
+        var socket: Socket? = null
+        return try {
+            socket = Socket()
+            socket.connect(InetSocketAddress(LOCAL_HOST, port), JAR_PROBE_TIMEOUT_MS)
+            true
+        } catch (_: IOException) {
+            false
+        } finally {
+            runCatching { socket?.close() }
+        }
+    }
+
+    /**
+     * 端口监听者是否为本 App（读 /proc/net/tcp{,6} 的 LISTEN 项，比对 uid）。
+     * 部分 ROM 对 /proc/net 有 SELinux 限制，读不到时返回 true —— 退回旧行为（能连上就用），
+     * 不会再因为校验失败把可用端口也跳掉。
+     */
+    private fun isOwnedBySelf(port: Int): Boolean {
+        val myUid = android.os.Process.myUid()
+        val hexPort = Integer.toHexString(port).uppercase().padStart(4, '0')
+        var readable = false
+        for (path in listOf("/proc/net/tcp", "/proc/net/tcp6")) {
+            val lines = runCatching { java.io.File(path).readLines() }.getOrNull() ?: continue
+            readable = true
+            for (line in lines.drop(1)) {
+                val cols = line.trim().split(WHITESPACE)
+                // 列：0 sl / 1 local_address / 2 rem_address / 3 st / ... / 7 uid
+                if (cols.size < 8 || cols[3] != "0A") continue
+                val localPort = cols[1].substringAfterLast(':')
+                if (!localPort.equals(hexPort, ignoreCase = true)) continue
+                if (cols[7].toIntOrNull() == myUid) return true
+            }
+        }
+        if (!readable) Log.w(TAG, "cannot read /proc/net/tcp, skip port ownership check")
+        return !readable
+    }
+
+    /** 本进程 jar 代理是否已就绪（带归属校验的探测结果） */
+    fun jarProxyReady(): Boolean = detectJarPort() > 0
+
+    /** 本服务实际监听端口；未启动返回 -1 */
+    fun localPort(): Int = boundPort
 
     /** 转发专用客户端：连接超时 8s、读超时 0（长流不断），不设 callTimeout */
     private fun getForwardClient(): OkHttpClient {
@@ -284,9 +333,9 @@ object LocalProxyServer {
                 session.uri.trim().startsWith("/device") -> deviceResponse()
                 // fongmi /action：目前仅实现 do=sync&type=keep（收藏同步接收端）
                 session.uri.trim().startsWith("/action") -> actionResponse(session)
-                // jar playerContent 直连本地代理的流地址（/proxy/play/...）：转发到 jar 端口，
-                // 不能落到下面的 /proxy?do= 透传（那是 jar 自己的代理协议，不认识 play 路径）
-                session.uri.trim().startsWith("/proxy/play") -> forwardPlayProxy(session)
+                // jar 生成的代理子路径（/proxy/play/...、/proxy/image/... 等）：转发到本进程 jar 端口，
+                // 不能落到下面的 /proxy?do= 透传（那是 jar 自己的代理协议，不认识这些子路径）
+                session.uri.trim().startsWith("/proxy/") -> forwardPlayProxy(session)
                 session.uri.trim().startsWith("/proxy") -> proxyResponse(session)
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found")
             }

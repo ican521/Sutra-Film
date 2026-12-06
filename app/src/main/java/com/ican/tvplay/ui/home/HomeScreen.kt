@@ -5,6 +5,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
@@ -318,12 +321,22 @@ fun HomeScreen(
         tappedChipIndex = null
     }
 
-    // 站源选择弹窗：单击 GIF 按钮呼出；数据与开关逻辑复用 HomeViewModel
+    // 站源选择弹窗：功能菜单里的「站源」呼出；数据与开关逻辑复用 HomeViewModel
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
     var showSitePicker by remember { mutableStateOf(false) }
     var siteList by remember { mutableStateOf<List<TvBoxSite>>(emptyList()) }
     LaunchedEffect(showSitePicker) {
         if (showSitePicker) siteList = viewModel.listSites()
+    }
+
+    // 左上角圆形按钮的功能菜单（站源 / 链接解析 / 筛选）与分类筛选面板
+    var showQuickMenu by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    // 每个分类当前生效的筛选条件（fongmi extend）。key = "站点key|分类id"，切站/切分类互不干扰；
+    // 没有记录时回落到站点声明的 init 默认值（fongmi 进分类即带 init）
+    val filterExtends = remember { mutableStateMapOf<String, Map<String, String>>() }
+    val currentCategory = remember(categories, selectedCategory) {
+        categories.firstOrNull { it.id == selectedCategory }
     }
 
     val density = LocalDensity.current
@@ -500,6 +513,17 @@ fun HomeScreen(
             val folderStack = remember(page, pageCategory?.id, currentSiteKey) {
                 mutableStateOf<List<Pair<String, String>>>(emptyList())
             }
+            // 分类筛选（fongmi extend）：站点声明的 init 是默认值，用户改过就用用户的选择。
+            // 与默认值等价时仍走首屏缓存，只有真正换了条件才直连站点。
+            val defaultExtend = remember(pageCategory?.id, pageCategory?.filters) {
+                pageCategory?.filters.orEmpty().mapNotNull { f ->
+                    f.init?.takeIf { it.isNotBlank() }?.let { f.key to it }
+                }.toMap()
+            }
+            val pageExtend = pageCategory?.id
+                ?.let { filterExtends["$currentSiteKey|$it"] }
+                ?: defaultExtend
+            val isDefaultExtend = pageExtend == defaultExtend
             // 卡片形状：完全按 fongmi 的语义，不做任何内容猜测。完整优先级链（逐行对应 fongmi）：
             // ① TypeFragment.getStyle()：目录钻取页 → Style.list()；
             // ② Site.getStyle(classStyle)：站点 style 优先，其次分类 style（bean/Class.getStyle），最后 Style.rect()；
@@ -603,8 +627,8 @@ fun HomeScreen(
                         revealedCards = revealedCards + index
                     }
             }
-            // 首次进入该页、分类变化、切站源或进出子目录时触发加载
-            LaunchedEffect(pageCategory?.id, currentSiteKey, siteStyle, folderStack.value, reloadToken, homeCacheVersion) {
+            // 首次进入该页、分类变化、切换筛选条件、切站源或进出子目录时触发加载
+            LaunchedEffect(pageCategory?.id, currentSiteKey, siteStyle, folderStack.value, reloadToken, homeCacheVersion, pageExtend) {
                 if (pageCategory == null) {
                     pageLoading = false
                     refreshing = false
@@ -617,8 +641,9 @@ fun HomeScreen(
                 val pathKey = folderStack.value.joinToString("/") { it.first }
                 // 主动刷新时把该层旧数据作废（含之前写进去的空列表），保证重试 / 刷新真的重新请求
                 if (forceNetwork) levelCache.remove(pathKey)
-                // 目录层级缓存优先（退栈返回时命中）：直接铺卡片，连等待动画都不出现
-                val levelCached = if (forceNetwork) null else levelCache[pathKey]
+                // 目录层级缓存优先（退栈返回时命中）：直接铺卡片，连等待动画都不出现。
+                // 筛选态不用也不写这层缓存：它只对应当前页的站点默认列表
+                val levelCached = if (forceNetwork || !isDefaultExtend) null else levelCache[pathKey]
                 if (levelCached != null) {
                     revealedCards = levelCached.indices.toSet()
                     pageVideos.value = levelCached
@@ -628,7 +653,7 @@ fun HomeScreen(
                     return@LaunchedEffect
                 }
                 // 命中启动预取缓存：直接铺卡片，不显示等待动画
-                if (folder == null && !forceNetwork) {
+                if (folder == null && !forceNetwork && isDefaultExtend) {
                     val cached = viewModel.cachedCategoryVideos(pageCategory.id)
                     if (cached != null) {
                         levelCache[pathKey] = cached
@@ -651,7 +676,11 @@ fun HomeScreen(
                         if (forceNetwork && pageCategory.id == HOME_REC_CATEGORY_ID) {
                             viewModel.refreshHomeContent()
                         } else {
-                            viewModel.getCategoryVideos(pageCategory.id, refresh = forceNetwork)
+                            viewModel.getCategoryVideos(
+                                pageCategory.id,
+                                refresh = forceNetwork,
+                                extend = pageExtend,
+                            )
                         }
                     } else {
                         viewModel.getFolderVideos(folder.first)
@@ -667,8 +696,11 @@ fun HomeScreen(
                     val remain = LOADING_MIN_SHOW_MILLIS - (System.currentTimeMillis() - startedAt)
                     if (remain > 0 && !forceNetwork) delay(remain)
                     // 记进层级缓存：下次从子目录退回这一层时直接复用，不重新请求。
-                    // 空结果不入缓存 —— 否则空态「重新加载」会命中空缓存，点多少次都不重试
-                    if (list.isEmpty()) {
+                    // 空结果不入缓存 —— 否则空态「重新加载」会命中空缓存，点多少次都不重试。
+                    // 筛选态不碰这层缓存：里面存的必须是站点默认列表
+                    if (folder == null && !isDefaultExtend) {
+                        // 筛选结果只上屏，不进缓存
+                    } else if (list.isEmpty()) {
                         levelCache.remove(pathKey)
                     } else {
                         levelCache[pathKey] = list
@@ -1008,7 +1040,7 @@ fun HomeScreen(
                                             onSearchClick = onSearchClick,
                                             onHistoryClick = onHistoryClick,
                                             onUrlPlayClick = onUrlPlayClick,
-                                            onSitePickerClick = { showSitePicker = true },
+                                            onMenuClick = { showQuickMenu = true },
                                         )
                                     }
                                 }
@@ -1076,6 +1108,239 @@ fun HomeScreen(
         onToggleChangeable = { viewModel.toggleSiteChangeable(it) },
         toggleVersion = siteToggleVersion,
     )
+
+    // 左上角按钮的功能菜单：站源 / 筛选（链接解析走长按，不进菜单）
+    HomeQuickMenuDialog(
+        show = showQuickMenu,
+        canFilter = currentCategory?.filters?.isNotEmpty() == true,
+        onSite = {
+            showQuickMenu = false
+            showSitePicker = true
+        },
+        onFilter = {
+            showQuickMenu = false
+            showFilterSheet = true
+        },
+        onDismiss = { showQuickMenu = false },
+    )
+
+    // 分类筛选面板（对齐 fongmi 手机版 FilterDialog）：只对首页当前分类生效
+    val filterCategory = currentCategory
+    if (filterCategory != null) {
+        FilterSheetDialog(
+            show = showFilterSheet,
+            category = filterCategory,
+            extend = filterExtends["$currentSiteKey|${filterCategory.id}"]
+                ?: defaultExtendOf(filterCategory),
+            onChange = { updated ->
+                filterExtends["$currentSiteKey|${filterCategory.id}"] = updated
+            },
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+}
+
+/** 分类的站点默认筛选（fongmi：各维度 init 作为默认 extend） */
+private fun defaultExtendOf(category: VideoCategory?): Map<String, String> =
+    category?.filters.orEmpty().mapNotNull { f ->
+        f.init?.takeIf { it.isNotBlank() }?.let { f.key to it }
+    }.toMap()
+
+/** 左上角圆形按钮的功能菜单：站源弹窗 / 筛选（链接解析由长按按钮直达，不放进菜单） */
+@Composable
+private fun HomeQuickMenuDialog(
+    show: Boolean,
+    canFilter: Boolean,
+    onSite: () -> Unit,
+    onFilter: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        title = null,
+        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+        renderInRootScaffold = true,
+        outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
+        insideMargin = DpSize(0.dp, 0.dp),
+        largeScreen = false,
+        onDismissRequest = onDismiss,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "更多",
+                style = MaterialTheme.typography.titleLarge,
+                color = MiuixTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.dialogTitleGap),
+            )
+            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+                modifier = Modifier.padding(
+                    start = Spacing.dialogContentMargin,
+                    end = Spacing.dialogContentMargin,
+                    bottom = Spacing.dialogContentMargin,
+                ),
+            ) {
+                QuickMenuRow("站源弹窗", "切换配置里的其它站点", onClick = onSite)
+                // 当前分类没有筛选维度时不隐藏而是置灰：位置固定，一眼能看出「这里能筛，但这个分类不支持」
+                QuickMenuRow(
+                    title = "筛选",
+                    desc = if (canFilter) "按年份 / 类型 / 地区筛选当前分类" else "当前分类不支持筛选",
+                    enabled = canFilter,
+                    onClick = onFilter,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickMenuRow(
+    title: String,
+    desc: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = SquircleShape(Spacing.corner)
+    // 不可点：底色压暗 + 文字转次要在弱化（与站源弹窗里锁定开关的观感一致）
+    val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface
+    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
+    val descColor = if (enabled) MiuixTheme.colorScheme.onSurfaceVariantSummary
+    else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.3f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .tvCardEffect(
+                onClick = onClick,
+                shape = shape,
+                focusedScale = 1.03f,
+                glow = false,
+                enabled = enabled,
+            )
+            .background(
+                if (enabled) MiuixTheme.colorScheme.secondaryVariant
+                else MiuixTheme.colorScheme.secondaryVariant.copy(alpha = 0.45f),
+                shape,
+            )
+            .padding(Spacing.dialogItemPadding),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = titleColor,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = desc,
+                style = MaterialTheme.typography.bodySmall,
+                color = descColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * 分类筛选面板（对齐 fongmi 手机版 FilterDialog）：每个维度一行横向 chip，
+ * 点一项立即生效（面板不关），再点同一项取消该维度、回到站点默认。
+ */
+@Composable
+private fun FilterSheetDialog(
+    show: Boolean,
+    category: VideoCategory,
+    extend: Map<String, String>,
+    onChange: (Map<String, String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    OverlayDialog(
+        show = show,
+        title = null,
+        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+        renderInRootScaffold = true,
+        outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
+        insideMargin = DpSize(0.dp, 0.dp),
+        largeScreen = false,
+        onDismissRequest = onDismiss,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "筛选 · ${category.name}",
+                style = MaterialTheme.typography.titleLarge,
+                color = MiuixTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.dialogTitleGap),
+            )
+            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
+            Column(
+                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+                modifier = Modifier
+                    .padding(
+                        start = Spacing.dialogContentMargin,
+                        end = Spacing.dialogContentMargin,
+                        bottom = Spacing.dialogContentMargin,
+                    )
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                category.filters.forEach { filter ->
+                    Text(
+                        text = filter.name.ifBlank { filter.key },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    ) {
+                        filter.value.forEach { value ->
+                            val selected = extend[filter.key] == value.v
+                            val shape = CircleShape
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .tvCardEffect(
+                                        onClick = {
+                                            val updated = extend.toMutableMap()
+                                            // 再点一次取消该维度（fongmi ValueAdapter.onItemClick 同款）
+                                            if (selected) updated.remove(filter.key)
+                                            else updated[filter.key] = value.v
+                                            onChange(updated)
+                                        },
+                                        shape = shape,
+                                        focusedScale = 1.05f,
+                                        glow = false,
+                                    )
+                                    .background(
+                                        if (selected) MiuixTheme.colorScheme.primary
+                                        else MiuixTheme.colorScheme.secondaryVariant,
+                                        shape,
+                                    )
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    text = value.n.ifBlank { value.v },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) MiuixTheme.colorScheme.onPrimary
+                                    else MiuixTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /** 站源选择对话框：列出配置里全部可用站点（spider + HTTP），高亮当前站；
@@ -1267,7 +1532,7 @@ private fun HomeTopBar(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
-    onSitePickerClick: () -> Unit,
+    onMenuClick: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1275,8 +1540,8 @@ private fun HomeTopBar(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth().height(Spacing.topBarHeight),
     ) {
-        // 嫌弃 GIF 按钮（代替原链接解析按钮）：单击=站源选择，长按=链接解析；透明底循环播放；
-        // 无圆底背景，GIF 缩到 40dp 居中，完整落在 48dp 圆形点击区内，不被圆形容器边缘裁切；
+        // 嫌弃 GIF 按钮：单击=功能菜单（站源 / 链接解析 / 筛选），长按=链接解析（保留旧快捷方式）；
+        // 透明底循环播放；无圆底背景，GIF 缩到 40dp 居中，完整落在 48dp 圆形点击区内，不被圆形容器边缘裁切；
         // 按压去掉黑色蒙层（pressEffect=false），仅保留 pressable+SinkFeedback 的缩放效果
         Box(
             contentAlignment = Alignment.Center,
@@ -1288,7 +1553,7 @@ private fun HomeTopBar(
                     delay = null,
                 )
                 .tvCardEffect(
-                    onClick = onSitePickerClick,
+                    onClick = onMenuClick,
                     onLongClick = onUrlPlayClick,
                     shape = CircleShape,
                     focusedScale = 1.1f,
@@ -1554,6 +1819,8 @@ private fun VideoCardItem(
         // 右上角评分胶囊去掉，原「更新至高清」这类文字改到标题下方的副标题行
         showRating = false,
         tagLine = video.rating.ifBlank { null },
+        // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
+        yearBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
     )
 }
 

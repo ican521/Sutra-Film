@@ -146,6 +146,10 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.smoothstreaming)
     implementation(libs.androidx.media3.ui)
     implementation(libs.androidx.media3.common)
+    // OkHttp 数据源：场景是 jar 本地代理返回「Content-Length 与 chunked 并存」的畸形响应，
+    // HttpURLConnection 会按错误的全量长度算 bytesToRead，读完就判连接异常，导致 mkv 解析错位。
+    // OkHttp 对 chunked 返回 contentLength=-1（未知），读到流结束即可，与蜂米同一路径。
+    implementation(libs.androidx.media3.datasource.okhttp)
     // MediaSession + MediaStyle 通知栏控制（后台续播）
     implementation(libs.androidx.media3.session)
     // ffmpeg 软解扩展：fongmi 预编译 AAR（含 native so + Java 类，

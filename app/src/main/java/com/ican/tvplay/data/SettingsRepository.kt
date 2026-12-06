@@ -337,14 +337,41 @@ class SettingsRepository(context: Context) {
         _playerBuffer.value = tier
     }
 
-    /** 全屏播放亮度（0.0~1.0，-1 表示跟随系统；仿 fongmi PlayerSetting 亮度持久化） */
-    private val _playerBrightness = MutableStateFlow(prefs.getFloat(KEY_PLAYER_BRIGHTNESS, -1f))
-    val playerBrightness: StateFlow<Float> = _playerBrightness.asStateFlow()
+    /**
+     * 解码器预热（仿 fongmi PreloadSetting.shouldPrewarmDecoder，默认开）：
+     * 起播时提前把 MediaCodec 实例创建好，减少首帧前的解码器初始化等待。
+     */
+    private val _playerDecoderPrewarm = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_PREWARM, true))
+    val playerDecoderPrewarm: StateFlow<Boolean> = _playerDecoderPrewarm.asStateFlow()
 
-    fun setPlayerBrightness(brightness: Float) {
-        val value = brightness.coerceIn(-1f, 1f)
-        prefs.edit().putFloat(KEY_PLAYER_BRIGHTNESS, value).apply()
-        _playerBrightness.value = value
+    fun setPlayerDecoderPrewarm(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PLAYER_PREWARM, enabled).apply()
+        _playerDecoderPrewarm.value = enabled
+    }
+
+    /**
+     * 下一集预加载（仿 fongmi PreloadSetting.isEnabled，默认开）：
+     * 播放中把下一集开头几十秒提前灌进磁盘缓存，切集时直接读盘出画。
+     */
+    private val _playerPreloadNext = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_PRELOAD_NEXT, true))
+    val playerPreloadNext: StateFlow<Boolean> = _playerPreloadNext.asStateFlow()
+
+    fun setPlayerPreloadNext(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PLAYER_PRELOAD_NEXT, enabled).apply()
+        _playerPreloadNext.value = enabled
+    }
+
+    /**
+     * 播放缓存上限（MB，仿 fongmi PreloadSetting.getSizeBytes）：0 = 不启用缓存。
+     * 实际可用值还会被「剩余空间 80%」的上限压一次，见 PlaybackCache.limitBytes。
+     */
+    private val _playerCacheMb = MutableStateFlow(prefs.getInt(KEY_PLAYER_CACHE_MB, DEFAULT_CACHE_MB))
+    val playerCacheMb: StateFlow<Int> = _playerCacheMb.asStateFlow()
+
+    fun setPlayerCacheMb(mb: Int) {
+        val value = mb.coerceIn(0, MAX_CACHE_MB)
+        prefs.edit().putInt(KEY_PLAYER_CACHE_MB, value).apply()
+        _playerCacheMb.value = value
     }
 
     /** 后台播放（fongmi 同款三态）：关闭 / 开启（后台续播+通知栏） / 画中画 */
@@ -637,7 +664,6 @@ class SettingsRepository(context: Context) {
         _playerAacFirst.value = prefs.getBoolean(KEY_PLAYER_AAC_FIRST, false)
         _playerTunnel.value = prefs.getBoolean(KEY_PLAYER_TUNNEL, false)
         _playerBuffer.value = prefs.getInt(KEY_PLAYER_BUFFER, 1)
-        _playerBrightness.value = prefs.getFloat(KEY_PLAYER_BRIGHTNESS, -1f)
         _playerBackgroundPlay.value = prefs.getInt(KEY_PLAYER_BACKGROUND, BACKGROUND_OFF)
         _subtitleScale.value = prefs.getFloat(KEY_PLAYER_SUBTITLE_SCALE, 1.0f)
             .coerceIn(SUBTITLE_MIN_SCALE, SUBTITLE_MAX_SCALE)
@@ -678,7 +704,13 @@ class SettingsRepository(context: Context) {
         const val KEY_PLAYER_AAC_FIRST = "player_aac_first"
         const val KEY_PLAYER_TUNNEL = "player_tunnel"
         const val KEY_PLAYER_BUFFER = "player_buffer"
-        const val KEY_PLAYER_BRIGHTNESS = "player_brightness"
+        // 预加载 / 缓存（仿 fongmi PreloadSetting）
+        const val KEY_PLAYER_PREWARM = "player_decoder_prewarm"
+        const val KEY_PLAYER_PRELOAD_NEXT = "player_preload_next"
+        const val KEY_PLAYER_CACHE_MB = "player_cache_mb"
+        /** 缓存上限默认值（MB）：够放两集 1080p 的首段，又不至于撑爆低配设备 */
+        const val DEFAULT_CACHE_MB = 512
+        const val MAX_CACHE_MB = 4096
         const val KEY_PLAYER_BACKGROUND = "player_background"
         const val KEY_PLAYER_SUBTITLE_SCALE = "player_subtitle_scale"
         const val KEY_PLAYER_SUBTITLE_POSITION = "player_subtitle_position"

@@ -1,6 +1,7 @@
 package com.ican.tvplay.ui.settings
 
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,6 +37,8 @@ import androidx.tv.material3.Text
 import com.ican.tvplay.data.BACKGROUND_OFF
 import com.ican.tvplay.data.BACKGROUND_PIP
 import com.ican.tvplay.data.SettingsRepository
+import com.ican.tvplay.player.core.PlaybackCache
+import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.MiuixBackButton
@@ -39,6 +46,7 @@ import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.theme.Spacing
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -56,6 +64,15 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val aacFirst by viewModel.playerAacFirst.collectAsStateWithLifecycle()
     val tunnel by viewModel.playerTunnel.collectAsStateWithLifecycle()
     val backgroundPlay by viewModel.playerBackgroundPlay.collectAsStateWithLifecycle()
+    // 预加载 / 缓存（仿 fongmi PreloadSetting）
+    val preloadNext by viewModel.playerPreloadNext.collectAsStateWithLifecycle()
+    val decoderPrewarm by viewModel.playerDecoderPrewarm.collectAsStateWithLifecycle()
+    val cacheMb by viewModel.playerCacheMb.collectAsStateWithLifecycle()
+    var usedMb by remember { mutableIntStateOf(0) }
+    // 进页面刷一次占用；调大/调小缓存后重新读（新容量要等真正的 SimpleCache 实例重建才生效）
+    LaunchedEffect(cacheMb) {
+        usedMb = (PlaybackCache.usedBytes() / (1024L * 1024L)).toInt()
+    }
     val surface = render == SettingsRepository.RENDER_SURFACE
     val barColor = MiuixTheme.colorScheme.surface
     val context = LocalContext.current
@@ -186,6 +203,57 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 }
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
+                        SwitchPreference(
+                            title = "下一集预加载",
+                            summary = "播放中提前把下一集开头约 45 秒存到本机，切集首帧不用等网络（站源接口类影片不预加载）",
+                            checked = preloadNext,
+                            onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
+                        )
+                        SwitchPreference(
+                            title = "解码器预热",
+                            summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
+                            checked = decoderPrewarm,
+                            onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
+                        )
+                        OverlayDropdownPreference(
+                            title = "播放缓存",
+                            summary = when {
+                                cacheMb <= 0 -> "不缓存，每次播放都重新拉流"
+                                else -> "已用 ${usedMb}MB / 上限 ${cacheMb}MB，看过的片段回看直接读盘"
+                            },
+                            items = listOf("关闭", "256MB", "512MB", "1GB", "2GB"),
+                            selectedIndex = cacheIndex(cacheMb),
+                            onSelectedIndexChange = { index ->
+                                val mb = CACHE_OPTIONS[index]
+                                viewModel.setPlayerCacheMb(mb)
+                                // 没有播放器在用时立刻按新上限重建；正在播则等退出播放页再生效
+                                PlaybackCache.onLimitChanged(context, mb)
+                            },
+                        )
+                        // 清缓存不弹二次确认：这里的东西随时能重新缓存，弹窗反而是多余一步
+                        ArrowPreference(
+                            title = "清除缓存",
+                            summary = if (cacheMb <= 0) {
+                                "当前未启用播放缓存"
+                            } else {
+                                "立即删除已缓存的视频片段（当前占用 ${usedMb}MB）"
+                            },
+                            enabled = cacheMb > 0,
+                            onClick = {
+                                // 播放中释放 SimpleCache 会让正在读写的分片报错，等退出播放页再清
+                                if (Players.player != null) {
+                                    Toast.makeText(context, "正在播放中，退出播放页后再清理", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    PlaybackCache.clear(context)
+                                    usedMb = 0
+                                    Toast.makeText(context, "播放缓存已清除", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        )
+                    }
+                }
+                item {
+                    Card(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(Spacing.cardInnerPadding)) {
                             Text(
                                 text = "TextureView：画面作为普通 View 参与合成，横屏小窗↔全屏缩放跟手、支持圆角，" +
@@ -232,4 +300,14 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+}
+
+/** 缓存上限档位（MB）：0 = 关闭。实际可用值还会被「剩余空间 80%」压一次，见 PlaybackCache */
+private val CACHE_OPTIONS = listOf(0, 256, 512, 1024, 2048)
+
+/** 设置值 → 下拉下标：命中档位取下标，非标准值取不超过它的最大档位（避免显示错位） */
+private fun cacheIndex(mb: Int): Int {
+    val exact = CACHE_OPTIONS.indexOf(mb)
+    if (exact >= 0) return exact
+    return CACHE_OPTIONS.indexOfLast { it <= mb }.coerceAtLeast(0)
 }
