@@ -3,6 +3,8 @@ package com.ican.tvplay.ui.settings
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -108,8 +111,18 @@ fun SettingsScreen(
     var showSiteDialog by remember { mutableStateOf(false) }
     // 收藏同步弹窗（从收藏页迁移：局域网设备列表 + 双向/上传/下载模式）
     var showSyncDialog by remember { mutableStateOf(false) }
-    // 恢复数据前先暂存文件，二次确认后再执行（恢复会清空并覆盖当前收藏/历史）
+    // 恢复数据前先暂存来源（本地文件 / SAF uri）+ 解析出的摘要，二次确认后再执行
     var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingRestoreFile by remember { mutableStateOf<java.io.File?>(null) }
+    var pendingRestoreSummary by remember { mutableStateOf<com.ican.tvplay.data.BackupManager.BackupSummary?>(null) }
+    // 本地备份列表弹窗（/sdcard/鼠条备份）
+    var showRestoreList by remember { mutableStateOf(false) }
+    var restoreList by remember { mutableStateOf<List<com.ican.tvplay.data.BackupManager.LocalBackup>>(emptyList()) }
+    // 长按备份项要删除的目标（弹确认框，确认后才真删）
+    var deleteTarget by remember { mutableStateOf<com.ican.tvplay.data.BackupManager.LocalBackup?>(null) }
+    // 备份/恢复进行中：按钮文案跟着变、点击不再响应，避免大库时连点触发两次并发恢复
+    var backupBusy by remember { mutableStateOf(false) }
+    var restoreBusy by remember { mutableStateOf(false) }
     var siteList by remember { mutableStateOf<List<TvBoxSite>>(emptyList()) }
     LaunchedEffect(showSiteDialog) {
         if (showSiteDialog) siteList = viewModel.listSites()
@@ -117,26 +130,40 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    // 备份与恢复：SAF 选择文件
-    val backupLauncher = rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        uri?.let {
-            scope.launch {
-                val ok = com.ican.tvplay.data.BackupManager.backup(context, it)
-                Toast.makeText(
-                    context,
-                    if (ok) "备份成功" else "备份失败",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
-    }
+    // 备份与恢复：本地固定目录 + SAF（仅「从文件选择」导入）
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
     ) { uri ->
-        // 不立即恢复：先弹二次确认，避免误选文件直接清空收藏/历史
-        uri?.let { pendingRestoreUri = it }
+        // 不立即恢复：先解析摘要、再弹二次确认，避免误选文件直接清空收藏/历史
+        uri?.let {
+            scope.launch {
+                pendingRestoreFile = null
+                pendingRestoreSummary = com.ican.tvplay.data.BackupManager.peek(context, it)
+                pendingRestoreUri = it
+            }
+        }
+    }
+    // 「所有文件访问」授权页（写 /sdcard/鼠条备份 需要；Manifest 已声明，设备上默认未授予）
+    val storagePermLauncher = rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+    ) { /* 回到设置页后用户再点一次备份/恢复 */ }
+
+    fun requestStorageAccess() {
+        val ok = runCatching {
+            storagePermLauncher.launch(
+                android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:${context.packageName}"),
+                ),
+            )
+        }.isSuccess
+        if (!ok) {
+            runCatching {
+                storagePermLauncher.launch(
+                    android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                )
+            }
+        }
     }
 
     val horizontal = pageHorizontalPadding()
@@ -310,10 +337,17 @@ fun SettingsScreen(
             )
             // 追番更新弹窗：内容来自「追番更新」里为每部剧设置的周几，只在当天弹；这里控制频率
             // 下标 → 存储值：关闭=0 / 每次启动=2 / 每天=1
+            // 更新检测关闭（=3）时，弹窗没有数据来源，这一项置灰不可点
             val popupModes = listOf(0, 2, 1)
+            val updateCheckOff = favoriteUpdatePeriod == 3
             OverlayDropdownPreference(
                 title = "追番更新弹窗",
-                summary = "追番里设置了周几更新的剧，到那天按这里的频率弹出提醒",
+                summary = if (updateCheckOff) {
+                    "追番更新检测已关闭，弹窗不会触发"
+                } else {
+                    "追番更新里设置了周几更新的剧，到那天按这里的频率弹出提醒"
+                },
+                enabled = !updateCheckOff,
                 items = listOf("关闭", "每次启动", "每天"),
                 selectedIndex = popupModes.indexOf(favoriteUpdatePopupMode).coerceAtLeast(0),
                 onSelectedIndexChange = { index ->
@@ -336,16 +370,41 @@ fun SettingsScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "备份数据",
-                summary = "导出设置、收藏、历史到 JSON 文件",
+                summary = "保存到 鼠条备份（本机固定目录）",
                 onClick = {
-                    val name = "tvplay_backup_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.getDefault()).format(java.util.Date())}.json"
-                    backupLauncher.launch(name)
+                    if (!backupBusy) {
+                        if (!com.ican.tvplay.data.BackupManager.storageReady()) {
+                            requestStorageAccess()
+                            Toast.makeText(
+                                context,
+                                "需要「所有文件访问」权限才能写入 鼠条备份目录",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        } else {
+                            backupBusy = true
+                            scope.launch {
+                                val file = com.ican.tvplay.data.BackupManager.backupToLocal(context)
+                                backupBusy = false
+                                Toast.makeText(
+                                    context,
+                                    if (file != null) "已备份到 ${file.absolutePath}"
+                                    else "备份失败（检查存储权限或空间）",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                    }
                 },
             )
             ArrowPreference(
                 title = "恢复数据",
-                summary = "从 JSON 文件导入设置、收藏、历史",
-                onClick = { restoreLauncher.launch(arrayOf("application/json", "*/*")) },
+                summary = "从本机备份列表选择，或从文件导入",
+                onClick = {
+                    if (!restoreBusy) {
+                        restoreList = com.ican.tvplay.data.BackupManager.listLocalBackups()
+                        showRestoreList = true
+                    }
+                },
             )
             ArrowPreference(
                 title = "收藏同步",
@@ -408,32 +467,168 @@ fun SettingsScreen(
         onDismiss = { showSyncDialog = false },
     )
 
-    // 恢复数据二次确认：确认后才清空并覆盖当前数据
+    // 本地备份列表：先选文件，再走同一个摘要确认弹窗
+    val backupTimeFmt = remember { java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()) }
+    fun sizeText(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> "%.1f MB".format(java.util.Locale.US, bytes / 1048576f)
+        bytes >= 1024 -> "${bytes / 1024} KB"
+        else -> "$bytes B"
+    }
+    MiuixBottomSheetDialog(
+        show = showRestoreList,
+        title = "选择备份",
+        onDismiss = { showRestoreList = false },
+    ) {
+        val storageReady = com.ican.tvplay.data.BackupManager.storageReady()
+        if (restoreList.isEmpty()) {
+            Text(
+                text = if (storageReady) "鼠条备份 里还没有备份文件"
+                else "需要「所有文件访问」权限才能读取本机备份",
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(vertical = 12.dp),
+            )
+            if (!storageReady) {
+                top.yukonga.miuix.kmp.basic.TextButton(
+                    text = "去授权",
+                    onClick = { requestStorageAccess() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                restoreList.forEach { item ->
+                    BasicComponent(
+                        title = when {
+                            item.auto -> "自动快照"
+                            item.daily -> "每日备份"
+                            else -> "手动备份"
+                        } + " · " + backupTimeFmt.format(java.util.Date(item.modified)),
+                        summary = sizeText(item.sizeBytes) + " · " + item.file.name,
+                        onClick = {
+                            showRestoreList = false
+                            scope.launch {
+                                pendingRestoreUri = null
+                                pendingRestoreFile = item.file
+                                pendingRestoreSummary = com.ican.tvplay.data.BackupManager.peekFile(item.file)
+                            }
+                        },
+                        endActions = {
+                            // Miuix 的 BasicComponent 没有 onLongClick，删除入口放行尾图标
+                            IconButton(onClick = { deleteTarget = item }) {
+                                Icon(
+                                    imageVector = AppIcons.Delete,
+                                    contentDescription = "删除备份",
+                                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        top.yukonga.miuix.kmp.basic.TextButton(
+            text = "从文件选择…",
+            onClick = {
+                showRestoreList = false
+                restoreLauncher.launch(arrayOf("application/json", "*/*"))
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp),
+        )
+    }
+
+    // 备份项长按删除：二次确认，删完刷新列表
     MiuixConfirmDialog(
-        show = pendingRestoreUri != null,
+        show = deleteTarget != null,
+        title = "删除备份",
+        content = "确定删除「${deleteTarget?.file?.name.orEmpty()}」？删除后无法恢复。",
+        confirmText = "删除",
+        danger = true,
+        onConfirm = {
+            val target = deleteTarget
+            deleteTarget = null
+            if (target != null) {
+                val ok = runCatching { target.file.delete() }.getOrDefault(false)
+                restoreList = com.ican.tvplay.data.BackupManager.listLocalBackups()
+                Toast.makeText(context, if (ok) "已删除" else "删除失败", Toast.LENGTH_SHORT).show()
+            }
+        },
+        onDismiss = { deleteTarget = null },
+    )
+
+    // 恢复数据二次确认：先展示备份摘要（时间/配置/条数），确认后才清空并覆盖当前数据
+    val pendingRestore = pendingRestoreUri != null || pendingRestoreFile != null
+    val restoreSummaryText = remember(pendingRestore, pendingRestoreSummary) {
+        val s = pendingRestoreSummary
+        buildString {
+            if (pendingRestore && s == null) {
+                append("无法读取该文件的备份信息（可能不是本 App 的备份或文件已损坏）。\n\n")
+            } else if (s != null) {
+                val time = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                    .format(java.util.Date(s.timestamp))
+                append("备份时间：$time\n")
+                if (s.configUrl.isNotBlank()) append("配置：${s.configUrl}\n")
+                append("收藏 ${s.favoriteCount} 条 · 历史 ${s.historyCount} 条\n")
+                if (s.version > com.ican.tvplay.data.BackupManager.CURRENT_VERSION) {
+                    append("版本 ${s.version} 高于当前支持版本，恢复会被拒绝。\n")
+                } else if (s.favoriteCount == 0 && s.historyCount == 0) {
+                    append("该备份不含收藏与历史，恢复后这两项会被清空。\n")
+                }
+                append("\n")
+            }
+            append("将用备份覆盖当前的设置、收藏和历史，原有数据会被清空且无法恢复。")
+        }
+    }
+    MiuixConfirmDialog(
+        show = pendingRestore,
         title = "恢复数据",
-        content = "将用备份文件覆盖当前的设置、收藏和历史，原有数据会被清空且无法恢复。",
+        content = restoreSummaryText,
         confirmText = "恢复",
         danger = true,
         onConfirm = {
             val uri = pendingRestoreUri
+            val file = pendingRestoreFile
             pendingRestoreUri = null
-            if (uri != null) {
+            pendingRestoreFile = null
+            pendingRestoreSummary = null
+            if (uri != null || file != null) {
+                restoreBusy = true
                 scope.launch {
-                    val ok = com.ican.tvplay.data.BackupManager.restore(context, uri)
-                    if (ok) {
+                    // 恢复前自动快照一份（失败不阻断恢复，只提示）
+                    val snapshot = com.ican.tvplay.data.BackupManager.autoSnapshot(context)
+                    val result = if (file != null) {
+                        com.ican.tvplay.data.BackupManager.restoreFile(context, file)
+                    } else {
+                        com.ican.tvplay.data.BackupManager.restore(context, uri!!)
+                    }
+                    restoreBusy = false
+                    if (result is com.ican.tvplay.data.BackupManager.RestoreResult.Success) {
                         // fongmi 同款：恢复成功后立即重载配置与设置，无需重启 APP
                         viewModel.applyRestoredBackup()
                     }
-                    Toast.makeText(
-                        context,
-                        if (ok) "恢复成功" else "恢复失败",
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    val message = when (result) {
+                        com.ican.tvplay.data.BackupManager.RestoreResult.Success -> "恢复成功"
+                        com.ican.tvplay.data.BackupManager.RestoreResult.Empty -> "该备份是空的，已取消恢复"
+                        com.ican.tvplay.data.BackupManager.RestoreResult.VersionTooNew -> "备份来自更新版本，无法恢复"
+                        com.ican.tvplay.data.BackupManager.RestoreResult.TooLarge -> "备份文件过大，无法读取"
+                        com.ican.tvplay.data.BackupManager.RestoreResult.Invalid -> "备份文件无法读取或已损坏"
+                    }
+                    val suffix = if (snapshot == null) "（恢复前快照失败）" else ""
+                    Toast.makeText(context, message + suffix, Toast.LENGTH_LONG).show()
                 }
             }
         },
-        onDismiss = { pendingRestoreUri = null },
+        onDismiss = {
+            pendingRestoreUri = null
+            pendingRestoreFile = null
+            pendingRestoreSummary = null
+        },
     )
 }
 

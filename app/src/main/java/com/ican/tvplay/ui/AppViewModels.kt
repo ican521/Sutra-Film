@@ -202,6 +202,14 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
                 }
             }
         }
+        // 备份恢复 / 导入配置后整体重载：分类缓存全部作废（站 key 可能没变，但数据已换）
+        viewModelScope.launch {
+            repo.reloadSignal.collect { signal ->
+                if (signal > 0) {
+                    categoryCacheLock.withLock { categoryCache.clear() }
+                }
+            }
+        }
     }
 
     private fun categoryCacheKey(categoryId: String) = "${currentSiteKey.value}|$categoryId"

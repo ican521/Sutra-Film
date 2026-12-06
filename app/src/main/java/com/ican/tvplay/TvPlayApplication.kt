@@ -77,6 +77,17 @@ class TvPlayApplication : Application(), SingletonImageLoader.Factory {
             android.util.Log.d("Startup", "ensureLoaded launch")
             container.videoRepository.ensureLoaded()
         }
+
+        // 每日自动备份：每天首次启动写一份到 /sdcard/鼠条备份，保留最近 7 天。
+        // 延迟几秒避开冷启动的配置拉取与首页加载；未授予「所有文件访问」时静默跳过。
+        appScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(5_000)
+            runCatching {
+                com.ican.tvplay.data.BackupManager.dailyBackupIfNeeded(this@TvPlayApplication)
+            }.onSuccess { file ->
+                if (file != null) android.util.Log.d("Startup", "daily backup ${file.name}")
+            }.onFailure { android.util.Log.w("Startup", "daily backup fail", it) }
+        }
     }
 
     /**

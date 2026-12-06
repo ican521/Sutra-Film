@@ -109,6 +109,13 @@ class VideoRepository(
     /** 是否已就绪（已加载到站点） */
     val isReady: Boolean get() = _currentSite.value != null
 
+    /**
+     * 数据重载信号：备份恢复 / 导入配置等「外部整体替换数据」后 +1。
+     * 首页等页面据此丢弃自己的内存缓存（分类列表等），避免旧站数据回填。
+     */
+    private val _reloadSignal = MutableStateFlow(0)
+    val reloadSignal: StateFlow<Int> = _reloadSignal.asStateFlow()
+
     private val loadMutex = Mutex()
 
     /** 切站代数：每次 switchSite +1；旧加载在慢步骤之间检查代数，被更新的切站取代后立即作废 */
@@ -233,6 +240,7 @@ class VideoRepository(
 
     /** 强制重新加载（导入新配置后调用）：缓存全部作废重建 */
     suspend fun reload() {
+        _reloadSignal.value++
         loadMutex.withLock {
             homeCache.clear()
             diskCacheFile.delete()

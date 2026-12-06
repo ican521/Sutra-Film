@@ -134,6 +134,10 @@ interface FavoriteDao {
     @Upsert
     suspend fun upsert(favorite: FavoriteEntity)
 
+    /** 备份恢复：批量写入（一次 SQL 编译，几千条收藏不再逐条提交） */
+    @Upsert
+    suspend fun upsertAll(favorites: List<FavoriteEntity>)
+
     @Query("DELETE FROM favorites WHERE videoId = :videoId")
     suspend fun delete(videoId: String)
 
@@ -152,6 +156,10 @@ interface HistoryDao {
 
     @Upsert
     suspend fun upsert(history: HistoryEntity)
+
+    /** 备份恢复：批量写入（一次 SQL 编译，几千条历史不再逐条提交） */
+    @Upsert
+    suspend fun upsertAll(history: List<HistoryEntity>)
 
     @Query("SELECT cover FROM history WHERE videoId = :videoId LIMIT 1")
     suspend fun coverOf(videoId: String): String?
