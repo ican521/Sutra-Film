@@ -446,7 +446,14 @@ fun PlayerScreen(
     // 布局档位按「当前屏幕横竖」定：平板竖着走竖屏小窗、横着走横版；
     // 手机一律不落横版分支（竖屏小窗、横屏自动进全屏，见下方 checkLand 同款 effect）——
     // 手机横过来那一帧 fullscreen 还没落位，若按 isLandscape 直接判档会闪一帧横版小窗
-    val isPhone = configuration.smallestScreenWidthDp < 600
+    // 「手机档」按当前窗口最小边判定，不认机型：分屏 / 小窗 / 折叠屏开合都实时跟随。
+    // 手机 393×851 横竖屏最小边都是 393dp → 判手机，横屏强制全屏；
+    // 平板 668dp 最小边 → 判平板走横版侧栏；平板分屏窄到 600dp 以下自动落回手机档，不会硬塞侧栏
+    val windowMinSide = minOf(
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width,
+        androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.height,
+    )
+    val isPhone = windowMinSide < 600.dp
     val landLayout = isLandscape && !isPhone
     // 渲染用的「全屏」：手机从横屏全屏竖回竖屏的那一瞬间，fullscreen 状态要等下面的
     // LaunchedEffect 下一帧才清掉；若照旧按 fullscreen 画，会多出 100~200ms 的
@@ -3839,7 +3846,8 @@ private fun EpisodeSection(
 }
 
 /** 选集「更多」分页网格弹窗（照搬 fongmi EpisodeGridDialog 框架 + MIUIX OverlayDialog 风格）：
- *  - 按集名平均长度动态计算列数 spanCount（1~5 列）
+ *  - 按「最长集名」的实际文字宽度动态计算列数 spanCount（1~5 列）：
+ *    只要当前列宽放得下最长标题就多排一列，放不下才减列；不再用平均字符数估
  *  - 每页 itemCount = spanCount × 行数（按 2/3 窗口容器高再预留一整行推导，宁少一行不截断）
  *  - 顶部分页 Tab 显示每集范围（如 "1 - 10"），底部 HorizontalPager 切换页面
  *  - 打开自动跳转到当前播放集所在页 */
@@ -3855,24 +3863,63 @@ private fun EpisodeGridDialog(
     // 分页与 Tab 始终正序（"1-10"、"11-20"…）；倒序只反转每页内部的集排列
     val displayEps = episodes
 
-    // fongmi setSpanCount：按集名平均长度定列数
-    val avgLen = if (episodes.isNotEmpty()) {
-        episodes.map { it.title.length }.average().toInt()
-    } else 0
-    val spanCount = when {
-        avgLen >= 12 -> 1
-        avgLen >= 8 -> 2
-        avgLen >= 4 -> 3
-        avgLen >= 2 -> 4
-        else -> 5
+    // 列数：量一遍最长标题在 chip 字号下的实际宽度，再按可用宽度尽量多排。
+    // 网盘源的长文件名（[1.70GB]S01E25.4KHDR60FPS.mp4）以前因平均长度 >=12 直接压成 1 列，
+    // 宽屏上明明能并排两三个，现在按测量结果决定。
+    val textMeasurer = rememberTextMeasurer()
+    val chipTextStyle = MaterialTheme.typography.labelMedium
+    val density = LocalDensity.current
+    val maxTitleWidth = remember(displayEps, chipTextStyle, density) {
+        if (displayEps.isEmpty()) 0.dp else with(density) {
+            displayEps.maxOf { textMeasurer.measure(it.title, chipTextStyle).size.width }.toDp()
+        }
+    }
+    // 弹窗可用宽度 = 窗口容器宽 − 左右 dialogContentMargin（与 OverlayDialog outsideMargin 同源）
+    val gridWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width -
+        Spacing.dialogContentMargin * 2
+    // 单个 chip 最小宽 = 文字宽 + 左右各 12dp 内边距 + 8dp 余量（选中加粗、字体渲染差异）
+    val minChipWidth = maxTitleWidth + 24.dp + 8.dp
+    val spanCount = run {
+        var span = 5
+        while (span > 1) {
+            val columnWidth = (gridWidth - Spacing.dialogItemGap * (span - 1)) / span
+            if (columnWidth >= minChipWidth) break
+            span--
+        }
+        span
+    }
+    // 一行放不下时：按「最长标题在列宽约束下的实际排版高度」反推需要几行，
+    // chip 高度 = 行高 × 行数 + 上下内边距（最多 3 行）。
+    // 不按设备型号、也不写死行数：任意宽度、系统字号缩放、分屏、横竖屏都按实测走。
+    val oneLineTextHeight = remember(chipTextStyle, density) {
+        with(density) { textMeasurer.measure("国", chipTextStyle).size.height.toDp() }
+    }
+    val titleLines = if (minChipWidth <= gridWidth || oneLineTextHeight.value <= 0f) {
+        1
+    } else {
+        val textWidth = (gridWidth - 24.dp).coerceAtLeast(40.dp)
+        val wrappedHeight = with(density) {
+            val constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.roundToPx())
+            displayEps.maxOfOrNull {
+                textMeasurer.measure(it.title, chipTextStyle, constraints = constraints).size.height
+            }?.toDp() ?: 0.dp
+        }
+        kotlin.math.ceil(wrappedHeight.value / oneLineTextHeight.value)
+            .toInt()
+            .coerceIn(1, 3)
+    }
+    val chipHeight = if (titleLines > 1) {
+        (oneLineTextHeight * titleLines + 24.dp).coerceIn(Spacing.episodeChipHeight, 88.dp)
+    } else {
+        Spacing.episodeChipHeight
     }
     // 行数宁少勿截：反编译确认 miuix 硬限弹窗总高 = 2/3 × LocalWindowInfo.containerDpSize.height
     // （窗口容器高，不含系统栏，与 screenHeightDp 不同源），此处用同一基准预留整行安全余量，
     // 保证任意设备/横竖屏/视频下末行完整不截断。固定区 = 标题行28 + dialogTitleGap×4（上下留白+安全余量）+ Tab行44；
-    // 每行占高 = chip 48dp（16dp 四边内边距 + 单行文字）+ 行距 8dp
+    // 每行占高 = chip 高度（默认 48dp 单行 / 单列时 64dp 两行）+ 行距 8dp
     val dialogFixedHeight = 28.dp + Spacing.dialogTitleGap * 4 + 44.dp
     val dialogCapHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.height * 2f / 3f
-    val rowPitch = Spacing.episodeChipHeight + Spacing.dialogItemGap
+    val rowPitch = chipHeight + Spacing.dialogItemGap
     val rowsPerPage = ((dialogCapHeight - dialogFixedHeight - rowPitch).value / rowPitch.value).toInt().coerceIn(2, 10)
     val itemCount = spanCount * rowsPerPage
     // 空集（详情加载中）时 pageCount 至少为 1，避免 coerceIn(0, -1) 崩溃
@@ -4025,10 +4072,10 @@ private fun EpisodeGridDialog(
                 val rawPage = displayEps.subList(start, minOf(start + itemCount, displayEps.size))
                 // 倒序只反转本页内部的集顺序（分页本身保持正序）
                 val pageEpisodes = if (reversed) rawPage.asReversed() else rawPage
-                // 页高 = rowsPerPage 行（chip episodeChipHeight + 行距 dialogItemGap）+ 4dp 视口余量：
+                // 页高 = rowsPerPage 行（chip 高度 + 行距 dialogItemGap）+ 4dp 视口余量：
                 // 行距换算像素非整数（2.75x 密度下 22px），LazyGrid 逐项像素取整会在末行底边
                 // 裁掉 1~2px 圆角；视口略高于内容即可完整渲染末行（网格背景透明，余量不可见）
-                val pageHeight = Spacing.episodeChipHeight * rowsPerPage +
+                val pageHeight = chipHeight * rowsPerPage +
                     Spacing.dialogItemGap * (rowsPerPage - 1) + 4.dp
                 // 左右 dialogContentMargin 内缩放在「每一页内部」并随页滑动：静止时网格有正常边距；
                 // 滑动切页时 pager 视口为弹窗全宽，内容可以一直绘制到弹窗最左/最右边缘
@@ -4052,7 +4099,12 @@ private fun EpisodeGridDialog(
                             title = ep.title,
                             selected = realIdx == currentIndex,
                             onClick = { onSelect(realIdx) },
-                            modifier = Modifier.fillMaxWidth(),
+                            // 行数按实测排版结果给：窄屏长文件名给 2~3 行，宽屏单行
+                            maxLines = titleLines,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(chipHeight),
+                            enforceMinHeight = false,
                         )
                     }
                 }
@@ -4912,6 +4964,8 @@ private fun EpisodeChip(
     unselectedTextColor: Color? = null,
     // 字号覆盖：侧栏里 chip 与列表项统一 14sp（默认 labelMedium 只有 12sp，全屏里偏小）
     fontSize: TextUnit? = null,
+    // 行数：选集网格单列时给 2 行，长文件名不裁后半段；其他场景保持单行
+    maxLines: Int = 1,
 ) {
     val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     val darkMode = LocalDarkTheme.current
@@ -4946,7 +5000,8 @@ private fun EpisodeChip(
             color = if (selected) (selectedTextColor ?: tintedText)
             else (unselectedTextColor ?: MiuixTheme.colorScheme.onSecondaryVariant),
             fontWeight = if (selected) FontWeight.SemiBold else null,
-            maxLines = 1,
+            maxLines = maxLines,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         )
     }
 }
@@ -5020,10 +5075,13 @@ private fun EpisodeSideSheet(
     val measureStyles = remember(baseStyle) {
         listOf(baseStyle, baseStyle.copy(fontWeight = FontWeight.SemiBold))
     }
-    val panelWidth = remember(episodes, configuration, measureStyles) {
+    // 面板上限与渐变比例都按「窗口内容区宽」算，不用整屏 Configuration：
+    // 横屏带挖孔 / 分屏 / 自由窗口下，内容区比 screenWidthDp 窄，按后者算面板会顶到 cutout
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width
+    val panelWidth = remember(episodes, windowWidth, measureStyles) {
         val minPx = with(density) { 200.dp.toPx() }
         val maxPx = with(density) {
-            (configuration.screenWidthDp.dp - Spacing.dialogContentMargin * 2).toPx()
+            (windowWidth - Spacing.dialogContentMargin * 2).toPx()
         }
         val paddingPx = with(density) { (24.dp + Spacing.dialogContentMargin * 2 + 8.dp).toPx() }
         var w = minPx
@@ -5035,9 +5093,9 @@ private fun EpisodeSideSheet(
         }
         with(density) { minOf(w, maxPx).toDp() }
     }
-    // 背景渐变里「等浓度区」宽度 = 面板宽度占屏宽的比例：面板按最长集名动态算宽，等浓度区跟着变
-    val contentFraction = remember(panelWidth, configuration) {
-        (panelWidth.value / configuration.screenWidthDp.toFloat()).coerceIn(0f, 1f)
+    // 背景渐变里「等浓度区」宽度 = 面板宽度占窗口内容区宽的比例：面板按最长集名动态算宽，等浓度区跟着变
+    val contentFraction = remember(panelWidth, windowWidth) {
+        (panelWidth.value / windowWidth.value).coerceIn(0f, 1f)
     }
     // 淡出带一直拉到屏幕最左缘：变淡起点仍在面板左缘（= 列表按钮左缘再往左 16dp）
     val featherFraction = remember(contentFraction) { (1f - contentFraction).coerceIn(0f, 1f) }
@@ -5400,18 +5458,18 @@ private fun SubtitleSettingSideSheet(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
-    // 侧栏宽度：手机横屏约 42% 屏宽，限制在 280-400dp
-    val panelWidth = remember(configuration) {
-        val screenPx = with(density) { configuration.screenWidthDp.dp.toPx() }
-        with(density) { (screenPx * 0.42f).coerceIn(280.dp.toPx(), 400.dp.toPx()).toDp() }
+    // 侧栏宽度：按窗口内容区宽的 42% 取，限制在 280-400dp（分屏/小窗下不再按整屏宽算）
+    val windowWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width
+    val panelWidth = remember(windowWidth) {
+        (windowWidth * 0.42f).coerceIn(280.dp, 400.dp)
     }
     // 呼出：首帧停在距终点 SIDE_SHEET_ENTER_OFFSET 的位置并同步淡入（200ms，与控制栏淡出同起同落）
     var sheetShown by remember { mutableStateOf(false) }
     var sheetClosing by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { sheetShown = true }
-    // 背景渐变里「等浓度区」宽度 = 面板宽度占屏宽的比例
-    val contentFraction = remember(panelWidth, configuration) {
-        (panelWidth.value / configuration.screenWidthDp.toFloat()).coerceIn(0f, 1f)
+    // 背景渐变里「等浓度区」宽度 = 面板宽度占窗口内容区宽的比例
+    val contentFraction = remember(panelWidth, windowWidth) {
+        (panelWidth.value / windowWidth.value).coerceIn(0f, 1f)
     }
     // 淡出带一直拉到屏幕最左缘：变淡起点仍在面板左缘（= 列表按钮左缘再往左 16dp）
     val featherFraction = remember(contentFraction) { (1f - contentFraction).coerceIn(0f, 1f) }

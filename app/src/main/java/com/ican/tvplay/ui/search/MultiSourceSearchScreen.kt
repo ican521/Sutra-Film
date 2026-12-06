@@ -107,6 +107,13 @@ fun MultiSourceSearchResults(
     // 结果卡片样式（右上角切换钮持久化）：POSTER=竖版海报网格 / WIDE=长条横卡
     val cardStyle by vm.cardStyle.collectAsStateWithLifecycle()
     val wideCards = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
+    // 站源列表宽度：可用宽 30%，夹在 88~104dp。
+    // 上限不能大：右侧网格要 ≥512dp 才排得下 3 列（3×160 + 2×16），
+    // 平板竖屏 668dp 时列表一超过 108dp 就会把网格压到 2 列、卡片突然变大。
+    // 手机竖屏 361dp → 104dp，平板横屏 1037dp → 104dp，分屏小窗 288dp → 88dp（自动收缩）
+    val pageWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width -
+        pageHorizontalPadding() * 2
+    val siteListWidth = (pageWidth * 0.30f).coerceIn(88.dp, 104.dp)
 
     // 已淡入的元素 key 集合：由父层统一计时，元素滑出屏幕被回收再滑回来时不会重播动画
     var revealedChips by remember(searchedQuery) { mutableStateOf<Set<String>>(emptySet()) }
@@ -142,7 +149,7 @@ fun MultiSourceSearchResults(
             // imePadding：窗口禁用系统避让后，键盘弹出时列表底部仍可滚动到键盘上方
             LazyColumn(
                 modifier = Modifier
-                    .width(100.dp)
+                    .width(siteListWidth)
                     .fillMaxHeight()
                     .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(Spacing.siteListItemGap),
@@ -186,14 +193,9 @@ fun MultiSourceSearchResults(
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
-                // 列数按「设备类型 + 屏幕宽度」判定，不再看网格自身剩余宽度：
-                // 网格宽度 = 屏宽 − 左右各 16dp − 左侧站源列表 100dp − 间距 16dp，
-                // 平板竖屏 668dp 屏宽只剩 520dp，用旧阈值(640dp)会误判成手机 → 只给 2 列。
-                // 手机（smallestScreenWidthDp < 600，横竖屏都算）：2 列；
-                // 平板竖屏（< 900dp）：3 列；平板横屏（≥ 900dp）：按最小卡宽自适应。
-                val configuration = LocalConfiguration.current
-                val isPhone = configuration.smallestScreenWidthDp < 600
-                // 竖版海报网格的列数跟随设置（与首页/收藏页共用「普通卡片列数」），横屏/竖屏各取各的
+                // 列数只由「网格自身的实际可用宽」决定，不看设备类型、也不看整屏宽：
+                // 网格宽 = 屏宽 − 左右各 16dp − 站源列表宽 − 间距，分屏/小窗/折叠屏都实时跟随。
+                // 245dp（手机竖屏）→ 2 列；536dp（平板竖屏）→ 3 列；937dp（平板横屏）→ 自适应 5 列。
                 val posterOverride = com.ican.tvplay.ui.components.posterColumnsForCurrentOrientation(
                     posterColumnsLand,
                     posterColumnsPort,
@@ -202,8 +204,8 @@ fun MultiSourceSearchResults(
                     // 长条横卡：手机右侧剩余宽度约 244dp → 1 列；平板自动 2 列
                     wideCards -> GridCells.Adaptive(minSize = 248.dp)
                     posterOverride != null -> GridCells.Fixed(posterOverride)
-                    isPhone -> GridCells.Fixed(2)
-                    configuration.screenWidthDp < 900 -> GridCells.Fixed(3)
+                    maxWidth < 480.dp -> GridCells.Fixed(2)
+                    maxWidth < 700.dp -> GridCells.Fixed(3)
                     else -> GridCells.Adaptive(minSize = 160.dp)
                 }
 
