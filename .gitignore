@@ -44,6 +44,6 @@ docs/tmp/
 *预览.html
 /预览-*.html
 
-# 仅本地留档，不上传 GitHub（文档与 Gradle 目录）
+# 文档仅本地留档，不上传 GitHub
+# （gradle/ 里的 wrapper 与 libs.versions.toml 必须入库，否则新机器 clone 后编不过）
 /docs/
-/gradle/
