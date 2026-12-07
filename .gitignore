@@ -43,3 +43,7 @@ docs/tmp/
 # 开发用 UI 静态预览稿（*预览.html），仅本地看效果，不入库
 *预览.html
 /预览-*.html
+
+# 仅本地留档，不上传 GitHub（文档与 Gradle 目录）
+/docs/
+/gradle/
