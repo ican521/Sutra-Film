@@ -1351,6 +1351,17 @@ object Players {
     /** 直接从 player 读总时长 */
     fun durationMs(): Long = player?.let { if (it.duration != C.TIME_UNSET) it.duration.coerceAtLeast(0L) else 0L } ?: 0L
 
+    /**
+     * 当前播放源是否走本机代理（jar 的 `/proxy/play/…`）。
+     *
+     * 这类地址**有状态**：jar 的 proxy 按「最近一次 playerContent 给的分享」出数据，URL 本身不带文件身份。
+     * 所以「提前解析下一集」会顺手把代理内部指向改成 N+1，之后当前这集任何一次 Range 重连
+     * （拖动 seek、断线重试）都会拿回下一集的数据：播放器按 N 的时间轴去解，表现为长时间缓冲，
+     * 出画后进度条还在原位、内容却变成了下一集。调用方据此跳过预解析。
+     */
+    fun isCurrentSourceLocalProxy(): Boolean =
+        currentSpec?.let { PlaybackCache.isLocalProxy(it.url) } == true
+
     fun seekTo(positionMs: Long) {
         val dur = durationMs().takeIf { it > 0 } ?: Long.MAX_VALUE
         val target = positionMs.coerceIn(0L, dur)

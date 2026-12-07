@@ -1372,10 +1372,11 @@ fun PlayerScreen(
     // 下一集预加载（对齐 fongmi VodPreloader）：
     // 1) 本集首帧出来（STATE_READY）就动手，对齐 fongmi startPreloadIfReady；
     //    早于「播了几秒」的墙钟判断，且天然避开首缓抢带宽；
-    // 2) 不按站源类型排除，改按结果把关：需要二次解析、带 msg（扫码/需 VIP 提示）、
-    //    非 http(s)、磁力链，一律不预加载；当前集能正常播，说明这条线路的
-    //    playerContent 不需要交互，下一集大概率也不需要（fongmi 的判断依据也是这个）；
-    // 3) 解析出的地址存进 PlaySourceCache 并预取首段，切集时命中缓存不再调 jar。
+    // 2) 网盘 / 本机代理源直接跳过：jar 的 /proxy/play/ 有状态，解析 N+1 会改写代理指向，
+    //    当前这集拖动 seek 时就会拿回下一集的数据（详见下方 guard）；
+    // 3) 其余源按结果把关：需要二次解析、带 msg（扫码/需 VIP 提示）、非 http(s)、磁力链，
+    //    一律不预加载；当前集能正常播，说明这条线路的 playerContent 不需要交互；
+    // 4) 解析出的地址存进 PlaySourceCache 并预取首段，切集时命中缓存不再调 jar。
     LaunchedEffect(episodeIndex, lineFlag, playbackStarted) {
         if (!playbackStarted) return@LaunchedEffect
         val v = video ?: return@LaunchedEffect
@@ -1388,6 +1389,13 @@ fun PlayerScreen(
             Players.state.first { (it.ready && !it.switching) || it.error != null }
         } ?: return@LaunchedEffect
         if (st.error != null) return@LaunchedEffect
+        // 网盘 / 本机代理源一律不提前解析：jar 的 /proxy/play/ 有状态（按最近一次 playerContent 的分享出数据），
+        // 解析 N+1 会把代理内部指向改过去，之后拖动触发 Range 重连就拿回下一集的数据——
+        // 进度条不动、内容却变成下一集。前面的 preload 判断在解析之后，那时伤害已经发生，必须挡在这里。
+        if (Players.isCurrentSourceLocalProxy()) {
+            android.util.Log.i("PlayerScreen", "preload skip: current source is local proxy")
+            return@LaunchedEffect
+        }
         val cacheKey = PlaySourceCache.key(
             v.id, cachedNow?.site?.key.orEmpty(), curFlag, episodeIndex + 1, -1,
         )

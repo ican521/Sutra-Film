@@ -205,7 +205,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             title = "下一集预加载",
-                            summary = "播放中提前把下一集开头约 45 秒存到本机，切集首帧不用等网络（站源接口类影片不预加载）",
+                            summary = "播放中提前把下一集开头约 45 秒存到本机，切集首帧不用等网络（站源接口类、网盘/代理类影片不预加载）",
                             checked = preloadNext,
                             onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
                         )
