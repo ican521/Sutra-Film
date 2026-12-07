@@ -301,7 +301,7 @@ fun PlayerScreen(
     startEpisode: Int,
     startFlag: String = "",
     preInitialized: Boolean = false,
-    /** 追番更新入口：强制从 [startEpisode] 开播，不被历史记录覆盖 */
+    /** 追番更新入口：仅在「这部片没有任何历史记录」时从 [startEpisode] 开播；有历史则与历史页同口径续播 */
     forceStart: Boolean = false,
     /** 卡片标题提示：详情接口 vod_name 为空时（如爱刷频道卡）用它兜底标题行 */
     titleHint: String = "",
@@ -921,16 +921,22 @@ fun PlayerScreen(
             val eps = v.playSources
                 .let { s -> s.firstOrNull { it.flag == lineFlag } ?: s.firstOrNull() }
                 ?.episodes ?: v.episodes
-            if (!forceStart && history != null && (eps.isEmpty() || history.episodeIndex in eps.indices)) {
+            // 历史优先：不管从哪进（历史页 / 追番更新页 / 追番弹窗），有历史就恢复
+            // 「上次那一集 + 续播进度」；追番入口只在完全没有历史时才用传入的未看集从 0 开播。
+            // 这里以前带 !forceStart，追番进来的 pendingPosition 会一直留在 0，
+            // 表现为「集号对上了但进度从头开始」
+            if (history != null && (eps.isEmpty() || history.episodeIndex in eps.indices)) {
                 episodeIndex = history.episodeIndex.coerceIn(0, (eps.size - 1).coerceAtLeast(0))
-                val nearEnd = history.durationMs > 0 &&
-                    history.durationMs - history.positionMs < RESUME_THRESHOLD_MS
-                val resume = if (nearEnd) 0L else history.positionMs
+                // 续播位置一律用历史进度：不再有「距结尾 5 秒内就归零重播」的例外，
+                // 否则上一集看到 99% 的人（历史页/追番页进来）都会被弹回开头
                 // fongmi: startPositionMs = max(opening, 续播位置)，每次开播自动跳过片头
-                pendingPosition = maxOf(resume, history.openingMs)
+                pendingPosition = maxOf(history.positionMs, history.openingMs)
             }
-            // 追番入口：直接选中传入的未看集（不从该集中间续播，pendingPosition 保持 0 从头播放）
-            if (forceStart && eps.isNotEmpty()) {
+            // 追番入口：只有「没有历史记录」时才落到传入的未看集并从 0 开播。
+            // 有历史一律按上面的历史续播走（同一集 + 同一进度），与历史页点卡片完全同口径：
+            // 之前无条件覆盖 episodeIndex、pendingPosition 留在 0，追番进来看同一部片
+            // 会落在另一集/从头播，和从历史页进来的进度对不上
+            if (forceStart && history == null && eps.isNotEmpty()) {
                 episodeIndex = startEpisode.coerceIn(0, eps.size - 1)
             }
             // 片头/片尾标记（按剧存储，fongmi History.opening/ending 同款）
@@ -1106,7 +1112,17 @@ fun PlayerScreen(
                 throw t
             }
             android.util.Log.e("PlayerScreen", "resolve/play fail: ${v.id} ep=$episodeIndex", t)
-            Players.notifyError("播放地址解析失败，该站源可能不支持此影片，请切换线路或站源重试")
+            // 站点明确回了原因（fongmi Result.msg：网盘容量不足 / 请扫码登录 / 需要 VIP）时直接展示，
+            // 不要退回「该站源可能不支持此影片」的通用文案——那句话把可执行的原因吞掉了。
+            // 同时不给「建议」：原因本身已经说清怎么处理，再叠一句「换线路」会误导
+            // （同站源的夸父原1/2 共用同一个网盘账号，换过去照样容量不足）
+            val siteMsg = (t as? com.ican.tvplay.data.remote.PlayUrlUnavailableException)
+                ?.siteMsg.orEmpty()
+            if (siteMsg.isNotBlank()) {
+                Players.notifyError(siteMsg, action = "")
+            } else {
+                Players.notifyError("播放地址解析失败，该站源可能不支持此影片，请切换线路或站源重试")
+            }
         } finally {
             // 错误态下拉刷新的收圈时机：解析跑完（成功或失败）就收（对齐 fongmi 在回调里 setRefreshing(false)）；
             // 被取消（用户又拉了一次）时不收，交给新一轮自己的收尾
@@ -2805,6 +2821,9 @@ private fun LandscapePlayLayout(
             // 进详情页即转圈（首次画面就绪前，无网速）；ready 后只随缓冲转
             showLoading = !playerState.ready && playerState.error == null,
             blockedMessage = blockedMessage,
+            // 横屏小窗同样要画失败原因：之前只传了 blockedMessage，解析失败时
+            // 转圈一停就只剩一块纯黑，用户看不出是网盘满了还是站源不支持
+            errorMessage = playerState.error,
             controlsVisible = controlsVisible,
             locked = locked,
             onToggleControls = onToggleControls,
@@ -6344,7 +6363,6 @@ private fun LineSlider(
 private fun formatSpeed(speed: Float): String =
     if (speed == speed.toInt().toFloat()) "${speed.toInt()}.0X" else "${speed}X"
 
-private const val RESUME_THRESHOLD_MS = 5_000L
 private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 
 /** 连播：一集播完后停顿多久再进下一集（留出最后一帧的观感） */

@@ -505,8 +505,10 @@ class SpiderManager(private val appContext: Context) {
             // jar 返回它说明「没解析出真实直链」，把它交给播放器只会得到一个必然失败的加载。
             // 直接判失败，交给上层的换线路兜底逻辑处理。
             if (source.url.isBlank() || source.url.startsWith("{")) {
-                Log.w(TAG, "resolvePlayUrl invalid url: ${source.url.take(120)}")
-                throw java.io.IOException("invalid play url")
+                Log.w(TAG, "resolvePlayUrl invalid url: ${source.url.take(120)} msg=${source.msg.take(80)}")
+                // 站点给了原因就带上（fongmi Result.msg，如「夸克盘容量不足」「请扫码登录」）：
+                // 播放页优先显示这句话，用户才知道该去清网盘 / 扫码，而不是干看转圈
+                throw PlayUrlUnavailableException(source.msg, site.key)
             }
             // jar 内置代理预检：部分 jar 返回指向其内置服务器的本机 URL（如 127.0.0.1:6677），但该服务器
             // 未必真的起来了。提前抛错走线路兜底换下一条，与 fongmi 表现一致

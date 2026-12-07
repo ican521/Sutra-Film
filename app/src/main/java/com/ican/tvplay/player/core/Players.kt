@@ -1218,14 +1218,23 @@ object Players {
         }
     }
 
-    /** 播放页解析阶段（spider playerContent / jx 二次解析）致命错误上报：转错误页提示而不是崩溃 */
-    fun notifyError(message: String) {
-        Log.e(TAG, "notifyError: $message")
-        PlaybackLog.record(TAG, "notifyError $message")
-        // 解析阶段的失败基本都是「这个地址/线路不通」，默认建议换线路
+    /**
+     * 播放页解析阶段（spider playerContent / jx 二次解析）致命错误上报：转错误页提示而不是崩溃。
+     *
+     * @param action 建议动作（[ErrorAction.label]）。传空串表示不给建议——站源自己回了原因
+     *   （如「夸克盘容量不足」）时用这一档：原因已经说清该怎么处理，再叠一句「换线路」
+     *   反而是错的（同站源的其它线路往往共用同一个网盘账号，换了也白换）。
+     */
+    fun notifyError(message: String, action: String = ErrorAction.SWITCH_LINE.label) {
+        Log.e(TAG, "notifyError: $message action=$action")
+        PlaybackLog.record(TAG, "notifyError $message action=$action")
+        // 默认建议换线路（解析失败基本都是「这个地址/线路不通」）
+        // buffering 必须一起清：解析在 ready 之前就失败了，转圈会一直挂着，
+        // 表现就是「0 KB/s 转个不停」把错误文案压在下面（对齐 showUnsupported 的做法）
         _state.value = _state.value.copy(
+            buffering = false,
             error = message,
-            errorAction = ErrorAction.SWITCH_LINE.label,
+            errorAction = action,
             switching = false,
         )
     }
