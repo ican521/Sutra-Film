@@ -123,6 +123,10 @@ interface FavoriteDao {
     @androidx.room.Query("UPDATE favorites SET updateWeekday = :weekday WHERE videoId = :videoId")
     suspend fun setUpdateWeekday(videoId: String, weekday: Int)
 
+    /** 封面自愈：把收藏封面换成站源当前能出图的新地址（旧图床下线后靠这条回填） */
+    @Query("UPDATE favorites SET cover = :cover WHERE videoId = :videoId")
+    suspend fun updateCover(videoId: String, cover: String)
+
     /** 标记单部已读：把已看基线推到当前总集数 */
     @Query("UPDATE favorites SET ackEpisodeCount = episodeCount WHERE videoId = :videoId")
     suspend fun acknowledge(videoId: String)
