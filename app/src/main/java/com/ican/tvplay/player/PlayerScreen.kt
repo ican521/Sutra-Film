@@ -76,6 +76,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
@@ -6300,13 +6301,22 @@ private fun StableTimeText(
     prefix: String = "",
     alignStart: Boolean = false,
 ) {
-    val maxTime = if (durationMs >= 3_600_000L) "00:00:00" else "00:00"
+    // 占位一律用「8」而不是「0」：部分字体的 0 比其它数字窄，
+    // 用 00:00 撑宽会在数字变成 10:xx 这类全宽字形时被真实文字顶宽 → 整块左右跳
+    val maxTime = if (durationMs >= 3_600_000L) "88:88:88" else "88:88"
+    val placeholder = "$prefix$maxTime"
+    // 再用 TextMeasurer 把占位串量成固定最小宽度：哪怕字体忽略 tnum、
+    // 或占位与真实文字宽度不一致，容器宽度也钉死不动
+    val measurer = rememberTextMeasurer()
+    val minWidth = with(LocalDensity.current) {
+        measurer.measure(placeholder, style).size.width.toDp() + 1.dp
+    }
     Box(
         contentAlignment = if (alignStart) Alignment.CenterStart else Alignment.Center,
-        modifier = modifier,
+        modifier = modifier.widthIn(min = minWidth),
     ) {
-        Text(text = "$prefix$maxTime", style = style, color = Color.Transparent)
-        Text(text = text, style = style, color = color)
+        Text(text = placeholder, style = style, color = Color.Transparent, maxLines = 1, softWrap = false)
+        Text(text = text, style = style, color = color, maxLines = 1, softWrap = false)
     }
 }
 
