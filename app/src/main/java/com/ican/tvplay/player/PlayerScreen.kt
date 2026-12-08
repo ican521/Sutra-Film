@@ -6415,9 +6415,10 @@ private fun LineSlider(
             )
         } else {
             cachedRanges.forEach { (s, e) ->
-                // 只画播放头右侧的部分：已经播过的区间不再点亮，
-                // 浅色段始终从白色圆点开始向右延伸，符合「还能缓冲到哪里」的直觉
-                val start = maxOf(s, progress).coerceIn(0f, 1f)
+                // 按磁盘实况整段画：不随播放头裁剪，所以无论圆点移到哪里，
+                // 已缓存的那一段都保持原样亮着，不会在拖动后"突然冒出来"。
+                // 落在圆点左侧的部分会被上层白色已播轨道盖住，视觉上仍是从圆点往后。
+                val start = s.coerceIn(0f, 1f)
                 val end = e.coerceIn(0f, 1f)
                 if (end <= start) return@forEach
                 Box(
