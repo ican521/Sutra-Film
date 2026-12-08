@@ -6415,10 +6415,10 @@ private fun LineSlider(
             )
         } else {
             cachedRanges.forEach { (s, e) ->
-                // 按磁盘实况整段画：不随播放头裁剪，所以无论圆点移到哪里，
-                // 已缓存的那一段都保持原样亮着，不会在拖动后"突然冒出来"。
-                // 落在圆点左侧的部分会被上层白色已播轨道盖住，视觉上仍是从圆点往后。
-                val start = s.coerceIn(0f, 1f)
+                // 起点对齐圆点：浅色段绝不出现在圆点左侧。
+                // 注意裁剪基准用 p（含拖动中/待生效的目标位置）而不是 progress：
+                // 拖动时圆点跟手左移，浅色段随之逐帧展开，松手后才不会"突然闪现"整段。
+                val start = maxOf(s, p).coerceIn(0f, 1f)
                 val end = e.coerceIn(0f, 1f)
                 if (end <= start) return@forEach
                 Box(
