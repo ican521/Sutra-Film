@@ -161,6 +161,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.text.input.ImeAction
@@ -6267,7 +6268,12 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
             text = "跳转至${formatMs((sliderFraction * progress.durationMs).toLong())}",
             durationMs = progress.durationMs,
             prefix = "跳转至",
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 14.sp,
+                // 直接用系统的等宽字体表：每个数字宽度天生一致，
+                // 时长变化时只是字形在换，串的总宽不变，不需要占位/测量那套技巧
+                fontFamily = FontFamily.Monospace,
+            ),
             color = Color.White,
             // 左对齐 + 最长占位（上面透明那层仍是「跳转至00:00」的宽度）：
             // 「跳转至」三个字钉在最左，数字在自己那一格里左对齐变化，整块不再左右跳动
