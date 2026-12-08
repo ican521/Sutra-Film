@@ -81,6 +81,9 @@ object SegmentCache {
      * @param start    起始字节偏移
      * @param fetcher  向上游取 [from, to]（含两端）的字节；返回 (总长度, 数据流)，取不到返回 null
      */
+    /** 每个 key 的「第几次打开」：新打开即让旧的流停止预取与在途请求 */
+    private val generations = ConcurrentHashMap<String, Int>()
+
     fun open(
         context: Context,
         key: String,
@@ -90,7 +93,8 @@ object SegmentCache {
     ): InputStream {
         val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
         activeKeys.add(key)
-        return SegmentInputStream(context, dir, key, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+        val gen = generations.merge(key, 1) { a, _ -> a + 1 } ?: 1
+        return SegmentInputStream(context, dir, key, gen, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
     }
 
     /**
@@ -105,8 +109,9 @@ object SegmentCache {
         fetcher: (from: Long, to: Long) -> FetchResult?,
     ): Long {
         val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
-        val index = start.coerceAtLeast(0L) / CHUNK_BYTES
-        val stream = SegmentInputStream(context, dir, key, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+        val stream = SegmentInputStream(
+            context, dir, key, generations[key] ?: 0, url, start.coerceAtLeast(0L), fetcher, lockFor(key),
+        )
         stream.ensure(start.coerceAtLeast(0L) / CHUNK_BYTES)
         return runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
     }
@@ -158,6 +163,7 @@ object SegmentCache {
         private val context: Context,
         private val dir: File,
         private val activeKey: String,
+        private val generation: Int,
         private val url: String,
         start: Long,
         private val fetcher: (Long, Long) -> FetchResult?,
@@ -194,9 +200,13 @@ object SegmentCache {
          * 播放头前方预取：只补 [servedIndex]+1 … +PREFETCH_AHEAD 里缺的片，
          * 播放端一有请求就让路，绝不抢带宽/抢锁。
          */
+        /** 该流是否已被同一 key 的更新一次打开取代（seek/换源后旧流要立刻停手） */
+        private fun isStale(): Boolean = (generations[activeKey] ?: 0) != generation
+
         private fun prefetchLoop() {
             while (!closed) {
                 try {
+                    if (isStale()) return
                     if (playbackPending) {
                         Thread.sleep(120)
                         continue
@@ -315,6 +325,8 @@ object SegmentCache {
                         val buf = ByteArray(64 * 1024)
                         var written = 0L
                         while (written < expected) {
+                            // seek 到别处后，旧流正在下载的这片立刻放弃，别继续往旧位置拉
+                            if (isStale()) break
                             val read = r.stream.read(buf, 0, minOf(buf.size.toLong(), expected - written).toInt())
                             if (read <= 0) break
                             out.write(buf, 0, read)
