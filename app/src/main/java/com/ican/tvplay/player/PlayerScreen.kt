@@ -6269,9 +6269,14 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
             prefix = "跳转至",
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
             color = Color.White,
+            // 左对齐 + 最长占位（上面透明那层仍是「跳转至00:00」的宽度）：
+            // 「跳转至」三个字钉在最左，数字在自己那一格里左对齐变化，整块不再左右跳动
+            alignStart = true,
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .padding(top = 24.dp),
+                .padding(top = 24.dp)
+                .background(Color(0x40FFFFFF), CircleShape)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
         )
     }
 }
