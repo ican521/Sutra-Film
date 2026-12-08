@@ -412,6 +412,11 @@ object SegmentCache {
     fun keyFor(url: String): String {
         var path = url.substringAfter("://", url).substringAfter('/', "")
         path = path.substringBefore('?')
+        // jar 每次起播都会给一个新的一次性 owner 串：/_catvod_owner/<随机hash>/proxy/play/...
+        // 它跟片源无关，必须剥掉，否则每次重开 App 都算成新文件，缓存永远复用不上
+        if (path.startsWith("_catvod_owner/")) {
+            path = path.substringAfter('/', "").substringAfter('/', "")
+        }
         val decoded = runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
         return "k" + Integer.toHexString(decoded.hashCode())
     }
