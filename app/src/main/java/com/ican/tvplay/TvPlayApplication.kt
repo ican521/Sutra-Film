@@ -62,6 +62,8 @@ class TvPlayApplication : Application(), SingletonImageLoader.Factory {
             runCatching {
                 val mb = container.settingsRepository.playerCacheMb.value
                 if (mb > 0) {
+                    // 段落盘缓存与 SimpleCache 共用同一个容量档位
+                    com.ican.tvplay.data.remote.SegmentCache.setLimitMb(mb)
                     val start = android.os.SystemClock.elapsedRealtime()
                     com.ican.tvplay.player.core.PlaybackCache.ensure(this@TvPlayApplication, mb)
                     android.util.Log.d(

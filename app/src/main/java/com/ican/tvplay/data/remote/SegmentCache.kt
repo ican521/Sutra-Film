@@ -1,0 +1,282 @@
+package com.ican.tvplay.data.remote
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantLock
+
+/**
+ * 网盘代理源的「按段落盘」缓存（对齐 fongmi 的磁盘缓存思路，但落在代理层）：
+ *
+ * 背景：jar 的 `/proxy/play/...` 每次 Range 请求都要重新 sharepage/save + task + 取直链，
+ * 于是在 media3 的 CacheDataSource 里禁用（跨副本拼接会让 mkv 解析报 Invalid integer size）。
+ * 实测（2026-12）jar 代理对同一 URL 同一偏移返回的字节是一致的、且支持 206，
+ * 所以可以安全地按段取数并落盘——数据只来自一份副本，播放器只在本地文件上做 seek。
+ *
+ * 行为：
+ * - 按 [CHUNK_BYTES] 切片存储，片号即偏移 / CHUNK_BYTES；
+ * - 播放器要哪段，就确保那段在盘上（没有就向 jar 顺序要一次），然后从盘读；
+ * - 同一 URL 的上游请求串行化（实测并发会拿到空响应），不同 URL 互不影响；
+ * - 容量超过上限按目录最近使用时间淘汰；退出播放不清，重看不重新下。
+ */
+object SegmentCache {
+
+    private const val TAG = "SegmentCache"
+
+    /** 分片大小：4MB。1GB 的片子约 256 片，索引与文件数都不算多 */
+    private const val CHUNK_BYTES = 4L * 1024L * 1024L
+
+    /** 目录名：和 PlaybackCache 的 video-cache 并列，互不干扰 */
+    private const val DIR_NAME = "video-segments"
+
+    /** 元信息文件名：记录上游总长度，用于识别「同名但换了一份文件」 */
+    private const val META_NAME = "total"
+
+    /** 容量下限（MB）：与播放缓存设置同口径 */
+    private const val MIN_LIMIT_MB = 128
+
+    /** 当前容量上限（MB），由设置页写入；0 表示尚未初始化 */
+    @Volatile
+    private var limitMb: Int = 4096
+
+    /** 每个 URL 一把锁：上游请求必须串行，避免 jar 并发返回空响应 */
+    private val locks = ConcurrentHashMap<String, ReentrantLock>()
+
+    fun setLimitMb(mb: Int) {
+        limitMb = mb.coerceAtLeast(MIN_LIMIT_MB)
+    }
+
+    fun limitMb(): Int = limitMb
+
+    /** 清空全部段落盘（设置页「清除缓存」调用） */
+    fun clear(context: Context) {
+        runCatching {
+            val dir = File(context.filesDir, DIR_NAME)
+            dir.deleteRecursively()
+            dir.mkdirs()
+        }.onFailure { Log.w(TAG, "clear failed", it) }
+    }
+
+    /** 已占用字节数（设置页展示用） */
+    fun usedBytes(context: Context): Long = runCatching {
+        File(context.filesDir, DIR_NAME).walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }.getOrDefault(0L)
+
+    /**
+     * 打开一个从 [start] 开始、按需补片的输入流。
+     *
+     * @param key      缓存命名空间（用 URL 路径的 hash，稳定且不含中文）
+     * @param url      上游真实地址（jar 的 6677 端口）
+     * @param start    起始字节偏移
+     * @param fetcher  向上游取 [from, to]（含两端）的字节；返回 (总长度, 数据流)，取不到返回 null
+     */
+    fun open(
+        context: Context,
+        key: String,
+        url: String,
+        start: Long,
+        fetcher: (from: Long, to: Long) -> FetchResult?,
+    ): InputStream {
+        val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
+        return SegmentInputStream(context, dir, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+    }
+
+    /**
+     * 预取 [start] 所在的那一小片，返回上游总长度（拿不到返回 -1）。
+     * 服务器需要先拿到总长才能给出正确的 206 Content-Range。
+     */
+    fun prefetch(
+        context: Context,
+        key: String,
+        url: String,
+        start: Long,
+        fetcher: (from: Long, to: Long) -> FetchResult?,
+    ): Long {
+        val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
+        val index = start.coerceAtLeast(0L) / CHUNK_BYTES
+        val stream = SegmentInputStream(context, dir, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+        stream.ensure(start.coerceAtLeast(0L) / CHUNK_BYTES)
+        return runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
+    }
+
+    private fun lockFor(key: String): ReentrantLock =
+        locks.getOrPut(key) { ReentrantLock() }
+
+    /** 上游一次按段请求的结果 */
+    class FetchResult(val total: Long, val stream: InputStream, val body: AutoCloseable?)
+
+    /**
+     * 顺序读、按片补的输入流。只在被读到的片上阻塞，其余片不会预取。
+     */
+    private class SegmentInputStream(
+        private val context: Context,
+        private val dir: File,
+        private val url: String,
+        start: Long,
+        private val fetcher: (Long, Long) -> FetchResult?,
+        private val lock: ReentrantLock,
+    ) : InputStream() {
+
+        private var pos: Long = start
+        private var current: FileInputStream? = null
+        private var currentIndex: Long = -1L
+        private var currentSkip: Int = 0
+        private var finished = false
+
+        override fun read(): Int {
+            val one = ByteArray(1)
+            val n = read(one, 0, 1)
+            return if (n <= 0) -1 else one[0].toInt() and 0xFF
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (finished || len <= 0) return if (finished) -1 else 0
+            val index = pos / CHUNK_BYTES
+            val chunk = ensure(index) ?: run {
+                finished = true
+                return -1
+            }
+            if (currentIndex != index) {
+                current?.close()
+                current = FileInputStream(chunk)
+                currentIndex = index
+                currentSkip = (pos - index * CHUNK_BYTES).toInt()
+                var skipped = 0L
+                while (skipped < currentSkip) {
+                    val s = current!!.skip((currentSkip - skipped))
+                    if (s <= 0) break
+                    skipped += s
+                }
+            }
+            val available = (chunk.length() - (pos - index * CHUNK_BYTES)).coerceAtLeast(0L).toInt()
+            if (available <= 0) {
+                finished = true
+                return -1
+            }
+            val want = minOf(len, available)
+            val read = current!!.read(b, off, want)
+            if (read > 0) pos += read else finished = true
+            return read
+        }
+
+        /** 确保某一小片在盘上；返回该片文件，取不到返回 null（交给上层断流重试） */
+        fun ensure(index: Long): File? {
+            val file = File(dir, "%08d.seg".format(index))
+            if (file.isFile && file.length() > 0) return file
+            val from = index * CHUNK_BYTES
+            val to = from + CHUNK_BYTES - 1
+            var attempt = 0
+            while (attempt < 2) {
+                attempt++
+                val result = runCatching { fetchInto(file, from, to) }.getOrElse { e ->
+                    Log.w(TAG, "fetch chunk $index failed (try $attempt): ${e.message} url=${url.take(120)}")
+                    null
+                }
+                if (result == true) {
+                    trimIfNeeded(context)
+                    return file.takeIf { it.isFile && it.length() > 0 }
+                }
+                // 上游偶尔会空响应（尤其和正在播放的流并发）：稍等再试一次
+                if (attempt == 1) runCatching { Thread.sleep(400) }
+            }
+            return null
+        }
+
+        /**
+         * 向下游要 [from, to] 这一段并原子写入 [file]。
+         * 返回 true 表示落盘成功；false 表示上游给不出这一段（比如越过 EOF）。
+         */
+        private fun fetchInto(file: File, from: Long, to: Long): Boolean {
+            lock.lock()
+            try {
+                // 拿到锁后再看一眼：别的线程可能刚补好
+                if (file.isFile && file.length() > 0) return true
+                val result = fetcher(from, to) ?: return false
+                return consume(result) { r ->
+                    val total = r.total
+                    checkIdentity(total)
+                    val tmp = File(dir, file.name + ".tmp")
+                    FileOutputStream(tmp).use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (written <= to - from) {
+                            val read = r.stream.read(buf, 0, minOf(buf.size.toLong(), to - from + 1 - written).toInt())
+                            if (read <= 0) break
+                            out.write(buf, 0, read)
+                            written += read
+                        }
+                    }
+                    if (tmp.length() <= 0L) {
+                        tmp.delete()
+                        return false
+                    }
+                    // 记录总长：识别同名换文件
+                    runCatching {
+                        val meta = File(dir, META_NAME)
+                        if (!meta.isFile || meta.readText().trim().toLongOrNull() != total) {
+                            meta.writeText(total.toString())
+                        }
+                    }
+                    return tmp.renameTo(file)
+                }
+            } finally {
+                lock.unlock()
+            }
+        }
+
+        /** 同名但总长度变了 → 判定换了一份文件，清空本目录重来 */
+        private fun checkIdentity(total: Long) {
+            if (total <= 0) return
+            val meta = File(dir, META_NAME)
+            val recorded = runCatching { meta.readText().trim().toLongOrNull() }.getOrNull()
+            if (recorded != null && recorded > 0 && recorded != total) {
+                Log.w(TAG, "upstream file changed ($recorded -> $total), reset segment cache url=${url.take(120)}")
+                dir.listFiles()?.forEach { it.delete() }
+            }
+        }
+
+        override fun close() {
+            runCatching { current?.close() }
+            current = null
+        }
+    }
+
+    /** 容量超限时按目录最近修改时间淘汰（跳过正在写的目录由调用方保证） */
+    @Synchronized
+    fun trimIfNeeded(context: Context) {
+        val root = File(context.filesDir, DIR_NAME)
+        val dirs = root.listFiles()?.filter { it.isDirectory } ?: return
+        var total = dirs.sumOf { d -> d.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+        val limit = limitMb.toLong() * 1024L * 1024L
+        if (total <= limit) return
+        dirs.sortedBy { it.lastModified() }.forEach { d ->
+            if (total <= limit) return
+            val size = d.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            if (d.deleteRecursively()) {
+                total -= size
+                Log.i(TAG, "evict ${d.name} ${size / 1024 / 1024}MB, total=${total / 1024 / 1024}MB")
+            }
+        }
+    }
+
+    /** 判断某个本机代理地址的 key（用路径部分，去掉端口差异与查询串噪声） */
+    fun keyFor(url: String): String {
+        val path = url.substringAfter("://", url).substringAfter('/', "")
+        return "k" + Integer.toHexString(path.hashCode())
+    }
+
+    /** 一次按段请求：无论成功与否都要关掉数据流与响应体 */
+    private inline fun consume(result: FetchResult, block: (FetchResult) -> Boolean): Boolean {
+        return try {
+            block(result)
+        } finally {
+            runCatching { result.stream.close() }
+            runCatching { result.body?.close() }
+        }
+    }
+}

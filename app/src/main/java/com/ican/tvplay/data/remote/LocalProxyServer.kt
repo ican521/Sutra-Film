@@ -58,6 +58,13 @@ object LocalProxyServer {
     /** 上游不可达时返回的网关错误码 */
     private const val BAD_GATEWAY_CODE = 502
 
+    /** Range 请求头解析：bytes=start-[end] */
+    private val RANGE_RE = Regex("bytes\\s*=\\s*(\\d*)\\s*-\\s*(\\d*)", RegexOption.IGNORE_CASE)
+    private val RANGE_START_RE = Regex("bytes\\s*=\\s*(\\d+)\\s*-", RegexOption.IGNORE_CASE)
+
+    /** 上游 Content-Range 解析：bytes a-b/total */
+    private val CONTENT_RANGE_RE = Regex("bytes\\s+(\\d+)-(\\d+)/(\\d+)", RegexOption.IGNORE_CASE)
+
     private var server: ProxyServer? = null
     @Volatile
     private var spiderManager: SpiderManager? = null
@@ -342,6 +349,9 @@ object LocalProxyServer {
                 session.uri.trim().startsWith("/action") -> actionResponse(session)
                 // jar 生成的代理子路径（/proxy/play/...、/proxy/image/... 等）：转发到本进程 jar 端口，
                 // 不能落到下面的 /proxy?do= 透传（那是 jar 自己的代理协议，不认识这些子路径）
+                // 播放子路径先走「段落盘缓存」，拿不到总长/上游异常时回落到直通转发
+                session.uri.trim().startsWith("/proxy/play/") ->
+                    segmentPlayResponse(session) ?: forwardPlayProxy(session)
                 session.uri.trim().startsWith("/proxy/") -> forwardPlayProxy(session)
                 session.uri.trim().startsWith("/proxy") -> proxyResponse(session)
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found")
@@ -421,6 +431,123 @@ object LocalProxyServer {
                     MIME_PLAINTEXT,
                     t.message ?: "Proxy error",
                 )
+            }
+        }
+
+        /**
+         * 段落盘缓存入口：把 jar 的 /proxy/play/ 当成可随机访问的上游，
+         * 按 4MB 分片落盘后本地回放，拖动时只补没下过的片，已下过的片秒读。
+         * 任何一步拿不到可信长度/数据都返回 null，由调用方回落到原直通转发。
+         */
+        private fun segmentPlayResponse(session: IHTTPSession): Response? {
+            val context = appContext ?: return null
+            if (session.method != Method.GET) return null
+            val port = cachedJarPort.takeIf { it > 0 } ?: detectJarPort()
+            if (port <= 0) return null
+            val path = session.uri.trim()
+            val query = session.queryParameterString
+            val targetUrl = buildString {
+                append("http://").append(LOCAL_HOST).append(':').append(port).append(path)
+                if (!query.isNullOrEmpty()) append('?').append(query)
+            }
+            val range = forwardedHeader(session, "range")
+            val start = parseRangeStart(range) ?: 0L
+            val reqEnd = parseRangeEnd(range)
+            val ua = forwardedHeader(session, "user-agent")
+            val referer = forwardedHeader(session, "referer")
+            val fetcher: (Long, Long) -> SegmentCache.FetchResult? = { from, to ->
+                fetchSegmentRange(targetUrl, ua, referer, from, to)
+            }
+            val key = SegmentCache.keyFor(path)
+            return try {
+                val total = SegmentCache.prefetch(context, key, targetUrl, start, fetcher)
+                if (total <= 0) return null
+                val end = minOf(reqEnd ?: (total - 1), total - 1)
+                if (start > end) return null
+                val stream = SegmentCache.open(context, key, targetUrl, start, fetcher)
+                val length = end - start + 1
+                val status = if (range == null) Response.Status.OK else Response.Status.PARTIAL_CONTENT
+                val response = newFixedLengthResponse(status, guessMime(path), stream, length)
+                response.addHeader("Accept-Ranges", "bytes")
+                if (range != null) {
+                    response.addHeader("Content-Range", "bytes $start-$end/$total")
+                }
+                Log.d(TAG, "segment play $start-$end/$total key=$key url=${targetUrl.take(140)}")
+                response
+            } catch (t: Throwable) {
+                Log.w(TAG, "segment play failed, fallback: ${t.message} url=${targetUrl.take(140)}")
+                null
+            }
+        }
+
+        /** 向上游要 [from, to] 一段，只接受 206 + 可信总长 */
+        private fun fetchSegmentRange(
+            targetUrl: String,
+            ua: String?,
+            referer: String?,
+            from: Long,
+            to: Long,
+        ): SegmentCache.FetchResult? {
+            val builder = Request.Builder().url(targetUrl).get()
+                .header("Accept-Encoding", "identity")
+                .header("Range", "bytes=$from-$to")
+            ua?.let { builder.header("user-agent", it) }
+            referer?.let { builder.header("referer", it) }
+            val response = getForwardClient().newCall(builder.build()).execute()
+            val body = response.body
+            if (body == null) {
+                runCatching { response.close() }
+                return null
+            }
+            if (response.code != 206) {
+                // 200 表示上游忽略了 Range，从 0 开始的数据对我们没用
+                runCatching { response.close() }
+                return null
+            }
+            val match = CONTENT_RANGE_RE.find(response.header("Content-Range") ?: "")
+            val dataStart = match?.groupValues?.get(1)?.toLongOrNull()
+            val total = match?.groupValues?.get(3)?.toLongOrNull()
+            if (dataStart == null || total == null || total <= 0 || dataStart > from) {
+                runCatching { response.close() }
+                return null
+            }
+            val stream = body.byteStream()
+            var skip = from - dataStart
+            val junk = ByteArray(16 * 1024)
+            while (skip > 0) {
+                val n = stream.read(junk, 0, minOf(junk.size.toLong(), skip).toInt())
+                if (n <= 0) {
+                    runCatching { stream.close() }
+                    runCatching { response.close() }
+                    return null
+                }
+                skip -= n
+            }
+            return SegmentCache.FetchResult(total, stream, body)
+        }
+
+        private fun parseRangeStart(range: String?): Long? {
+            if (range == null) return null
+            val m = RANGE_START_RE.find(range) ?: return null
+            return m.groupValues[1].toLongOrNull()
+        }
+
+        private fun parseRangeEnd(range: String?): Long? {
+            if (range == null) return null
+            val m = RANGE_RE.find(range) ?: return null
+            return m.groupValues[2].toLongOrNull()
+        }
+
+        private fun guessMime(path: String): String {
+            val lower = path.lowercase()
+            return when {
+                lower.endsWith(".mp4") || lower.endsWith(".m4v") -> "video/mp4"
+                lower.endsWith(".mkv") -> "video/x-matroska"
+                lower.endsWith(".webm") -> "video/webm"
+                lower.endsWith(".ts") -> "video/mp2t"
+                lower.endsWith(".mov") -> "video/quicktime"
+                lower.endsWith(".flv") -> "video/x-flv"
+                else -> FALLBACK_MIME
             }
         }
 

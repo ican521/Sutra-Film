@@ -140,6 +140,8 @@ object PlaybackCache {
      */
     fun onLimitChanged(context: Context?, requestedMb: Int) {
         val ctx = context ?: return
+        // 网盘源段落盘跟着同一个档位走（不依赖播放器实例，随时可调）
+        com.ican.tvplay.data.remote.SegmentCache.setLimitMb(requestedMb)
         if (Players.player != null) {
             Log.i(TAG, "limit changed to ${requestedMb}MB, apply after playback released")
             return
@@ -156,6 +158,7 @@ object PlaybackCache {
         release()
         runCatching {
             File(context.filesDir, DIR_NAME).deleteRecursively()
+            com.ican.tvplay.data.remote.SegmentCache.clear(context)
             Log.i(TAG, "cache cleared")
         }.onFailure { Log.w(TAG, "clear failed", it) }
     }
