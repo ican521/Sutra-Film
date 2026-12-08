@@ -43,9 +43,6 @@ object SegmentCache {
     /** 播放头前方异步预取的片数：4 片约 16MB，4K 网盘片大致 20 秒以上的量 */
     private const val PREFETCH_AHEAD = 4
 
-    /** 打开流后先静默这么久再开始预取：快速连点/来回拖时，旧位置来不及发出预取请求 */
-    private const val PREFETCH_START_DELAY_MS = 800L
-
     /** 当前容量上限（MB），由设置页写入；0 表示尚未初始化 */
     @Volatile
     private var limitMb: Int = 4096
@@ -207,9 +204,6 @@ object SegmentCache {
         private fun isStale(): Boolean = (generations[activeKey] ?: 0) != generation
 
         private fun prefetchLoop() {
-            // 起播/seek 后的头几百毫秒先不预取：用户这会儿最容易再点、再拖，
-            // 提前发出去的请求会在旧位置留下一格"尾巴"
-            runCatching { Thread.sleep(PREFETCH_START_DELAY_MS) }
             while (!closed) {
                 try {
                     if (isStale()) return
