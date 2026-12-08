@@ -111,6 +111,40 @@ object SegmentCache {
         return runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
     }
 
+    /** 已缓存的分片区间（字节），供播放页进度条画「真实缓存段」 */
+    data class CachedSegments(val total: Long, val ranges: List<LongRange>)
+
+    /** 读取某个播放地址已落盘的分片区间；没有缓存或没记录总长时返回 null */
+    fun cachedSegments(context: Context, url: String): CachedSegments? {
+        val dir = File(File(context.filesDir, DIR_NAME), keyFor(url))
+        if (!dir.isDirectory) return null
+        val total = runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: 0L
+        if (total <= 0L) return null
+        val indexes = ArrayList<Long>()
+        dir.listFiles()?.forEach { f ->
+            if (!f.isFile || f.length() <= 0L) return@forEach
+            if (!f.name.endsWith(".seg")) return@forEach
+            f.name.removeSuffix(".seg").toLongOrNull()?.let { indexes.add(it) }
+        }
+        if (indexes.isEmpty()) return CachedSegments(total, emptyList())
+        indexes.sort()
+        val ranges = ArrayList<LongRange>()
+        var start = indexes[0]
+        var prev = start
+        for (i in 1 until indexes.size) {
+            val idx = indexes[i]
+            if (idx == prev + 1L) {
+                prev = idx
+                continue
+            }
+            ranges.add(start * CHUNK_BYTES..minOf((prev + 1L) * CHUNK_BYTES - 1L, total - 1L))
+            start = idx
+            prev = idx
+        }
+        ranges.add(start * CHUNK_BYTES..minOf((prev + 1L) * CHUNK_BYTES - 1L, total - 1L))
+        return CachedSegments(total, ranges)
+    }
+
     private fun lockFor(key: String): ReentrantLock =
         locks.getOrPut(key) { ReentrantLock() }
 

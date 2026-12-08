@@ -1385,6 +1385,9 @@ object Players {
     /** 直接从 player 读总时长 */
     fun durationMs(): Long = player?.let { if (it.duration != C.TIME_UNSET) it.duration.coerceAtLeast(0L) else 0L } ?: 0L
 
+    /** 当前播放地址（进度条据此查段落盘已缓存区间） */
+    fun currentUrl(): String? = currentSpec?.url
+
     /**
      * 当前播放源是否走本机代理（jar 的 `/proxy/play/…`）。
      *
