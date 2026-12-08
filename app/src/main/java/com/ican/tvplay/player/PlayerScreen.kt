@@ -6264,29 +6264,35 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
         }
     }
     if (sliderFraction != null && progress.durationMs > 0) {
-        StableTimeText(
-            text = "跳转至${formatMs((sliderFraction * progress.durationMs).toLong())}",
-            durationMs = progress.durationMs,
-            prefix = "跳转至",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 14.sp,
-                // 直接用系统的等宽字体表：每个数字宽度天生一致，
-                // 时长变化时只是字形在换，串的总宽不变，不需要占位/测量那套技巧
-                fontFamily = FontFamily.Monospace,
-            ),
-            color = Color.White,
-            // 左对齐 + 最长占位（上面透明那层仍是「跳转至00:00」的宽度）：
-            // 「跳转至」三个字钉在最左，数字在自己那一格里左对齐变化，整块不再左右跳动
-            alignStart = true,
+        // 只留时长数字、居中、胶囊宽度写死：胶囊本身纹丝不动，
+        // 数字因为不是等宽（用系统默认字体）会随字宽变化在框内微微左右移动
+        val style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp)
+        val widest = if (progress.durationMs >= 3_600_000L) "88:88:88" else "88:88"
+        val measurer = rememberTextMeasurer()
+        val textWidth = with(LocalDensity.current) {
+            measurer.measure(widest, style).size.width.toDp() + 2.dp // 2dp 余量，防非等宽字形被裁
+        }
+        val horizontalPadding = 14.dp
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 24.dp)
-                // 与「2.0倍速快进中」提示同一套胶囊：36dp 高、黑色 30% 底、14dp 左右内边距
+                // 与「2.0倍速快进中」提示同一套胶囊，只是宽度固定为「最宽时间串 + 内边距」
                 .height(36.dp)
+                .width(textWidth + horizontalPadding * 2)
                 .clip(CircleShape)
-                .background(Color(0x4D000000))
-                .padding(horizontal = 14.dp),
-        )
+                .background(Color(0x4D000000)),
+        ) {
+            Text(
+                text = formatMs((sliderFraction * progress.durationMs).toLong()),
+                style = style.copy(textAlign = TextAlign.Center),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Visible,
+            )
+        }
     }
 }
 
