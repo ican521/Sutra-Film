@@ -289,6 +289,8 @@ object SegmentCache {
 
         /** 确保某一小片在盘上；返回该片文件，取不到返回 null（交给上层断流重试） */
         fun ensure(index: Long): File? {
+            // 已过期（同一文件又开了新的一路，如 seek/重开）：不再向 上游发任何新请求
+            if (isStale()) return null
             val file = File(dir, "%08d.seg".format(index))
             if (file.isFile && file.length() > 0) return file
             val from = index * CHUNK_BYTES
@@ -326,17 +328,28 @@ object SegmentCache {
                     checkIdentity(total)
                     val tmp = File(dir, file.name + ".tmp")
                     val expected = to - from + 1
+                    var aborted = false
                     FileOutputStream(tmp).use { out ->
                         val buf = ByteArray(64 * 1024)
                         var written = 0L
                         while (written < expected) {
-                            // seek 到别处后，旧流正在下载的这片立刻放弃，别继续往旧位置拉
-                            if (isStale()) break
+                            // seek 到别处后，旧流正在下载的这片立刻掐掉：
+                            // 不只停止读取，还要关掉上游连接，让 jar 那边也停手
+                            if (isStale()) {
+                                aborted = true
+                                runCatching { r.stream.close() }
+                                break
+                            }
                             val read = r.stream.read(buf, 0, minOf(buf.size.toLong(), expected - written).toInt())
                             if (read <= 0) break
                             out.write(buf, 0, read)
                             written += read
                         }
+                    }
+                    if (aborted) {
+                        Log.d(TAG, "chunk aborted by seek from=$from url=${url.take(120)}")
+                        tmp.delete()
+                        return false
                     }
                     // 短读的片不能当成完整片缓存：不然读到这里会直接 EOF，播放器报错重试死循环
                     if (tmp.length() != expected) {
