@@ -6215,7 +6215,7 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     StableTimeText(
         text = formatMs(progress.positionMs),
         durationMs = progress.durationMs,
-        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFamily = FontFamily.Monospace),
         color = Color.White,
         alignStart = true,
     )
@@ -6230,7 +6230,7 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     StableTimeText(
         text = formatMs(progress.durationMs),
         durationMs = progress.durationMs,
-        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFamily = FontFamily.Monospace),
         color = Color.White,
         alignStart = true,
     )
