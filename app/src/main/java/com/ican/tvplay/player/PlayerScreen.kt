@@ -6264,34 +6264,53 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
         }
     }
     if (sliderFraction != null && progress.durationMs > 0) {
-        // 只留时长数字、居中、胶囊宽度写死：胶囊本身纹丝不动，
-        // 数字因为不是等宽（用系统默认字体）会随字宽变化在框内微微左右移动
+        // 只留时长数字，按「每字符一个固定格子」排：系统字体不是等宽，
+        // 整串居中时冒号会被前后数字的宽度推着走（1 比 8 窄 → 冒号左移）。
+        // 拆成逐字符格子后，每个数字只在自己那格里换字形，冒号坐标恒定。
         val style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp)
-        val widest = if (progress.durationMs >= 3_600_000L) "88:88:88" else "88:88"
+        val isLong = progress.durationMs >= 3_600_000L
+        val totalSec = (sliderFraction * progress.durationMs).toLong() / 1000
+        val h = totalSec / 3600
+        val m = (totalSec % 3600) / 60
+        val s = totalSec % 60
+        // 小时补零，保证 char 数与格子数恒定（不补零时 1:00:00 比 10:00:00 少一格，冒号仍会跳）
+        val text = if (isLong) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+        val template = if (isLong) "88:88:88" else "88:88"
         val measurer = rememberTextMeasurer()
-        val textWidth = with(LocalDensity.current) {
-            measurer.measure(widest, style).size.width.toDp() + 2.dp // 2dp 余量，防非等宽字形被裁
-        }
+        val density = LocalDensity.current
+        val digitW = remember(style, density) { with(density) { measurer.measure("8", style).size.width.toDp() } }
+        val colonW = remember(style, density) { with(density) { measurer.measure(":", style).size.width.toDp() } }
+        val digitsCount = template.count { it != ':' }
+        val colonCount = template.count { it == ':' }
         val horizontalPadding = 14.dp
-        Box(
-            contentAlignment = Alignment.Center,
+        val capsuleWidth = digitW * digitsCount + colonW * colonCount + horizontalPadding * 2
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 24.dp)
-                // 与「2.0倍速快进中」提示同一套胶囊，只是宽度固定为「最宽时间串 + 内边距」
+                // 与「2.0倍速快进中」提示同一套胶囊，宽度由格子总和写死
                 .height(36.dp)
-                .width(textWidth + horizontalPadding * 2)
+                .width(capsuleWidth)
                 .clip(CircleShape)
                 .background(Color(0x4D000000)),
+            horizontalArrangement = Arrangement.Center,
         ) {
-            Text(
-                text = formatMs((sliderFraction * progress.durationMs).toLong()),
-                style = style.copy(textAlign = TextAlign.Center),
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Visible,
-            )
+            text.forEach { ch ->
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier.width(if (ch == ':') colonW else digitW),
+                ) {
+                    Text(
+                        text = ch.toString(),
+                        style = style,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                    )
+                }
+            }
         }
     }
 }
