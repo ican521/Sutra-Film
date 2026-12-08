@@ -79,6 +79,14 @@
             android:theme="@style/Theme.TvPlay"
             android:windowSoftInputMode="adjustResize" />
 
+        <!-- 网盘扫码登录页（jar 下发 web 字段时打开，对应 fongmi 的 WebActivity） -->
+        <activity
+            android:name=".ui.web.WebActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:exported="false"
+            android:theme="@style/Theme.TvPlay"
+            android:windowSoftInputMode="adjustResize" />
+
         <!-- 播放保活前台服务（设置开关控制，仅播放期间存在） -->
         <service
             android:name=".player.core.PlaybackService"

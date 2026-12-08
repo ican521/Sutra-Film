@@ -2,6 +2,10 @@ package com.ican.tvplay.data.remote
 
 import android.content.Context
 import android.util.Log
+import android.webkit.CookieManager
+import com.github.catvod.net.Net
+import com.github.catvod.utils.Local
+import com.ican.tvplay.ui.web.WebLogin
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +110,27 @@ class SpiderManager(private val appContext: Context) {
     private val dexOutDir: File by lazy { dexOutDir(appContext) }
 
     /**
+     * 宿主侧 cookie 桥（fongmi JsHost + WebViewCookies 的同款职责）：
+     * 全部读写 WebView 的 CookieManager —— 用户扫码登录后的登录态就存在这里，
+     * jar 通过注入的 `spider.net` 读到的就是这份 cookie。
+     */
+    private val netCookies = object : Net.Cookies {
+        override fun getCookie(url: String): String = runCatching {
+            val cookie = CookieManager.getInstance().getCookie(url) ?: return ""
+            // CookieManager 偶尔会吐出带换行的异常值，直接丢掉避免请求头非法
+            if (cookie.contains('\r') || cookie.contains('\n')) "" else cookie
+        }.getOrDefault("")
+
+        override fun setCookie(url: String, cookie: String): Boolean = runCatching {
+            val manager = CookieManager.getInstance()
+            manager.setAcceptCookie(true)
+            manager.setCookie(url, cookie)
+            manager.flush()
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
      * 获取指定站点的 Spider 实例；失败返回 null（上层降级为空态）。
      * @param site 站点配置（需 type=3 且 api=csp_Xxx）
      * @param jarSpec 完整 spider 字段（可能含 `;md5;xxx` 后缀）
@@ -145,6 +170,16 @@ class SpiderManager(private val appContext: Context) {
                     runCatching {
                         cls.getField("siteKey").set(instance, site.key)
                     }.onFailure { Log.w(TAG, "set siteKey fail", it) }
+                    // 注入 net（cookie 桥接）与 local（站点 KV）：网盘类 jar 扫码登录/转存全靠这两个字段，
+                    // 且 jar 通常在 init() 里就读它们，所以必须在 init 之前设好
+                    runCatching {
+                        cls.getField("net").set(instance, Net(netCookies, site.key))
+                        Log.d(TAG, "inject net ok: site=${site.key} api=${site.api}")
+                    }.onFailure { Log.w(TAG, "inject net fail", it) }
+                    runCatching {
+                        cls.getField("local").set(instance, Local(appContext, site.key))
+                        Log.d(TAG, "inject local ok: site=${site.key} api=${site.api}")
+                    }.onFailure { Log.w(TAG, "inject local fail", it) }
                     val extString = site.extAsString()
                     // 优先 init(Context, String)；失败回退 init(Context)
                     runCatching {
@@ -362,15 +397,53 @@ class SpiderManager(private val appContext: Context) {
      * 网盘配置类卡片点击时调用，jar 内部弹扫码/输入流程，返回 JSON {msg} 供 Toast。
      * 基类默认返回 null，不支持 action 的 jar 返回空串。
      */
-    suspend fun action(spider: Any, action: String): String =
+    suspend fun action(spider: Any, action: String): String {
+        val body = actionOnce(spider, action)
+        val web = parseWeb(body) ?: return body
+        // jar 要求先登录网盘（fongmi Result.takeWeb 同款）：拉起扫码页，完成后重试一次
+        Log.d(TAG, "action requires web login: action=$action url=${web.url}")
+        val ok = WebLogin.await(appContext, web.url, web.title)
+        Log.d(TAG, "action web login closed: action=$action completed=$ok")
+        return actionOnce(spider, action).ifBlank { body }
+    }
+
+    private suspend fun actionOnce(spider: Any, action: String): String =
         withContext(Dispatchers.IO) {
             lockOf(spider).withLock {
                 runCatching {
                     spider.javaClass.getMethod("action", String::class.java)
                         .invoke(spider, action) as? String ?: ""
-                }
-            }.onFailure { Log.e(TAG, "action fail action=$action", it) }.getOrDefault("")
+                }.onFailure { Log.e(TAG, "action fail action=$action", it) }
+                    .onSuccess { Log.d(TAG, "action return action=$action body=$it") }
+                    .getOrDefault("")
+            }
         }
+
+    /** jar 下发 `web` 字段（网盘扫码登录）时的站点行为。 */
+    private data class SiteWeb(val url: String, val title: String)
+
+    /**
+     * 解析 action / playerContent 返回体里的 `web` 字段（fongmi bean/Web：url / mode / cookie）。
+     * 我们只用 url（mode 决定是二维码页还是登录页，都是 WebView 加载，不区分）。
+     */
+    private fun parseWeb(body: String?): SiteWeb? {
+        if (body.isNullOrBlank()) return null
+        val trimmed = body.trim()
+        if (!trimmed.startsWith("{")) return null
+        return runCatching {
+            val obj = Json.parseToJsonElement(trimmed).jsonObject
+            val element = obj["web"] ?: return null
+            val web = if (element is JsonPrimitive) {
+                Json.parseToJsonElement(element.content).jsonObject
+            } else {
+                element.jsonObject
+            }
+            val url = web["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            if (url.isBlank()) return null
+            val title = obj["msg"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            SiteWeb(url, title)
+        }.getOrNull()
+    }
 
     /** 探测并缓存 jar 内 com.github.catvod.spider.Proxy.proxy(Map) 静态方法（fongmi JarLoader.invokeProxy 同款） */
     private fun invokeProxy(loaderKey: String, loader: DexClassLoader) {
@@ -435,6 +508,7 @@ class SpiderManager(private val appContext: Context) {
         playUrl: String,
         flag: String,
         qualityPosition: Int = -1,
+        allowWeb: Boolean = true,
     ): com.ican.tvplay.data.PlaySource = withContext(Dispatchers.IO) {
         // fongmi Source.fetch：处理特殊协议（video://、push://等）
         val fixedPlayUrl = fixSpecialProtocol(playUrl)
@@ -450,10 +524,27 @@ class SpiderManager(private val appContext: Context) {
             val usedMb = (rt.totalMemory() - rt.freeMemory()) / 1024 / 1024
             Log.d(TAG, "playerContent size=${jsonStr.length} heapUsed=${usedMb}MB site=${site.key} body=${jsonStr.take(200)}")
         }
-        if (jsonStr.isBlank()) return@withContext com.ican.tvplay.data.PlaySource(playUrl)
+        // 对齐 fongmi SiteApi.loadPlayerContent：jar 返回空就是空，不把 id 串冒充播放地址。
+        // 空 body 直接判「无源」，交给播放页的换线/换源兜底（VodFallbackPolicy），
+        // 否则这里返回原 id（形如 {"pg":"1","sToken":...}）会让播放器必然加载失败。
+        if (jsonStr.isBlank()) {
+            Log.w(TAG, "playerContent empty body, treat as no source site=${site.key}")
+            throw PlayUrlUnavailableException("", site.key)
+        }
+        // jar 要求先登录网盘（fongmi Result.takeWeb）：拉起扫码页，登录完成后重试一次解析
+        if (allowWeb) {
+            parseWeb(jsonStr)?.let { web ->
+                Log.d(TAG, "playerContent requires web login: site=${site.key} url=${web.url}")
+                val ok = WebLogin.await(appContext, web.url, web.title)
+                Log.d(TAG, "playerContent web login closed: site=${site.key} completed=$ok")
+                return@withContext resolvePlayUrl(site, jarSpec, playUrl, flag, qualityPosition, allowWeb = false)
+            }
+        }
         runCatching {
             val json = Json { ignoreUnknownKeys = true }
             val obj = json.parseToJsonElement(jsonStr).jsonObject
+            // 临时诊断：确认 jar 是否下发 web（网盘扫码登录）字段
+            if (obj.containsKey("web")) Log.d(TAG, "playerContent WEB field: ${obj["web"]}")
             // 对齐 fongmi Result.Url：先取全部画质，再按 position/override 选中一条
             val qualities = parsePlayerQualities(obj["url"])
             val pos = (if (qualityPosition >= 0) qualityPosition else parsePlayerPosition(obj["url"]))
@@ -517,7 +608,11 @@ class SpiderManager(private val appContext: Context) {
                 throw java.io.IOException("local proxy not alive")
             }
             source
-        } ?: com.ican.tvplay.data.PlaySource(playUrl)
+        } ?: run {
+            // 解析不出 JSON（或 job 抛错）同样按「无源」处理，对齐 fongmi Result.fromJson 抛异常 → onError
+            Log.w(TAG, "playerContent parse fail, treat as no source site=${site.key}")
+            throw PlayUrlUnavailableException("", site.key)
+        }
     }
 
     /**
@@ -723,6 +818,9 @@ class SpiderManager(private val appContext: Context) {
 
     /** 调用 jar 内 com.github.catvod.spider.Init.init(Context)（静态方法，可选存在） */
     private fun invokeInit(loader: DexClassLoader) {
+        // 宿主全局 Context：jar 若直接用 com.github.catvod.Runtime.context() 也能拿到
+        runCatching { com.github.catvod.Runtime.init(appContext) }
+            .onFailure { Log.w(TAG, "Runtime.init fail: ${it.message}") }
         // guard jar（饭太硬系）Init.init 会只读打开宿主 App 的 databases/tv 数据库
         // （fongmi/TVBox 宿主的 Room 库名即 tv）；宿主无此文件时 jar 内部错误分支会
         // post 一个携带 null Throwable 的 Runnable 到主线程导致闪退，这里对齐 fongmi 宿主环境
