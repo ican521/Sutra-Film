@@ -130,6 +130,11 @@ object Players {
         /** 外挂字幕时间偏移（ms，仿 fongmi 播放内状态，新开播重置） */
         val subtitleOffsetMs: Long = 0L,
         val error: String? = null,
+        /**
+         * 最近一次播放错误的 PlaybackException code（0 = 无错误）：
+         * 播放页据此区分「HTTP 403/404 可重取地址」与其他错误（fongmi ErrorAction.REFRESH 分支）
+         */
+        val errorCode: Int = 0,
         /** 实时网络速度（bps），缓冲时显示在转圈下方 */
         val networkSpeedBps: Long = 0L,
         /** 视频宽高比（宽/高，fongmi onVideoSizeChanged 同款）：竖屏顶部预览小窗高度随视频比例调整，默认 16:9 */
@@ -876,7 +881,7 @@ object Players {
             Log.e(TAG, "onPlayerError [retry=$retryCount]: ${error.errorCodeName}", error)
             PlaybackLog.record(TAG, "playerError code=${error.errorCodeName} retry=$retryCount url=${currentSpec?.url?.take(160)}")
             if (handleError(error)) {
-                _state.value = _state.value.copy(error = null, errorAction = "")  // 重试成功后清掉错误提示
+                _state.value = _state.value.copy(error = null, errorAction = "", errorCode = 0)  // 重试成功后清掉错误提示
                 return
             }
             // 错误归一化：文案 + 建议动作一起给 UI，错误页可以把动作做成按钮
@@ -884,6 +889,7 @@ object Players {
             _state.value = _state.value.copy(
                 error = guide.message,
                 errorAction = if (guide.action == ErrorAction.NONE) "" else guide.action.label,
+                errorCode = error.errorCode,
             )
         }
     }
@@ -973,6 +979,7 @@ object Players {
         // isoSource 同步刷新：切到/切离 ISO 源时，播放内核弹窗里 EXO 的可用性要跟着变
         _state.value = _state.value.copy(
             error = null,
+            errorCode = 0,
             subtitleOffsetMs = 0L,
             switching = false,
             // 新源重新判定：上个源的 HDR 粘滞标记不能带到这一集
@@ -1282,7 +1289,7 @@ object Players {
      */
     fun clearError() {
         if (_state.value.error != null || _state.value.errorAction.isNotEmpty()) {
-            _state.value = _state.value.copy(error = null, errorAction = "")
+            _state.value = _state.value.copy(error = null, errorAction = "", errorCode = 0)
         }
     }
 
@@ -1330,7 +1337,7 @@ object Players {
         _state.value = _state.value.copy(
             ready = false, playing = false, buffering = false, switching = false,
             audioTracks = emptyList(), textTracks = emptyList(),
-            subtitleOffsetMs = 0L, error = null, errorAction = "", middleSkip = null,
+            subtitleOffsetMs = 0L, error = null, errorAction = "", errorCode = 0, middleSkip = null,
             networkSpeedBps = 0L,
         )
         _progress.value = ProgressState()

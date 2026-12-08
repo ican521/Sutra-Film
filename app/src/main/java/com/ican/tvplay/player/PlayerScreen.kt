@@ -182,6 +182,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.media3.common.PlaybackException
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
@@ -965,6 +966,10 @@ fun PlayerScreen(
     // 触发后把当前集重新解析一遍（mVod.refresh() 同义），刷新期间亮圈，解析结束收圈
     var refreshNonce by remember { mutableIntStateOf(0) }
     var errorRefreshing by remember { mutableStateOf(false) }
+    // HTTP 403/404 自动重取地址的次数（同一片/同一集/同一线路各自独立）：
+    // 直链过期、网盘文件被回收都会落到这个错误码，重取一次通常就能续上；
+    // 但同一集反复重取会把 jar 的解析开销叠起来，所以封顶，超过就交给换线/换源
+    var httpRefreshCount by remember(video?.id, episodeIndex, lineFlag) { mutableIntStateOf(0) }
     // 「该站源只给磁力/BT 地址」的提示态：非空时预览区画提示卡，并且不启动播放器、
     // 不触发自动换线/换站兜底（换多少条线路都还是磁力链接，只有换站源才有意义，
     // 交给用户自己决定，免得在坏源之间反复解析烧内存）
@@ -1148,6 +1153,23 @@ fun PlayerScreen(
             return@LaunchedEffect
         }
         val v = video ?: return@LaunchedEffect
+        // HTTP 403/404（fongmi ExoPlayerEngine: ErrorAction.REFRESH）：
+        // 直链过期、网盘文件被回收都表现为坏状态码。先重取一次地址、在原位置续播，
+        // 不换线路也不换站源；重取会顺带让网盘 jar 重新转存一份，文件被回收也能拿到新直链。
+        // 同一集最多自动重取 MAX_HTTP_AUTO_REFRESH 次，仍失败才走下面的换线/换源兜底。
+        if (playerState.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS &&
+            httpRefreshCount < MAX_HTTP_AUTO_REFRESH
+        ) {
+            httpRefreshCount++
+            android.util.Log.i(
+                "PlayerScreen",
+                "http error, refresh url at pos=${Players.progress.value.positionMs} " +
+                    "try=$httpRefreshCount/$MAX_HTTP_AUTO_REFRESH",
+            )
+            toastMsg("播放地址失效，正在重新获取")
+            onRefreshErrorPlayback()
+            return@LaunchedEffect
+        }
         // 自动兜底次数上限：每次兜底都要让 jar 重新解析（网盘类要拉整份文件清单，单次数十 MB），
         // 不限次数会沿站源链一路解析下去，几十秒就能把 256MB 堆耗尽闪退
         if (autoFallbackCount >= MAX_AUTO_FALLBACK) {
@@ -6510,6 +6532,10 @@ private fun cleanEpisodeTitle(title: String): String = EpisodeNumber.cleanTitle(
 
 /** 单次播放会话内自动兜底（换线路/换站源）的总次数上限，防止沿站源链无限解析 */
 private const val MAX_AUTO_FALLBACK = 2
+
+/** 同一集内 HTTP 403/404 自动重取地址的次数上限（fongmi 是每轮只 REFRESH 一次；
+ *  这里放宽到 3 次，覆盖长片中直链多次过期的情况，仍不足以形成解析风暴） */
+private const val MAX_HTTP_AUTO_REFRESH = 3
 
 /** 在 PlayerView 的视图树里找 TextureView（surface_type=texture_view 时由 media3 创建） */
 private fun findTextureView(root: android.view.View?): android.view.TextureView? {
