@@ -328,13 +328,19 @@ class SettingsRepository(context: Context) {
         _playerDecode.value = decode
     }
 
-    /** 缓冲档位：1/2/3（默认缓冲时长的倍率，仿 fongmi PlayerSetting.getBuffer） */
-    private val _playerBuffer = MutableStateFlow(prefs.getInt(KEY_PLAYER_BUFFER, 1))
+    /**
+     * 缓冲时间档位：1–10（默认 1），就是默认缓冲时长的倍率，仿 fongmi PlayerSetting.getBuffer。
+     * 只影响 ExoPlayer 的 LoadControl 时长；内存字节上限另有 TARGET_BUFFER_BYTES。
+     */
+    private val _playerBuffer = MutableStateFlow(
+        prefs.getInt(KEY_PLAYER_BUFFER, 1).coerceIn(MIN_BUFFER_TIER, MAX_BUFFER_TIER),
+    )
     val playerBuffer: StateFlow<Int> = _playerBuffer.asStateFlow()
 
     fun setPlayerBuffer(tier: Int) {
-        prefs.edit().putInt(KEY_PLAYER_BUFFER, tier).apply()
-        _playerBuffer.value = tier
+        val value = tier.coerceIn(MIN_BUFFER_TIER, MAX_BUFFER_TIER)
+        prefs.edit().putInt(KEY_PLAYER_BUFFER, value).apply()
+        _playerBuffer.value = value
     }
 
     /**
@@ -362,14 +368,16 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 播放缓存上限（MB，仿 fongmi PreloadSetting.getSizeBytes）：0 = 不启用缓存。
+     * 播放缓存上限（MB，仿 fongmi PreloadSetting.getSizeBytes）：常开，最小 128MB、不能关闭。
      * 实际可用值还会被「剩余空间 80%」的上限压一次，见 PlaybackCache.limitBytes。
      */
-    private val _playerCacheMb = MutableStateFlow(prefs.getInt(KEY_PLAYER_CACHE_MB, DEFAULT_CACHE_MB))
+    private val _playerCacheMb = MutableStateFlow(
+        prefs.getInt(KEY_PLAYER_CACHE_MB, DEFAULT_CACHE_MB).coerceIn(MIN_CACHE_MB, MAX_CACHE_MB),
+    )
     val playerCacheMb: StateFlow<Int> = _playerCacheMb.asStateFlow()
 
     fun setPlayerCacheMb(mb: Int) {
-        val value = mb.coerceIn(0, MAX_CACHE_MB)
+        val value = mb.coerceIn(MIN_CACHE_MB, MAX_CACHE_MB)
         prefs.edit().putInt(KEY_PLAYER_CACHE_MB, value).apply()
         _playerCacheMb.value = value
     }
@@ -708,9 +716,14 @@ class SettingsRepository(context: Context) {
         const val KEY_PLAYER_PREWARM = "player_decoder_prewarm"
         const val KEY_PLAYER_PRELOAD_NEXT = "player_preload_next"
         const val KEY_PLAYER_CACHE_MB = "player_cache_mb"
-        /** 缓存上限默认值（MB）：够放两集 1080p 的首段，又不至于撑爆低配设备 */
-        const val DEFAULT_CACHE_MB = 512
+        /** 缓存上限默认值（MB）：照 fongmi 的单一旋钮思路，默认给到上限 4GB（只是上限，看多少占多少） */
+        const val DEFAULT_CACHE_MB = 4096
+        /** 缓存下限（MB）：照 fongmi，最小 128MB，不提供"关闭缓存" */
+        const val MIN_CACHE_MB = 128
         const val MAX_CACHE_MB = 4096
+        /** 缓冲时间档位范围（1–10，仿 fongmi PlayerSetting.MIN_BUFFER/MAX_BUFFER） */
+        const val MIN_BUFFER_TIER = 1
+        const val MAX_BUFFER_TIER = 10
         const val KEY_PLAYER_BACKGROUND = "player_background"
         const val KEY_PLAYER_SUBTITLE_SCALE = "player_subtitle_scale"
         const val KEY_PLAYER_SUBTITLE_POSITION = "player_subtitle_position"

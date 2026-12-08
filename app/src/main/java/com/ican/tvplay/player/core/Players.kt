@@ -94,9 +94,27 @@ object Players {
         ZOOM("裁剪", androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM, 0f),
     }
 
-    /** 缓冲档位（默认缓冲时长倍率） */
-    enum class BufferTier(val label: String, val multiplier: Int) {
-        LOW("低", 1), MEDIUM("中", 2), HIGH("高", 3),
+    /**
+     * 缓冲时间档位（仿 fongmi PlayerSetting.getBuffer 的 1–10）：
+     * 值就是「默认缓冲时长」的倍率，1 最省内存、10 最耐断网。
+     * 只影响 ExoPlayer 的 LoadControl 时长，不改内存字节上限（TARGET_BUFFER_BYTES）。
+     */
+    data class BufferTier(val multiplier: Int) {
+        val label: String get() = multiplier.toString()
+
+        init {
+            require(multiplier in MIN_MULTIPLIER..MAX_MULTIPLIER) { "buffer tier out of range: $multiplier" }
+        }
+
+        companion object {
+            const val MIN_MULTIPLIER = 1
+            const val MAX_MULTIPLIER = 10
+
+            /** 默认档位（fongmi 默认也是 1） */
+            val LOW = BufferTier(1)
+
+            fun of(value: Int): BufferTier = BufferTier(value.coerceIn(MIN_MULTIPLIER, MAX_MULTIPLIER))
+        }
     }
 
     /** 可选轨道（音轨/字幕轨） */

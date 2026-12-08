@@ -67,7 +67,7 @@ object PlaybackAction {
         is PlaybackIntent.SetScale -> "scale=${intent.mode.name}"
         is PlaybackIntent.SetKernel -> "kernel=${intent.kernel.name}"
         is PlaybackIntent.SetDecode -> "decode=${intent.decode.name}"
-        is PlaybackIntent.SetBufferTier -> "buffer=${intent.tier.name}"
+        is PlaybackIntent.SetBufferTier -> "buffer=${intent.tier.multiplier}"
         is PlaybackIntent.SetAacFirst -> "aacFirst=${intent.enabled}"
         is PlaybackIntent.SetTunnel -> "tunnel=${intent.enabled}"
         is PlaybackIntent.SeekTo -> "seek=${intent.positionMs}"

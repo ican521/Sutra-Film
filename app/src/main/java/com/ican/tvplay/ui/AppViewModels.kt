@@ -673,6 +673,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val playerPreloadNext: StateFlow<Boolean> = settings.playerPreloadNext
     val playerDecoderPrewarm: StateFlow<Boolean> = settings.playerDecoderPrewarm
     val playerCacheMb: StateFlow<Int> = settings.playerCacheMb
+    /** 缓冲时间档位 1–10（仿 fongmi PlayerSetting.getBuffer），设置页滑条用 */
+    val playerBuffer: StateFlow<Int> = settings.playerBuffer
     val configUrl: StateFlow<String> = settings.configUrl
     val favoriteUpdatePeriod: StateFlow<Int> = settings.favoriteUpdatePeriod
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
@@ -704,6 +706,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerPreloadNext(enabled: Boolean) = settings.setPlayerPreloadNext(enabled)
     fun setPlayerDecoderPrewarm(enabled: Boolean) = settings.setPlayerDecoderPrewarm(enabled)
     fun setPlayerCacheMb(mb: Int) = settings.setPlayerCacheMb(mb)
+    fun setPlayerBuffer(tier: Int) = settings.setPlayerBuffer(tier)
     fun setFavoriteUpdatePeriod(period: Int) = settings.setFavoriteUpdatePeriod(period)
     fun setFavoriteUpdatePopupMode(mode: Int) = settings.setFavoriteUpdatePopupMode(mode)
 

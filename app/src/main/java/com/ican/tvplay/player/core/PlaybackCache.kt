@@ -32,6 +32,9 @@ object PlaybackCache {
     /** 剩余空间最多占用比例：与 fongmi CACHE_SPACE_PERCENT 同口径 */
     private const val SPACE_PERCENT = 80
 
+    /** 缓存下限（MB）：照 fongmi，最小 128MB，缓存常开 */
+    private const val MIN_CACHE_MB = 128
+
     @Volatile
     private var cache: SimpleCache? = null
 
@@ -43,10 +46,9 @@ object PlaybackCache {
     @Volatile
     private var broken = false
 
-    /** 用户设置换算成实际可用的缓存字节数；0 = 不启用缓存 */
+    /** 用户设置换算成实际可用的缓存字节数；最小 128MB，缓存常开、不存在"关闭"状态 */
     fun limitBytes(context: Context, requestedMb: Int): Long {
-        if (requestedMb <= 0) return 0L
-        val wanted = requestedMb.toLong() * 1024L * 1024L
+        val wanted = requestedMb.coerceAtLeast(MIN_CACHE_MB).toLong() * 1024L * 1024L
         val dir = File(context.filesDir, DIR_NAME)
         // 只取可用空间，不遍历已有缓存目录：缓存可能上万个分片文件，每次起播 walk 一遍会卡主线程
         val free = runCatching { dir.usableSpace }.getOrDefault(Long.MAX_VALUE)

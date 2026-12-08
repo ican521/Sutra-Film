@@ -637,10 +637,7 @@ fun PlayerScreen(
     }
     LaunchedEffect(savedBuffer) {
         PlaybackAction.dispatch(
-            PlaybackIntent.SetBufferTier(
-                Players.BufferTier.entries.firstOrNull { it.multiplier == savedBuffer }
-                    ?: Players.BufferTier.LOW,
-            ),
+            PlaybackIntent.SetBufferTier(Players.BufferTier.of(savedBuffer)),
         )
     }
     LaunchedEffect(savedDecode) {
@@ -2301,7 +2298,6 @@ fun PlayerScreen(
                 Players.setKernel(kernel)
                 settings.setPlayerEngine(kernel.name)
             },
-            onBufferChange = { settings.setPlayerBuffer(it.multiplier) },
             onDecodeChange = {
                 PlaybackAction.dispatch(PlaybackIntent.SetDecode(it))
                 settings.setPlayerDecode(it.name)
@@ -2458,7 +2454,6 @@ fun PlayerScreen(
             onQualityChange = requestQualityChange,
             onSpeedChange = { settings.setPlayerSpeed(it) },
             onScaleChange = { settings.setPlayerScale(it.name) },
-            onBufferChange = { settings.setPlayerBuffer(it.multiplier) },
             onSeekDragChange = { seekDragging = it },
             onOpenSubtitleSettings = { controlsVisible = false; showSubtitleSettings = true },
             onAddSubtitle = { launchSubtitlePicker() },
@@ -2514,7 +2509,6 @@ private fun PortraitPlayLayout(
     onQualityChange: (Int) -> Unit,
     onSpeedChange: (Float) -> Unit,
     onScaleChange: (Players.ScaleMode) -> Unit,
-    onBufferChange: (Players.BufferTier) -> Unit,
     onSeekDragChange: (Boolean) -> Unit,
     onOpenSubtitleSettings: () -> Unit,
     onAddSubtitle: () -> Unit,
@@ -2523,7 +2517,6 @@ private fun PortraitPlayLayout(
 ) {
     var showSpeed by remember { mutableStateOf(false) }
     var showScale by remember { mutableStateOf(false) }
-    var showBuffer by remember { mutableStateOf(false) }
     var showAudio by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf(false) }
 
@@ -2635,7 +2628,6 @@ private fun PortraitPlayLayout(
     // === 对话框（常驻组合：内部按 show 做「底部滑入 / 原路滑回」动画） ===
     OptionDialog(showSpeed, "倍速", listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f), playerState.speed, { formatSpeed(it) }, { onSpeedChange(it); showSpeed = false }) { showSpeed = false }
     OptionDialog(showScale, "画面缩放", Players.ScaleMode.entries, playerState.scaleMode, { it.label }, { onScaleChange(it); showScale = false }) { showScale = false }
-    OptionDialog(showBuffer, "缓冲档位", Players.BufferTier.entries, playerState.bufferTier, { it.label }, { onBufferChange(it); showBuffer = false }) { showBuffer = false }
     OptionDialog(showAudio, "音轨", playerState.audioTracks, playerState.audioTracks.firstOrNull { it.selected }, { it.name }, { Players.selectTrack(it, androidx.media3.common.C.TRACK_TYPE_AUDIO); showAudio = false }) { showAudio = false }
     SubtitleDialog(
         show = showText,
@@ -4240,7 +4232,6 @@ private fun FullscreenPlayLayout(
     onAutoNextChange: (Boolean) -> Unit,
     onEpisodeSelect: (Int) -> Unit,
     onEngineChange: (Players.Kernel) -> Unit,
-    onBufferChange: (Players.BufferTier) -> Unit,
     onDecodeChange: (Players.Decode) -> Unit,
     openingMs: Long,
     endingMs: Long,
@@ -4273,7 +4264,6 @@ private fun FullscreenPlayLayout(
     // 动作栏对话框状态
     var showEngine by remember { mutableStateOf(false) }
     var showSpeed by remember { mutableStateOf(false) }
-    var showBuffer by remember { mutableStateOf(false) }
     var showDecode by remember { mutableStateOf(false) }
     var showAudio by remember { mutableStateOf(false) }
     var showText by remember { mutableStateOf(false) }
@@ -4669,12 +4659,12 @@ private fun FullscreenPlayLayout(
                                 },
                             ),
                     ) {
-                        // 左组：内核（EXO/MPV/其他弹窗，fongmi PlayerEngineDialog）/ 缓冲 / 重播 / 倍速 / 缩放（点击循环切换）
+                        // 左组：内核（EXO/MPV/其他弹窗，fongmi PlayerEngineDialog）/ 重播 / 倍速 / 缩放（点击循环切换）
+                        // 缓冲时间归到「设置 → 播放设置」的滑条（fongmi 播放页同样没有缓冲入口）
                         // 点击动作栏按钮重置 5 秒自动隐藏计时（fongmi setR1Callback 同款），不立即消失
                         ActionBtn(playerState.kernel.label) { showEngine = true; onControlInteract() }
                         // 解码方式：EXO 自动/硬解/软解；MPV 软解=纯软解，自动与硬解都走 hwdec
                         ActionBtn(playerState.decode.label) { showDecode = true; onControlInteract() }
-                        ActionBtn("缓冲") { showBuffer = true; onControlInteract() }
                         ActionBtn("重播") { Players.seekTo(0); onControlInteract() }
                         // 倍速：按钮直接显示当前倍速值（与内核/缩放按钮同款「显示当前态」）；
                         // 当前倍速非 1 倍时，长按一键重置为 1 倍（已是 1 倍则长按无效，不干扰点击弹窗）
@@ -4835,7 +4825,6 @@ private fun FullscreenPlayLayout(
             forceDark = true,
         ) { showEngine = false }
         OptionDialog(showSpeed, "倍速", listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f, 2.25f, 2.5f, 3.0f), playerState.speed, { formatSpeed(it) }, { onSpeedChange(it); showSpeed = false }, forceDark = true) { showSpeed = false }
-        OptionDialog(showBuffer, "缓冲档位", Players.BufferTier.entries, playerState.bufferTier, { it.label }, { onBufferChange(it); showBuffer = false }, forceDark = true) { showBuffer = false }
         OptionDialog(showDecode, "解码方式", Players.Decode.entries, playerState.decode, { it.label }, { onDecodeChange(it); showDecode = false }, forceDark = true) { showDecode = false }
         if (showEpisodes) {
             EpisodeSideSheet(

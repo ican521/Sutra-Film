@@ -48,6 +48,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -68,6 +69,8 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val preloadNext by viewModel.playerPreloadNext.collectAsStateWithLifecycle()
     val decoderPrewarm by viewModel.playerDecoderPrewarm.collectAsStateWithLifecycle()
     val cacheMb by viewModel.playerCacheMb.collectAsStateWithLifecycle()
+    // 缓冲时间（仿 fongmi PlayerSetting.getBuffer 的 1–10 档）
+    val bufferTier by viewModel.playerBuffer.collectAsStateWithLifecycle()
     var usedMb by remember { mutableIntStateOf(0) }
     // 进页面刷一次占用；调大/调小缓存后重新读（新容量要等真正的 SimpleCache 实例重建才生效）
     LaunchedEffect(cacheMb) {
@@ -215,13 +218,20 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             checked = decoderPrewarm,
                             onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
                         )
+                        // 缓冲时间（仿 fongmi BufferDialog）：1 档对应 30 秒基础缓冲时长，10 档最耐断网
+                        SliderPreference(
+                            title = "缓冲时间",
+                            summary = "缓冲时长约 ${bufferTier * BASE_BUFFER_SECONDS} 秒；档位越高越耐断网，内存占用也越大",
+                            value = bufferTier.toFloat(),
+                            valueText = bufferTier.toString(),
+                            valueRange = SettingsRepository.MIN_BUFFER_TIER.toFloat() .. SettingsRepository.MAX_BUFFER_TIER.toFloat(),
+                            steps = SettingsRepository.MAX_BUFFER_TIER - SettingsRepository.MIN_BUFFER_TIER - 1,
+                            onValueChange = { viewModel.setPlayerBuffer(it.toInt()) },
+                        )
                         OverlayDropdownPreference(
                             title = "播放缓存",
-                            summary = when {
-                                cacheMb <= 0 -> "不缓存，每次播放都重新拉流"
-                                else -> "已用 ${usedMb}MB / 上限 ${cacheMb}MB，看过的片段回看直接读盘"
-                            },
-                            items = listOf("关闭", "256MB", "512MB", "1GB", "2GB"),
+                            summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB，看过的片段回看直接读盘",
+                            items = CACHE_LABELS,
                             selectedIndex = cacheIndex(cacheMb),
                             onSelectedIndexChange = { index ->
                                 val mb = CACHE_OPTIONS[index]
@@ -233,12 +243,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         // 清缓存不弹二次确认：这里的东西随时能重新缓存，弹窗反而是多余一步
                         ArrowPreference(
                             title = "清除缓存",
-                            summary = if (cacheMb <= 0) {
-                                "当前未启用播放缓存"
-                            } else {
-                                "立即删除已缓存的视频片段（当前占用 ${usedMb}MB）"
-                            },
-                            enabled = cacheMb > 0,
+                            summary = "立即删除已缓存的视频片段（当前占用 ${usedMb}MB）",
                             onClick = {
                                 // 播放中释放 SimpleCache 会让正在读写的分片报错，等退出播放页再清
                                 if (Players.player != null) {
@@ -302,8 +307,16 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     }
 }
 
-/** 缓存上限档位（MB）：0 = 关闭。实际可用值还会被「剩余空间 80%」压一次，见 PlaybackCache */
-private val CACHE_OPTIONS = listOf(0, 256, 512, 1024, 2048)
+/** 缓存上限档位（MB）：照 fongmi 最小 128MB，不提供「关闭」；实际可用值还会被「剩余空间 80%」压一次，见 PlaybackCache */
+private val CACHE_OPTIONS = listOf(128, 256, 512, 1024, 2048, 4096)
+
+/** 下拉显示文案：MB 小值直白写，>=1024 换成 GB，免得 4096MB 这种不好读 */
+private val CACHE_LABELS = CACHE_OPTIONS.map { mb ->
+    if (mb >= 1024) "${mb / 1024}GB" else "${mb}MB"
+}
+
+/** 缓冲基础时长（秒）：1 档对应的默认缓冲时长，与 Players.buildDelegate 的 30 秒口径一致 */
+private const val BASE_BUFFER_SECONDS = 30
 
 /** 设置值 → 下拉下标：命中档位取下标，非标准值取不超过它的最大档位（避免显示错位） */
 private fun cacheIndex(mb: Int): Int {
