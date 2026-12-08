@@ -223,7 +223,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             title = "缓冲时间",
                             summary = "缓冲时长约 ${bufferTier * BASE_BUFFER_SECONDS} 秒；档位越高越耐断网，内存占用也越大",
                             value = bufferTier.toFloat(),
-                            valueText = bufferTier.toString(),
                             valueRange = SettingsRepository.MIN_BUFFER_TIER.toFloat() .. SettingsRepository.MAX_BUFFER_TIER.toFloat(),
                             steps = SettingsRepository.MAX_BUFFER_TIER - SettingsRepository.MIN_BUFFER_TIER - 1,
                             onValueChange = { viewModel.setPlayerBuffer(it.toInt()) },
