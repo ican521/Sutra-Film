@@ -349,10 +349,11 @@ object LocalProxyServer {
                 session.uri.trim().startsWith("/action") -> actionResponse(session)
                 // jar 生成的代理子路径（/proxy/play/...、/proxy/image/... 等）：转发到本进程 jar 端口，
                 // 不能落到下面的 /proxy?do= 透传（那是 jar 自己的代理协议，不认识这些子路径）
-                // 播放子路径先走「段落盘缓存」，拿不到总长/上游异常时回落到直通转发
-                session.uri.trim().startsWith("/proxy/play/") ->
+                // 播放子路径先走「段落盘缓存」，拿不到总长/上游异常时回落到直通转发。
+                // 注意 jar 现在给的是 /_catvod_owner/<hash>/proxy/play/... 形式，前缀不固定，用 contains
+                session.uri.trim().contains("/proxy/play/") ->
                     segmentPlayResponse(session) ?: forwardPlayProxy(session)
-                session.uri.trim().startsWith("/proxy/") -> forwardPlayProxy(session)
+                session.uri.trim().contains("/proxy/") -> forwardPlayProxy(session)
                 session.uri.trim().startsWith("/proxy") -> proxyResponse(session)
                 else -> newFixedLengthResponse(Response.Status.NOT_FOUND, MIME_PLAINTEXT, "Not Found")
             }
