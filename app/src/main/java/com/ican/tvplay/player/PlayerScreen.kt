@@ -6275,8 +6275,11 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 24.dp)
-                .background(Color(0x40FFFFFF), CircleShape)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
+                // 与「2.0倍速快进中」提示同一套胶囊：36dp 高、黑色 30% 底、14dp 左右内边距
+                .height(36.dp)
+                .clip(CircleShape)
+                .background(Color(0x4D000000))
+                .padding(horizontal = 14.dp),
         )
     }
 }
