@@ -6207,10 +6207,6 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
                     s to e
                 }
             } ?: emptyList()
-            android.util.Log.d(
-                "PlayerProgress",
-                "cached segments=${cachedRanges.size} total=${seg?.total ?: 0} key=${SegmentCache.keyFor(url)}",
-            )
             delay(1000)
         }
     }
@@ -6419,7 +6415,9 @@ private fun LineSlider(
             )
         } else {
             cachedRanges.forEach { (s, e) ->
-                val start = s.coerceIn(0f, 1f)
+                // 只画播放头右侧的部分：已经播过的区间不再点亮，
+                // 浅色段始终从白色圆点开始向右延伸，符合「还能缓冲到哪里」的直觉
+                val start = maxOf(s, progress).coerceIn(0f, 1f)
                 val end = e.coerceIn(0f, 1f)
                 if (end <= start) return@forEach
                 Box(
