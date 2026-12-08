@@ -250,6 +250,11 @@ object SegmentCache {
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (finished || len <= 0) return if (finished) -1 else 0
+            // 已经被新的 seek 取代：立刻断流，别再把旧位置需要的片拉下来
+            if (isStale()) {
+                finished = true
+                return -1
+            }
             val index = pos / CHUNK_BYTES
             servedIndex = index
             playbackPending = true
@@ -336,6 +341,12 @@ object SegmentCache {
                     // 短读的片不能当成完整片缓存：不然读到这里会直接 EOF，播放器报错重试死循环
                     if (tmp.length() != expected) {
                         Log.w(TAG, "chunk short read ${tmp.length()}/$expected from=$from url=${url.take(120)}")
+                        tmp.delete()
+                        return false
+                    }
+                    // 就算刚好读满，只要期间已经 seek 到别处，这片也不落户：
+                    // 否则旧位置会在拖动后"多长出一格"
+                    if (isStale()) {
                         tmp.delete()
                         return false
                     }
