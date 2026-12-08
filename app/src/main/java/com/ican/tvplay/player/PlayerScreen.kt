@@ -161,7 +161,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 
 import androidx.compose.ui.text.input.ImeAction
@@ -6212,12 +6211,11 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
         }
     }
     // 时间文字用固定宽度的占位撑开：数字位数变化时不再把进度条推来推去
-    StableTimeText(
-        text = formatMs(progress.positionMs),
+    CellTimeText(
+        ms = progress.positionMs,
         durationMs = progress.durationMs,
-        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
         color = Color.White,
-        alignStart = true,
     )
     LineSlider(
         progress = if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f,
@@ -6227,12 +6225,11 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         onDragFractionChange = onDragFractionChange,
     )
-    StableTimeText(
-        text = formatMs(progress.durationMs),
+    CellTimeText(
+        ms = progress.durationMs,
         durationMs = progress.durationMs,
-        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
         color = Color.White,
-        alignStart = true,
     )
 }
 
@@ -6264,52 +6261,70 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
         }
     }
     if (sliderFraction != null && progress.durationMs > 0) {
-        // 只留时长数字，按「每字符一个固定格子」排：系统字体不是等宽，
-        // 整串居中时冒号会被前后数字的宽度推着走（1 比 8 窄 → 冒号左移）。
-        // 拆成逐字符格子后，每个数字只在自己那格里换字形，冒号坐标恒定。
-        val style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp)
-        val isLong = progress.durationMs >= 3_600_000L
-        val totalSec = (sliderFraction * progress.durationMs).toLong() / 1000
-        val h = totalSec / 3600
-        val m = (totalSec % 3600) / 60
-        val s = totalSec % 60
-        // 小时补零，保证 char 数与格子数恒定（不补零时 1:00:00 比 10:00:00 少一格，冒号仍会跳）
-        val text = if (isLong) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
-        val template = if (isLong) "88:88:88" else "88:88"
-        val measurer = rememberTextMeasurer()
-        val density = LocalDensity.current
-        val digitW = remember(style, density) { with(density) { measurer.measure("8", style).size.width.toDp() } }
-        val colonW = remember(style, density) { with(density) { measurer.measure(":", style).size.width.toDp() } }
-        val digitsCount = template.count { it != ':' }
-        val colonCount = template.count { it == ':' }
         val horizontalPadding = 14.dp
-        val capsuleWidth = digitW * digitsCount + colonW * colonCount + horizontalPadding * 2
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 24.dp)
-                // 与「2.0倍速快进中」提示同一套胶囊，宽度由格子总和写死
+                // 与「2.0倍速快进中」提示同一套胶囊；宽度由逐字符格子总和 + 内边距决定，恒定
                 .height(36.dp)
-                .width(capsuleWidth)
                 .clip(CircleShape)
-                .background(Color(0x4D000000)),
-            horizontalArrangement = Arrangement.Center,
+                .background(Color(0x4D000000))
+                .padding(horizontal = horizontalPadding),
         ) {
-            text.forEach { ch ->
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.width(if (ch == ':') colonW else digitW),
-                ) {
-                    Text(
-                        text = ch.toString(),
-                        style = style,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Visible,
-                    )
-                }
+            CellTimeText(
+                ms = (sliderFraction * progress.durationMs).toLong(),
+                durationMs = progress.durationMs,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
+                color = Color.White,
+            )
+        }
+    }
+}
+
+/**
+ * 逐字符固定格子的时间文字：系统字体不是等宽（`1` 比 `8` 窄），
+ * 整串排版时后一位的 x 会被前面的字宽推着走、冒号来回滑。
+ * 这里按「每字符一格」排：数字格宽 = 最宽数字 `8` 的宽度，冒号格宽 = `:` 的宽度，
+ * 格子写死 → 每个字符坐标恒定，整体宽度也恒定，不会推动周边布局。
+ * 时长 ≥ 1 小时统一补零成 `HH:MM:SS`，保证格子数不变（不补零时 1:00:00 会少一格）。
+ */
+@Composable
+private fun CellTimeText(
+    ms: Long,
+    durationMs: Long,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    val isLong = durationMs >= 3_600_000L
+    val totalSec = ms.coerceAtLeast(0L) / 1000
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    val text = if (isLong) "%02d:%02d:%02d".format(h, m, s) else "%02d:%02d".format(m, s)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val digitW = remember(style, density) { with(density) { measurer.measure("8", style).size.width.toDp() } }
+    val colonW = remember(style, density) { with(density) { measurer.measure(":", style).size.width.toDp() } }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        text.forEach { ch ->
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.width(if (ch == ':') colonW else digitW),
+            ) {
+                Text(
+                    text = ch.toString(),
+                    style = style,
+                    color = color,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Visible,
+                )
             }
         }
     }
