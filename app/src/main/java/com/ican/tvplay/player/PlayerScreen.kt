@@ -6305,18 +6305,25 @@ private fun StableTimeText(
     // 用 00:00 撑宽会在数字变成 10:xx 这类全宽字形时被真实文字顶宽 → 整块左右跳
     val maxTime = if (durationMs >= 3_600_000L) "88:88:88" else "88:88"
     val placeholder = "$prefix$maxTime"
-    // 再用 TextMeasurer 把占位串量成固定最小宽度：哪怕字体忽略 tnum、
-    // 或占位与真实文字宽度不一致，容器宽度也钉死不动
+    // 再用 TextMeasurer 把占位串量成像素、写死成容器宽度（不是最小宽度，是精确宽度）：
+    // 宽度一旦被写死，真实文字再宽也撑不开容器，数字变化只会在格子里换字形
     val measurer = rememberTextMeasurer()
     val minWidth = with(LocalDensity.current) {
         measurer.measure(placeholder, style).size.width.toDp() + 1.dp
     }
     Box(
         contentAlignment = if (alignStart) Alignment.CenterStart else Alignment.Center,
-        modifier = modifier.widthIn(min = minWidth),
+        modifier = modifier.width(minWidth),
     ) {
         Text(text = placeholder, style = style, color = Color.Transparent, maxLines = 1, softWrap = false)
-        Text(text = text, style = style, color = color, maxLines = 1, softWrap = false)
+        Text(
+            text = text,
+            style = style.copy(textAlign = TextAlign.Start),
+            color = color,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Visible,
+        )
     }
 }
 
