@@ -58,9 +58,10 @@ val versionHash = gitShortHash()
 // 编译当天日期，作为 versionName 主体（debug 再追加编译时刻）
 val buildDate = LocalDate.now()
     .format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
-// 编译时刻（时分秒）：每次编译都会变，用于区分同一版代码的多次构建
+// 编译时刻（时.分.秒，带分隔符，如 20.26.22）：每次编译都会变，用于区分同一版代码的多次构建。
+// 不写成 HHmmss 是因为 20:26:22 会拼成 202622，前四位容易跟年份/日期看混
 val buildTime = LocalTime.now()
-    .format(DateTimeFormatter.ofPattern("HHmmss"))
+    .format(DateTimeFormatter.ofPattern("HH.mm.ss"))
 
 android {
     namespace = "com.ican.tvplay"
