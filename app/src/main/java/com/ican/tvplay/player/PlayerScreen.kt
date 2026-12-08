@@ -76,7 +76,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
@@ -6268,12 +6267,7 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
             text = "跳转至${formatMs((sliderFraction * progress.durationMs).toLong())}",
             durationMs = progress.durationMs,
             prefix = "跳转至",
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontSize = 14.sp,
-                // tnum 只是给同一款系统字体打开等宽数字特性，不换字族；
-                // 字体没做这张表时会自动忽略，宽度已由 TextMeasurer 锁死，不受影响
-                fontFeatureSettings = "tnum",
-            ),
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
             color = Color.White,
             // 左对齐 + 最长占位（上面透明那层仍是「跳转至00:00」的宽度）：
             // 「跳转至」三个字钉在最左，数字在自己那一格里左对齐变化，整块不再左右跳动
@@ -6306,29 +6300,13 @@ private fun StableTimeText(
     prefix: String = "",
     alignStart: Boolean = false,
 ) {
-    // 占位一律用「8」而不是「0」：部分字体的 0 比其它数字窄，
-    // 用 00:00 撑宽会在数字变成 10:xx 这类全宽字形时被真实文字顶宽 → 整块左右跳
-    val maxTime = if (durationMs >= 3_600_000L) "88:88:88" else "88:88"
-    val placeholder = "$prefix$maxTime"
-    // 再用 TextMeasurer 把占位串量成像素、写死成容器宽度（不是最小宽度，是精确宽度）：
-    // 宽度一旦被写死，真实文字再宽也撑不开容器，数字变化只会在格子里换字形
-    val measurer = rememberTextMeasurer()
-    val minWidth = with(LocalDensity.current) {
-        measurer.measure(placeholder, style).size.width.toDp() + 1.dp
-    }
+    val maxTime = if (durationMs >= 3_600_000L) "00:00:00" else "00:00"
     Box(
         contentAlignment = if (alignStart) Alignment.CenterStart else Alignment.Center,
-        modifier = modifier.width(minWidth),
+        modifier = modifier,
     ) {
-        Text(text = placeholder, style = style, color = Color.Transparent, maxLines = 1, softWrap = false)
-        Text(
-            text = text,
-            style = style.copy(textAlign = TextAlign.Start),
-            color = color,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Visible,
-        )
+        Text(text = "$prefix$maxTime", style = style, color = Color.Transparent)
+        Text(text = text, style = style, color = color)
     }
 }
 
