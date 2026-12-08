@@ -500,14 +500,15 @@ object LocalProxyServer {
                 runCatching { response.close() }
                 return null
             }
-            if (response.code != 206) {
-                // 200 表示上游忽略了 Range，从 0 开始的数据对我们没用
+            if (response.code != 206 && !(response.code == 200 && from == 0L)) {
+                // 200 只在「本来就要第 0 字节」时可接受；其余说明上游忽略了 Range，数据对不上
                 runCatching { response.close() }
                 return null
             }
             val match = CONTENT_RANGE_RE.find(response.header("Content-Range") ?: "")
-            val dataStart = match?.groupValues?.get(1)?.toLongOrNull()
+            val dataStart = match?.groupValues?.get(1)?.toLongOrNull() ?: if (response.code == 200) 0L else null
             val total = match?.groupValues?.get(3)?.toLongOrNull()
+                ?: body.contentLength().takeIf { response.code == 200 && it > 0 }
             if (dataStart == null || total == null || total <= 0 || dataStart > from) {
                 runCatching { response.close() }
                 return null

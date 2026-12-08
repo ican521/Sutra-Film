@@ -169,7 +169,8 @@ object SegmentCache {
             val file = File(dir, "%08d.seg".format(index))
             if (file.isFile && file.length() > 0) return file
             val from = index * CHUNK_BYTES
-            val to = from + CHUNK_BYTES - 1
+            val known = runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
+            val to = if (known > 0) minOf(from + CHUNK_BYTES - 1, known - 1) else from + CHUNK_BYTES - 1
             var attempt = 0
             while (attempt < 2) {
                 attempt++
@@ -201,17 +202,20 @@ object SegmentCache {
                     val total = r.total
                     checkIdentity(total)
                     val tmp = File(dir, file.name + ".tmp")
+                    val expected = to - from + 1
                     FileOutputStream(tmp).use { out ->
                         val buf = ByteArray(64 * 1024)
                         var written = 0L
-                        while (written <= to - from) {
-                            val read = r.stream.read(buf, 0, minOf(buf.size.toLong(), to - from + 1 - written).toInt())
+                        while (written < expected) {
+                            val read = r.stream.read(buf, 0, minOf(buf.size.toLong(), expected - written).toInt())
                             if (read <= 0) break
                             out.write(buf, 0, read)
                             written += read
                         }
                     }
-                    if (tmp.length() <= 0L) {
+                    // 短读的片不能当成完整片缓存：不然读到这里会直接 EOF，播放器报错重试死循环
+                    if (tmp.length() != expected) {
+                        Log.w(TAG, "chunk short read ${tmp.length()}/$expected from=$from url=${url.take(120)}")
                         tmp.delete()
                         return false
                     }
