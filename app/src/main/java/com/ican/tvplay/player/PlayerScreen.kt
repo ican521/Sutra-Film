@@ -6214,7 +6214,14 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
             delay(1000)
         }
     }
-    Text(text = formatMs(progress.positionMs), style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = Color.White)
+    // 时间文字用固定宽度的占位撑开：数字位数变化时不再把进度条推来推去
+    StableTimeText(
+        text = formatMs(progress.positionMs),
+        durationMs = progress.durationMs,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+        color = Color.White,
+        alignStart = true,
+    )
     LineSlider(
         progress = if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f,
         buffered = if (progress.durationMs > 0) progress.bufferedMs.toFloat() / progress.durationMs else 0f,
@@ -6223,7 +6230,13 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         onDragFractionChange = onDragFractionChange,
     )
-    Text(text = formatMs(progress.durationMs), style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"), color = Color.White)
+    StableTimeText(
+        text = formatMs(progress.durationMs),
+        durationMs = progress.durationMs,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp, fontFeatureSettings = "tnum"),
+        color = Color.White,
+        alignStart = true,
+    )
 }
 
 /** 手势 seek 反馈浮层：快进/快退目标时间 + 拖动进度条「跳转至」提示（fongmi 同款，无胶囊底） */
@@ -6281,9 +6294,13 @@ private fun StableTimeText(
     color: Color,
     modifier: Modifier = Modifier,
     prefix: String = "",
+    alignStart: Boolean = false,
 ) {
     val maxTime = if (durationMs >= 3_600_000L) "00:00:00" else "00:00"
-    Box(contentAlignment = Alignment.Center, modifier = modifier) {
+    Box(
+        contentAlignment = if (alignStart) Alignment.CenterStart else Alignment.Center,
+        modifier = modifier,
+    ) {
         Text(text = "$prefix$maxTime", style = style, color = Color.Transparent)
         Text(text = text, style = style, color = color)
     }
