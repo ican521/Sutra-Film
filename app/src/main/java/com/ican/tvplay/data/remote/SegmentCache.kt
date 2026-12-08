@@ -40,9 +40,15 @@ object SegmentCache {
     /** 容量下限（MB）：与播放缓存设置同口径 */
     private const val MIN_LIMIT_MB = 128
 
+    /** 播放头前方异步预取的片数：4 片约 16MB，4K 网盘片大致 20 秒以上的量 */
+    private const val PREFETCH_AHEAD = 4
+
     /** 当前容量上限（MB），由设置页写入；0 表示尚未初始化 */
     @Volatile
     private var limitMb: Int = 4096
+
+    /** 正在播放的 key：容量淘汰时跳过，避免把当前这集删掉 */
+    private val activeKeys = ConcurrentHashMap.newKeySet<String>()
 
     /** 每个 URL 一把锁：上游请求必须串行，避免 jar 并发返回空响应 */
     private val locks = ConcurrentHashMap<String, ReentrantLock>()
@@ -83,7 +89,8 @@ object SegmentCache {
         fetcher: (from: Long, to: Long) -> FetchResult?,
     ): InputStream {
         val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
-        return SegmentInputStream(context, dir, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+        activeKeys.add(key)
+        return SegmentInputStream(context, dir, key, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
     }
 
     /**
@@ -99,7 +106,7 @@ object SegmentCache {
     ): Long {
         val dir = File(File(context.filesDir, DIR_NAME), key).apply { mkdirs() }
         val index = start.coerceAtLeast(0L) / CHUNK_BYTES
-        val stream = SegmentInputStream(context, dir, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
+        val stream = SegmentInputStream(context, dir, key, url, start.coerceAtLeast(0L), fetcher, lockFor(key))
         stream.ensure(start.coerceAtLeast(0L) / CHUNK_BYTES)
         return runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
     }
@@ -116,6 +123,7 @@ object SegmentCache {
     private class SegmentInputStream(
         private val context: Context,
         private val dir: File,
+        private val activeKey: String,
         private val url: String,
         start: Long,
         private val fetcher: (Long, Long) -> FetchResult?,
@@ -128,6 +136,68 @@ object SegmentCache {
         private var currentSkip: Int = 0
         private var finished = false
 
+        /** 播放头最近读到的片号：预取从这里往后排 */
+        @Volatile
+        private var servedIndex: Long = start / CHUNK_BYTES
+
+        /** 播放端正等着某片落盘：预取让路，别把 4MB 的请求排在它前面 */
+        @Volatile
+        private var playbackPending = false
+
+        @Volatile
+        private var closed = false
+
+        init {
+            Thread {
+                prefetchLoop()
+            }.apply {
+                isDaemon = true
+                name = "seg-prefetch"
+            }.start()
+        }
+
+        /**
+         * 播放头前方预取：只补 [servedIndex]+1 … +PREFETCH_AHEAD 里缺的片，
+         * 播放端一有请求就让路，绝不抢带宽/抢锁。
+         */
+        private fun prefetchLoop() {
+            while (!closed) {
+                try {
+                    if (playbackPending) {
+                        Thread.sleep(120)
+                        continue
+                    }
+                    val total = runCatching {
+                        File(dir, META_NAME).readText().trim().toLongOrNull()
+                    }.getOrNull() ?: 0L
+                    if (total <= 0) {
+                        Thread.sleep(300)
+                        continue
+                    }
+                    val base = servedIndex
+                    var target = -1L
+                    for (i in 1..PREFETCH_AHEAD) {
+                        val index = base + i
+                        if (index * CHUNK_BYTES >= total) break
+                        val file = File(dir, "%08d.seg".format(index))
+                        if (!file.isFile || file.length() <= 0) {
+                            target = index
+                            break
+                        }
+                    }
+                    if (target < 0) {
+                        Thread.sleep(400)
+                        continue
+                    }
+                    ensure(target)
+                } catch (_: InterruptedException) {
+                    return
+                } catch (t: Throwable) {
+                    Log.w(TAG, "prefetch error: ${t.message}")
+                }
+            }
+        }
+
         override fun read(): Int {
             val one = ByteArray(1)
             val n = read(one, 0, 1)
@@ -137,10 +207,14 @@ object SegmentCache {
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             if (finished || len <= 0) return if (finished) -1 else 0
             val index = pos / CHUNK_BYTES
+            servedIndex = index
+            playbackPending = true
             val chunk = ensure(index) ?: run {
+                playbackPending = false
                 finished = true
                 return -1
             }
+            playbackPending = false
             if (currentIndex != index) {
                 current?.close()
                 current = FileInputStream(chunk)
@@ -245,12 +319,14 @@ object SegmentCache {
         }
 
         override fun close() {
+            closed = true
+            activeKeys.remove(activeKey)
             runCatching { current?.close() }
             current = null
         }
     }
 
-    /** 容量超限时按目录最近修改时间淘汰（跳过正在写的目录由调用方保证） */
+    /** 容量超限时按目录最近修改时间淘汰（正在播放的目录跳过） */
     @Synchronized
     fun trimIfNeeded(context: Context) {
         val root = File(context.filesDir, DIR_NAME)
@@ -260,6 +336,7 @@ object SegmentCache {
         if (total <= limit) return
         dirs.sortedBy { it.lastModified() }.forEach { d ->
             if (total <= limit) return
+            if (d.name in activeKeys) return@forEach
             val size = d.walkTopDown().filter { it.isFile }.sumOf { it.length() }
             if (d.deleteRecursively()) {
                 total -= size
