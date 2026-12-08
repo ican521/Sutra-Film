@@ -292,17 +292,21 @@ object LocalProxyServer {
     private class ClosingBodyInputStream(
         private val delegate: InputStream,
         private val body: ResponseBody,
+        private val label: String = "",
     ) : InputStream() {
+
+        private var bytes = 0L
+        private var closed = false
 
         override fun read(): Int {
             val read = delegate.read()
-            if (read == -1) closeBody()
+            if (read == -1) closeBody("eof") else bytes += 1
             return read
         }
 
         override fun read(b: ByteArray, off: Int, len: Int): Int {
             val read = delegate.read(b, off, len)
-            if (read == -1) closeBody()
+            if (read == -1) closeBody("eof") else bytes += read
             return read
         }
 
@@ -310,12 +314,15 @@ object LocalProxyServer {
             try {
                 delegate.close()
             } finally {
-                closeBody()
+                closeBody("client-close")
             }
         }
 
-        private fun closeBody() {
+        private fun closeBody(reason: String) {
+            if (closed) return
+            closed = true
             runCatching { body.close() }
+            Log.i(TAG, "proxy play stream closed reason=$reason bytes=$bytes url=${label.take(180)}")
         }
     }
 
@@ -429,7 +436,7 @@ object LocalProxyServer {
             return try {
                 forwardToJar(session, port)
             } catch (e: IOException) {
-                Log.w(TAG, "forward play proxy failed, re-probe once: ${e.message}")
+                Log.w(TAG, "forward play proxy failed, re-probe once: ${e.message} url=${session.uri}", e)
                 cachedJarPort = -1
                 port = detectJarPort()
                 if (port <= 0) return badGatewayResponse("Jar proxy unreachable")
@@ -451,13 +458,16 @@ object LocalProxyServer {
                 forwardedHeader(session, name)?.let { requestBuilder.header(name, it) }
             }
             val response = getForwardClient().newCall(requestBuilder.build()).execute()
+            Log.d(TAG, "play forward -> ${response.code} len=${response.body?.contentLength()} " +
+                "range=${requestBuilder.build().header("range")} cr=${response.header("Content-Range")} " +
+                "url=${targetUrl.take(160)}")
             val body = response.body
             if (body == null) {
                 runCatching { response.close() }
                 return newFixedLengthResponse(toStatus(response.code), FALLBACK_MIME, "Empty body")
             }
             val mime = body.contentType()?.toString()?.ifBlank { FALLBACK_MIME } ?: FALLBACK_MIME
-            val wrapped = ClosingBodyInputStream(body.byteStream(), body)
+            val wrapped = ClosingBodyInputStream(body.byteStream(), body, targetUrl)
             val length = body.contentLength()
             val upstream = if (length >= 0) {
                 newFixedLengthResponse(toStatus(response.code), mime, wrapped, length)

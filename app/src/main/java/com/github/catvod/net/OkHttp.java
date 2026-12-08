@@ -168,6 +168,7 @@ public class OkHttp {
             .sslSocketFactory(getSSLContext().getSocketFactory(), trustAllCertificates())
             .followRedirects(true)
             .followSslRedirects(true)
+            .addInterceptor(new QuarkTraceInterceptor())
             .addNetworkInterceptor(new ResponseFixInterceptor());
     }
 
@@ -207,6 +208,64 @@ public class OkHttp {
             int n;
             while ((n = is.read(buf)) != -1) out.write(buf, 0, n);
             return out.toByteArray();
+        }
+    }
+
+    /**
+     * 夸克删除/转存追踪（仅 DEBUG）：定位「转存进 0000temp 后被删掉」是谁发起的。
+     * 只记录，不修改请求；命中 delete/move/rename/recycle/save/task 才打日志。
+     */
+    private static class QuarkTraceInterceptor implements okhttp3.Interceptor {
+        @androidx.annotation.NonNull
+        @Override
+        public Response intercept(@androidx.annotation.NonNull Chain chain) throws java.io.IOException {
+            Request request = chain.request();
+            String url = request.url().toString();
+            String kind = quarkTraceKind(url);
+            if (kind == null) return chain.proceed(request);
+            if (!com.ican.tvplay.BuildConfig.DEBUG) return chain.proceed(request);
+            String reqBody = readRequestBody(request);
+            String caller = "";
+            if (!"share/save".equals(kind)) {
+                caller = "\ncaller:\n" + android.util.Log.getStackTraceString(new Throwable());
+                if (caller.length() > 1400) caller = caller.substring(0, 1400);
+            }
+            Response response = chain.proceed(request);
+            String respBody = "";
+            try {
+                respBody = response.peekBody(1600).string();
+            } catch (Throwable ignored) {
+            }
+            android.util.Log.i("QuarkTrace", "[" + kind + "] t=" + System.currentTimeMillis()
+                + " " + request.method() + " " + url
+                + "\nbody=" + reqBody
+                + "\n-> " + response.code() + " resp=" + respBody + caller);
+            return response;
+        }
+
+        /** 只在删除/移动/转存族接口上返回标记，其它返回 null 不记录 */
+        private static String quarkTraceKind(String url) {
+            if (url == null || !url.contains("/clouddrive/")) return null;
+            if (url.contains("/file/delete")) return "file/delete";
+            if (url.contains("/file/move")) return "file/move";
+            if (url.contains("/file/rename")) return "file/rename";
+            if (url.contains("/recycle")) return "recycle";
+            if (url.contains("/share/sharepage/save")) return "share/save";
+            if (url.contains("/file/task")) return "file/task";
+            return null;
+        }
+
+        private static String readRequestBody(Request request) {
+            RequestBody body = request.body();
+            if (body == null) return "";
+            try {
+                okio.Buffer buffer = new okio.Buffer();
+                body.writeTo(buffer);
+                String s = buffer.readUtf8();
+                return s.length() > 700 ? s.substring(0, 700) : s;
+            } catch (Throwable t) {
+                return "<unreadable " + t.getClass().getSimpleName() + ">";
+            }
         }
     }
 

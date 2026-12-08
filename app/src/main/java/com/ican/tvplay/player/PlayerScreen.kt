@@ -1196,6 +1196,11 @@ fun PlayerScreen(
                 // 形成死循环并在几十秒内刷爆堆内存闪退。
                 // 代价仅是「新站同名线路被误拦一条」，远小于 OOM 风险。
                 val newVideo = candidate.video
+                android.util.Log.i(
+                    "AutoNext",
+                    "by site-fallback ep=$episodeIndex from=${curKey} to=${candidate.site.key} " +
+                        "count=$autoFallbackCount err=${Players.state.value.error}",
+                )
                 toastMsg("播放失败，自动切换站源：${siteShortName(candidate.site.name, candidate.site.key)}")
                 // 缓存新站点信息：解析 LaunchedEffect 据此走新站的 playerContent 延迟解析
                 Players.cacheVideo(newVideo, candidate.site.key, candidate.site, candidate.jarSpec)
@@ -1366,6 +1371,10 @@ fun PlayerScreen(
             ) {
                 if (episodeIndex < lineEpisodes.size - 1) {
                     endingSkipped = true
+                    android.util.Log.i(
+                        "AutoNext",
+                        "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs",
+                    )
                     toastMsg("已跳过片尾")
                     episodeIndex++
                 }
@@ -1461,7 +1470,14 @@ fun PlayerScreen(
         if (episodeIndex >= lineEpisodes.size - 1) return@LaunchedEffect
         delay(AUTO_NEXT_DELAY_MS)
         // 停顿期间用户可能手动切集/关连播/退出，结束态已变就放弃
-        if (playerState.ended && savedAutoNext) episodeIndex++
+        if (playerState.ended && savedAutoNext) {
+            android.util.Log.i(
+                "AutoNext",
+                "by ended ep=$episodeIndex pos=${Players.progress.value.positionMs} " +
+                    "dur=${Players.progress.value.durationMs} err=${Players.state.value.error}",
+            )
+            episodeIndex++
+        }
     }
 
     // 周期性保存进度
