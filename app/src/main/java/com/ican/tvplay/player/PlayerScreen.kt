@@ -6268,7 +6268,12 @@ private fun BoxScope.SeekFeedbackOverlay(seekPreview: Long?, sliderFraction: Flo
             text = "跳转至${formatMs((sliderFraction * progress.durationMs).toLong())}",
             durationMs = progress.durationMs,
             prefix = "跳转至",
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 14.sp,
+                // tnum 只是给同一款系统字体打开等宽数字特性，不换字族；
+                // 字体没做这张表时会自动忽略，宽度已由 TextMeasurer 锁死，不受影响
+                fontFeatureSettings = "tnum",
+            ),
             color = Color.White,
             // 左对齐 + 最长占位（上面透明那层仍是「跳转至00:00」的宽度）：
             // 「跳转至」三个字钉在最左，数字在自己那一格里左对齐变化，整块不再左右跳动
