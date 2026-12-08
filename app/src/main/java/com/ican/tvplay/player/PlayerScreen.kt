@@ -6207,6 +6207,10 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
                     s to e
                 }
             } ?: emptyList()
+            android.util.Log.d(
+                "PlayerProgress",
+                "cached segments=${cachedRanges.size} total=${seg?.total ?: 0} key=${SegmentCache.keyFor(url)}",
+            )
             delay(1000)
         }
     }

@@ -379,10 +379,18 @@ object SegmentCache {
         }
     }
 
-    /** 判断某个本机代理地址的 key（用路径部分，去掉端口差异与查询串噪声） */
+    /**
+     * 判断某个本机代理地址的 key（用路径部分，去掉端口差异与查询串噪声）。
+     *
+     * 同一路径有两种写法：NanoHTTPD 收到的 uri 是解码后的中文，
+     * 播放器手里的 URL 是百分号编码的 ASCII。两者必须落到同一个目录，
+     * 所以统一先解码再算 hash，否则进度条查不到已缓存区间。
+     */
     fun keyFor(url: String): String {
-        val path = url.substringAfter("://", url).substringAfter('/', "")
-        return "k" + Integer.toHexString(path.hashCode())
+        var path = url.substringAfter("://", url).substringAfter('/', "")
+        path = path.substringBefore('?')
+        val decoded = runCatching { java.net.URLDecoder.decode(path, "UTF-8") }.getOrDefault(path)
+        return "k" + Integer.toHexString(decoded.hashCode())
     }
 
     /** 一次按段请求：无论成功与否都要关掉数据流与响应体 */
