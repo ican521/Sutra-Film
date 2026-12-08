@@ -1,4 +1,7 @@
 import java.io.FileInputStream
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Properties
 
 plugins {
@@ -20,7 +23,9 @@ val localProps = Properties().apply {
     }
 }
 
-// 版本号：versionName = 手写 SemVer 前缀 + 当前 commit 短哈希（如 2.0.0-9123708）；
+// 版本号：versionName = 编译当天日期（如 2026.12.08）；
+// debug 包在日期后追加「编译时刻」时分秒（如 2026.12.08-183912），每次编译都不同，
+// 用来判断设备上装的到底是不是最新改动的包；正式版只保留日期。
 // versionCode 仍按提交数单调递增，保证覆盖安装不回退。
 // git 不在系统 PATH 时回退常见安装路径，避免构建进程调不到 git 走兜底值。
 fun runGit(vararg args: String): String? {
@@ -50,6 +55,12 @@ fun gitShortHash(): String = runGit("rev-parse", "--short", "HEAD") ?: "unknown"
 
 val versionDelta = (gitCommitCount() - 629).coerceAtLeast(0)
 val versionHash = gitShortHash()
+// 编译当天日期，作为 versionName 主体（debug 再追加编译时刻）
+val buildDate = LocalDate.now()
+    .format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
+// 编译时刻（时分秒）：每次编译都会变，用于区分同一版代码的多次构建
+val buildTime = LocalTime.now()
+    .format(DateTimeFormatter.ofPattern("HHmmss"))
 
 android {
     namespace = "com.ican.tvplay"
@@ -60,7 +71,7 @@ android {
         minSdk = 24
         targetSdk = 37
         versionCode = 2 + versionDelta
-        versionName = "2.0.0-$versionHash"
+        versionName = buildDate
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -87,6 +98,8 @@ android {
         // 调试包也用正式版 keystore 签名：可直接覆盖安装到已装正式版的设备，保留数据与登录态
         debug {
             signingConfig = signingConfigs.getByName("release")
+            // debug 包名带编译时刻，方便对照设备上装的是不是最新那一次构建
+            versionNameSuffix = "-$buildTime"
         }
     }
 
