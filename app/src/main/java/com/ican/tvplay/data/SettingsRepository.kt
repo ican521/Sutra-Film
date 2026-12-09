@@ -368,6 +368,23 @@ class SettingsRepository(context: Context) {
     }
 
     /**
+     * 预载时长（秒，仿 fongmi PreloadSetting.getTimeSeconds）：20–120 秒、步长 10、默认 60。
+     * 语义与 fongmi 的 ExoDiskPreload 一致：从当前播放位置往前把这么多秒的数据写进磁盘，
+     * 网盘/代理源换算成段落盘的预取预算，拖到这些位置可以直接读盘起播。
+     */
+    private val _playerPreloadSeconds = MutableStateFlow(
+        prefs.getInt(KEY_PLAYER_PRELOAD_SECONDS, DEFAULT_PRELOAD_SECONDS)
+            .coerceIn(MIN_PRELOAD_SECONDS, MAX_PRELOAD_SECONDS),
+    )
+    val playerPreloadSeconds: StateFlow<Int> = _playerPreloadSeconds.asStateFlow()
+
+    fun setPlayerPreloadSeconds(seconds: Int) {
+        val value = seconds.coerceIn(MIN_PRELOAD_SECONDS, MAX_PRELOAD_SECONDS)
+        prefs.edit().putInt(KEY_PLAYER_PRELOAD_SECONDS, value).apply()
+        _playerPreloadSeconds.value = value
+    }
+
+    /**
      * 播放缓存上限（MB，仿 fongmi PreloadSetting.getSizeBytes）：常开，最小 128MB、不能关闭。
      * 实际可用值还会被「剩余空间 80%」的上限压一次，见 PlaybackCache.limitBytes。
      */
@@ -715,6 +732,12 @@ class SettingsRepository(context: Context) {
         // 预加载 / 缓存（仿 fongmi PreloadSetting）
         const val KEY_PLAYER_PREWARM = "player_decoder_prewarm"
         const val KEY_PLAYER_PRELOAD_NEXT = "player_preload_next"
+        const val KEY_PLAYER_PRELOAD_SECONDS = "player_preload_seconds"
+        /** 预载时长范围（20–120 秒、步长 10，仿 fongmi PreloadSetting.MIN_TIME_SECONDS 等） */
+        const val MIN_PRELOAD_SECONDS = 20
+        const val MAX_PRELOAD_SECONDS = 120
+        const val STEP_PRELOAD_SECONDS = 10
+        const val DEFAULT_PRELOAD_SECONDS = 60
         const val KEY_PLAYER_CACHE_MB = "player_cache_mb"
         /** 缓存上限默认值（MB）：照 fongmi 的单一旋钮思路，默认给到上限 4GB（只是上限，看多少占多少） */
         const val DEFAULT_CACHE_MB = 4096

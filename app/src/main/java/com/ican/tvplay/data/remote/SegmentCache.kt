@@ -40,8 +40,29 @@ object SegmentCache {
     /** 容量下限（MB）：与播放缓存设置同口径 */
     private const val MIN_LIMIT_MB = 128
 
-    /** 播放头前方异步预取的片数：4 片约 16MB，4K 网盘片大致 20 秒以上的量 */
-    private const val PREFETCH_AHEAD = 4
+    /** 播放头前方异步预取的目标字节数（默认 4 片 ≈ 16MB）。
+     *  由播放器按「预载时长 × 码率」写入，对齐 fongmi PreloadSetting 的预载时长语义：
+     *  设得越大，往前预载的磁盘数据越多，拖动到这些位置越能直接读盘起播。 */
+    @Volatile
+    private var prefetchBytes: Long = 4 * CHUNK_BYTES
+
+    /** 上限：最多 32 片（128MB），防止设置过大把带宽吃满 */
+    private const val MAX_PREFETCH_BYTES = 32 * CHUNK_BYTES
+
+    /** 某个播放地址在盘上记录的上游总长度；没有记录返回 0 */
+    fun totalBytes(context: Context, url: String): Long {
+        val dir = File(File(context.filesDir, DIR_NAME), keyFor(url))
+        if (!dir.isDirectory) return 0L
+        return runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: 0L
+    }
+
+    /** 按「预载秒数 + 本片总时长 + 总字节」换算预取目标，越界自动夹紧 */
+    fun setPrefetchTarget(totalBytes: Long, durationMs: Long, seconds: Int) {
+        if (totalBytes <= 0L || durationMs <= 0L) return
+        val bytesPerMs = totalBytes.toDouble() / durationMs.toDouble()
+        val target = (bytesPerMs * seconds.coerceAtLeast(1).toLong() * 1000L).toLong()
+        prefetchBytes = target.coerceIn(CHUNK_BYTES, MAX_PREFETCH_BYTES)
+    }
 
     /** 当前容量上限（MB），由设置页写入；0 表示尚未初始化 */
     @Volatile
@@ -197,7 +218,7 @@ object SegmentCache {
         }
 
         /**
-         * 播放头前方预取：只补 [servedIndex]+1 … +PREFETCH_AHEAD 里缺的片，
+         * 播放头前方预取：把 [servedIndex] 之后、落在 [prefetchBytes] 预算内的片补齐，
          * 播放端一有请求就让路，绝不抢带宽/抢锁。
          */
         /** 该流是否已被同一 key 的更新一次打开取代（seek/换源后旧流要立刻停手） */
@@ -219,8 +240,10 @@ object SegmentCache {
                         continue
                     }
                     val base = servedIndex
+                    // 预算换算成片数：至少 1 片，最多 MAX_PREFETCH_BYTES 对应的片数
+                    val aheadChunks = (prefetchBytes / CHUNK_BYTES).coerceIn(1L, MAX_PREFETCH_BYTES / CHUNK_BYTES)
                     var target = -1L
-                    for (i in 1..PREFETCH_AHEAD) {
+                    for (i in 1..aheadChunks) {
                         val index = base + i
                         if (index * CHUNK_BYTES >= total) break
                         val file = File(dir, "%08d.seg".format(index))

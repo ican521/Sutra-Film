@@ -673,6 +673,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val playerPreloadNext: StateFlow<Boolean> = settings.playerPreloadNext
     val playerDecoderPrewarm: StateFlow<Boolean> = settings.playerDecoderPrewarm
     val playerCacheMb: StateFlow<Int> = settings.playerCacheMb
+    /** 预载时长 20–120 秒（仿 fongmi PreloadSetting.getTimeSeconds） */
+    val playerPreloadSeconds: StateFlow<Int> = settings.playerPreloadSeconds
     /** 缓冲时间档位 1–10（仿 fongmi PlayerSetting.getBuffer），设置页滑条用 */
     val playerBuffer: StateFlow<Int> = settings.playerBuffer
     val configUrl: StateFlow<String> = settings.configUrl
@@ -704,6 +706,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerAacFirst(enabled: Boolean) = settings.setPlayerAacFirst(enabled)
     fun setPlayerTunnel(enabled: Boolean) = settings.setPlayerTunnel(enabled)
     fun setPlayerPreloadNext(enabled: Boolean) = settings.setPlayerPreloadNext(enabled)
+    fun setPlayerPreloadSeconds(seconds: Int) = settings.setPlayerPreloadSeconds(seconds)
     fun setPlayerDecoderPrewarm(enabled: Boolean) = settings.setPlayerDecoderPrewarm(enabled)
     fun setPlayerCacheMb(mb: Int) = settings.setPlayerCacheMb(mb)
     fun setPlayerBuffer(tier: Int) = settings.setPlayerBuffer(tier)

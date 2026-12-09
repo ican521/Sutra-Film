@@ -69,6 +69,8 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val preloadNext by viewModel.playerPreloadNext.collectAsStateWithLifecycle()
     val decoderPrewarm by viewModel.playerDecoderPrewarm.collectAsStateWithLifecycle()
     val cacheMb by viewModel.playerCacheMb.collectAsStateWithLifecycle()
+    // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds 的 20–120 秒档）
+    val preloadSeconds by viewModel.playerPreloadSeconds.collectAsStateWithLifecycle()
     // 缓冲时间（仿 fongmi PlayerSetting.getBuffer 的 1–10 档）
     val bufferTier by viewModel.playerBuffer.collectAsStateWithLifecycle()
     var usedMb by remember { mutableIntStateOf(0) }
@@ -217,6 +219,17 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
                             checked = decoderPrewarm,
                             onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
+                        )
+                        // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds）：从播放位置往前预载多少秒
+                        SliderPreference(
+                            title = "预载时长",
+                            summary = "从当前位置往前预载约 ${preloadSeconds} 秒；越大拖回已看过的位置越容易直接读盘，吃带宽也越多",
+                            value = preloadSeconds.toFloat(),
+                            valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
+                                SettingsRepository.MAX_PRELOAD_SECONDS.toFloat(),
+                            steps = (SettingsRepository.MAX_PRELOAD_SECONDS - SettingsRepository.MIN_PRELOAD_SECONDS) /
+                                SettingsRepository.STEP_PRELOAD_SECONDS - 1,
+                            onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
                         )
                         // 缓冲时间（仿 fongmi BufferDialog）：1 档对应 30 秒基础缓冲时长，10 档最耐断网
                         SliderPreference(

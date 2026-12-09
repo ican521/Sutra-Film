@@ -28,8 +28,9 @@ object EpisodePreloader {
 
     private const val TAG = "Preload"
 
-    /** 预加载时长：对齐 fongmi 的 PRELOAD_DURATION_MS（10 秒）量级，够起播又不吃带宽 */
-    private const val DURATION_MS = 15_000L
+    /** 预加载时长（毫秒）：由设置页「预载时长」写入，与 fongmi PreloadSetting.getDurationMs 同语义 */
+    @Volatile
+    private var durationMs: Long = 15_000L
 
     /** 预加载用的 key（DefaultPreloadManager 泛型参数，单任务固定 0） */
     private const val KEY = 0
@@ -41,7 +42,7 @@ object EpisodePreloader {
 
     private val statusControl =
         TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> {
-            DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, DURATION_MS)
+            DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, durationMs)
         }
 
     private val listener = object : PreloadManagerListener {
@@ -66,9 +67,12 @@ object EpisodePreloader {
         headers: Map<String, String>,
         format: String?,
         cacheMb: Int,
+        preloadSeconds: Int = 60,
     ) {
         if (url.isBlank() || cacheMb <= 0) return
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        // 预载时长先落到字段上：statusControl 里读的就是它
+        durationMs = preloadSeconds.coerceAtLeast(1) * 1000L
         if (key == currentKey) return
         cancel()
         val cache = PlaybackCache.ensure(context, cacheMb) ?: return

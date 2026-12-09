@@ -63,6 +63,7 @@ import com.ican.tvplay.data.local.upsertKeepingCover
 import com.ican.tvplay.data.model.Episode
 import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
+import com.ican.tvplay.data.remote.SegmentCache
 
 /**
  * 播放器门面（仿 fongmi Players 单例模式，基于官方 media3 1.11.1 重写，
@@ -735,6 +736,10 @@ object Players {
     }
 
 
+    /** 上一次已生效的预取预算依据（时长 / 预载秒数），只在变化时重算 */
+    private var prefetchDurApplied: Long = -1L
+    private var prefetchSecApplied: Int = -1
+
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -744,6 +749,23 @@ object Players {
                     durationMs = p.duration.coerceAtLeast(0L),
                     bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
                 )
+                // 网盘/代理源：把「预载时长」换算成段落盘的预取预算（仿 fongmi ExoDiskPreload 的 setDurationMs）
+                // 只在「时长或档位变化」时算一次，不必每 500ms 重算
+                currentSpec?.takeIf { PlaybackCache.isLocalProxy(it.url) }?.let { spec ->
+                    val dur = p.duration.coerceAtLeast(0L)
+                    val sec = settings()?.playerPreloadSeconds?.value ?: 0
+                    if (dur > 0 && sec > 0 && (dur != prefetchDurApplied || sec != prefetchSecApplied)) {
+                        appContext?.let { ctx ->
+                            val total = SegmentCache.totalBytes(ctx, spec.url)
+                            if (total > 0) {
+                                SegmentCache.setPrefetchTarget(total, dur, sec)
+                                prefetchDurApplied = dur
+                                prefetchSecApplied = sec
+                                Log.d(TAG, "prefetch target ${sec}s total=$total dur=$dur")
+                            }
+                        }
+                    }
+                }
             }
             updateTrafficSpeed()
             // 后台续播（页面已退出）时的片尾自动切下一集；页面存活时由 PlayerScreen 负责
@@ -1952,6 +1974,7 @@ object Players {
             headers = MediaItemFactory.checkUa(spec.headers),
             format = format ?: ContentTypeProbe.infer(spec.url),
             cacheMb = s.playerCacheMb.value,
+            preloadSeconds = s.playerPreloadSeconds.value,
         )
     }
 
