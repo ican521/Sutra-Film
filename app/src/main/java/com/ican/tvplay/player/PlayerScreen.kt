@@ -6187,29 +6187,8 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
 @Composable
 private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     val progress by Players.progress.collectAsStateWithLifecycle()
-    // 网盘代理源的「真实磁盘缓存段」：每秒扫一次段落盘目录，换算成时间轴比例。
-    // 播放器自己的 bufferedMs 只表示「当前点往前缓冲了多久」，往回拖会清零，
-    // 所以代理源改用磁盘区间作图，拖回去时浅色段仍然停在原来的位置。
-    val context = LocalContext.current
-    val url = Players.currentUrl()
-    var cachedRanges by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
-    LaunchedEffect(url) {
-        cachedRanges = emptyList()
-        if (url == null || !PlaybackCache.isLocalProxy(url)) return@LaunchedEffect
-        while (true) {
-            val seg = withContext(Dispatchers.IO) {
-                runCatching { SegmentCache.cachedSegments(context, url) }.getOrNull()
-            }
-            cachedRanges = seg?.let { info ->
-                info.ranges.map { r ->
-                    val s = (r.first.toFloat() / info.total).coerceIn(0f, 1f)
-                    val e = (r.last.toFloat() / info.total).coerceIn(0f, 1f)
-                    s to e
-                }
-            } ?: emptyList()
-            delay(1000)
-        }
-    }
+    // 缓冲条与 fongmi / media3 一致：只用播放器自己的 bufferedMs，
+    // 语义是「从当前位置往前已经缓冲了多久」，单段、跟播放头走，往回拖即归零。
     // 时间文字用固定宽度的占位撑开：数字位数变化时不再把进度条推来推去
     CellTimeText(
         ms = progress.positionMs,
@@ -6220,7 +6199,6 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     LineSlider(
         progress = if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f,
         buffered = if (progress.durationMs > 0) progress.bufferedMs.toFloat() / progress.durationMs else 0f,
-        cachedRanges = cachedRanges,
         onSeek = { Players.seekTo((it * Players.durationMs()).toLong()) },
         modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
         onDragFractionChange = onDragFractionChange,
@@ -6379,7 +6357,6 @@ private fun LineSlider(
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onDragFractionChange: ((Float?) -> Unit)? = null,
-    cachedRanges: List<Pair<Float, Float>> = emptyList(),
 ) {
     // 拖动中的临时进度（null=未拖动），松手才真正 seek，避免拖动过程中频繁跳转
     var dragProgress by remember { mutableStateOf<Float?>(null) }
@@ -6457,37 +6434,15 @@ private fun LineSlider(
                 .height(4.dp)
                 .background(Color(0x44FFFFFF), CircleShape),
         )
-        // 缓冲/缓存轨道：代理源画「真实已缓存区间」（多段，互不相连的跳过处留空），
-        // 其它源仍画播放器自己的缓冲进度
-        if (cachedRanges.isEmpty()) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterStart)
-                    .fillMaxWidth(buffered.coerceIn(0f, 1f))
-                    .height(4.dp)
-                    .background(Color(0x99FFFFFF), CircleShape),
-            )
-        } else {
-            // 只画「从圆点往前这一段连续缓存」：
-            // 之前把磁盘上所有不连续的缓存段都画出来，远处那截会在进度条最右端留下一条
-            // 孤立的浅白小条；而圆点左侧的段又会被裁成从圆点起，看着像缓冲条整体偏左。
-            // 现在只取包含圆点的那一段，起点就是圆点，终点是这一段缓存的真实末端。
-            val run = cachedRanges.firstOrNull { it.first <= p && p <= it.second }
-            if (run != null) {
-                val start = p.coerceIn(0f, 1f)
-                val end = run.second.coerceIn(0f, 1f)
-                if (end > start) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterStart)
-                            .offset(x = width * start)
-                            .width((width * (end - start)).coerceAtLeast(1.dp))
-                            .height(4.dp)
-                            .background(Color(0x99FFFFFF), CircleShape),
-                    )
-                }
-            }
-        }
+        // 缓冲轨道：与 fongmi / media3 同语义——单段，从起点连续画到「当前位置 + 已缓冲时长」，
+        // 不区分磁盘缓存分布，往回拖时这段会随播放点收回
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxWidth(buffered.coerceIn(0f, 1f))
+                .height(4.dp)
+                .background(Color(0x99FFFFFF), CircleShape),
+        )
         // 已播放轨道
         Box(
             Modifier
