@@ -98,7 +98,7 @@ object Players {
     /**
      * 缓冲时间档位（仿 fongmi PlayerSetting.getBuffer 的 1–10）：
      * 值就是「默认缓冲时长」的倍率，1 最省内存、10 最耐断网。
-     * 只影响 ExoPlayer 的 LoadControl 时长，不改内存字节上限（TARGET_BUFFER_BYTES）。
+     * 只影响 ExoPlayer 的 LoadControl 时长，内存字节上限用 media3 按轨道推算的默认预算（约 137MB）。
      */
     data class BufferTier(val multiplier: Int) {
         val label: String get() = multiplier.toString()
@@ -1707,7 +1707,7 @@ object Players {
         // 否则报 "TLS certificate verification failed" 所有 https 分片打不开
         val caFile = java.io.File(ctx.filesDir, "cacert.pem")
         // MPV 没有 LoadControl，用 demuxer 缓存字节数模拟档位（forward / back 随档位倍增）。
-        // 字节值与 EXO 的 TARGET_BUFFER_BYTES 同量级，高码率时 demuxer 缓存不会爆内存。
+        // 字节值与 EXO 播放器按轨道推算的默认预算（约 137MB）同量级，高码率时 demuxer 缓存不会爆内存。
         val forwardBytes = (64L * 1024 * 1024 * tier.multiplier).toString()
         val backBytes = (32L * 1024 * 1024 * tier.multiplier).toString()
         // mpv.conf 只在 native 初始化时读取，必须在 builder.build() 之前写好，晚写等于不生效；
@@ -2366,26 +2366,31 @@ private class TieredLoadControl(initialTier: Players.BufferTier) : LoadControl {
         /** 距缓冲边缘 ≤1s 即视为已追上（避免临界点抖动） */
         const val ACTIVATE_THRESHOLD_US = 1_000_000L
 
-        /** EXO 单个播放器允许占用的缓冲字节上限（4K 高码率时按时长算会算出数百 MB） */
-        const val TARGET_BUFFER_BYTES = 64 * 1024 * 1024
-
         /**
-         * 缓冲档位只放大「最大缓冲时长」，最小缓冲固定 10s。
-         * default 的 min/max 都是 50s：4K 原盘（40Mbps 左右）意味着开播前要先缓存约 250MB，
-         * 手机堆根本放不下，表现就是「一直转圈、网速在跑、然后 OOM 闪退」。
-         * 高码率内存上限由下方 setTargetBufferBytes(64MB) 兜底，时长上限不再额外截断，
-         * 否则 HIGH（90s）会被截到 60s 与 MEDIUM 完全相同，档位形同虚设。
+         * 缓冲档位算式与 Fongmi 的 ExoUtil.buildLoadControl 完全一致：
+         * min/max 一起乘档位，开播门槛（1s）与卡顿复播门槛（2s）不乘。
+         * 流媒体 1~10 档 = 50s~500s；本地播放 min 1s~10s、max 50s~500s。
+         *
+         * 不调用 setTargetBufferBytes：字节上限交给 media3 按轨道默认预算推算
+         * （video 125MB + audio 12.5MB ≈ 137.5MB，夹在 12.5MB~200MB 之间），
+         * 与 Fongmi 一致——它只在预加载播放器上显式设过字节数，主播放器同样是默认值。
+         * 注意字节吃满即停止加载（prioritizeTimeOverSizeThresholds 保持 false），
+         * 所以高码率下实际缓冲时长由 137.5MB 换算得出，4K 40Mbps 约 27s。
          */
         fun buildDelegate(tier: Players.BufferTier): DefaultLoadControl =
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    10_000,
-                    (30_000L * tier.multiplier).toInt(),
+                .setBufferDurationsMsForStreaming(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_MS * tier.multiplier,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_MS * tier.multiplier,
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS,
                 )
-                // 高码率片源再叠加字节上限，避免单纯按「时长」算出几百 MB 的缓冲预算
-                .setTargetBufferBytes(TARGET_BUFFER_BYTES)
+                .setBufferDurationsMsForLocalPlayback(
+                    DefaultLoadControl.DEFAULT_MIN_BUFFER_FOR_LOCAL_PLAYBACK_MS * tier.multiplier,
+                    DefaultLoadControl.DEFAULT_MAX_BUFFER_FOR_LOCAL_PLAYBACK_MS * tier.multiplier,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_FOR_LOCAL_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_FOR_LOCAL_PLAYBACK_MS,
+                )
                 .build()
     }
 }
