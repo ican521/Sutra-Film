@@ -369,8 +369,9 @@ class SettingsRepository(context: Context) {
 
     /**
      * 预载时长（秒，仿 fongmi PreloadSetting.getTimeSeconds）：20–120 秒、步长 10、默认 60。
-     * 语义与 fongmi 的 ExoDiskPreload 一致：从当前播放位置往前把这么多秒的数据写进磁盘，
-     * 网盘/代理源换算成段落盘的预取预算，拖到这些位置可以直接读盘起播。
+     * 双轨语义：直链源作为「下一集开头」预加载的时长（EpisodePreloader.specifiedRangeLoaded）；
+     * 网盘/代理源换算成段落盘预取预算，从播放头往后预取这么多秒（SegmentCache.prefetchLoop）。
+     * 注意此值不管「拖回已看过的位置能否读盘」——那由播放缓存容量与淘汰决定。
      */
     private val _playerPreloadSeconds = MutableStateFlow(
         prefs.getInt(KEY_PLAYER_PRELOAD_SECONDS, DEFAULT_PRELOAD_SECONDS)

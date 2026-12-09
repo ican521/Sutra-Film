@@ -210,7 +210,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         SwitchPreference(
                             title = "下一集预加载",
-                            summary = "播放中提前把下一集开头约 45 秒存到本机，切集首帧不用等网络（站源接口类、网盘/代理类影片不预加载）",
+                            summary = "播放中提前把下一集开头按「预载时长」存到本机，切集首帧不用等网络（仅直链源；网盘/代理源跳过）",
                             checked = preloadNext,
                             onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
                         )
@@ -220,10 +220,11 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             checked = decoderPrewarm,
                             onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
                         )
-                        // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds）：从播放位置往前预载多少秒
+                        // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds）：直链源=下一集开头预加载秒数，
+                        // 网盘/代理源=从播放头往后预取到段落盘的秒数
                         SliderPreference(
                             title = "预载时长",
-                            summary = "从当前位置往前预载约 ${preloadSeconds} 秒；越大拖回已看过的位置越容易直接读盘，吃带宽也越多",
+                            summary = "直链源预存下一集开头、网盘/代理源预存当前位置之后，都是这么多秒；越大越占带宽，最多 128MB",
                             value = preloadSeconds.toFloat(),
                             valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
                                 SettingsRepository.MAX_PRELOAD_SECONDS.toFloat(),
