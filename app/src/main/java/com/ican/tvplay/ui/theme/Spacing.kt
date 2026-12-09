@@ -295,6 +295,9 @@ object Spacing {
     /** 设置项标题与其下方说明文字之间：8dp（说明段落折行时行间仍走正常行高） */
     val settingSummaryTopGap = 8.dp
 
+    /** 接口配置弹窗「最近使用」列表最大高度：超出后在列表内滚动，避免弹窗顶出屏幕 */
+    val configHistoryMaxHeight = 200.dp
+
     /** 单行横卡（首页「继续观看」类 64dp 列表行）文字区左右内衬 12dp */
     val listRowPaddingH = 12.dp
 

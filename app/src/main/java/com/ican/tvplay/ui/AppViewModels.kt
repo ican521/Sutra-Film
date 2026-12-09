@@ -678,6 +678,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     /** 缓冲时间档位 1–10（仿 fongmi PlayerSetting.getBuffer），设置页滑条用 */
     val playerBuffer: StateFlow<Int> = settings.playerBuffer
     val configUrl: StateFlow<String> = settings.configUrl
+    /** 最近使用过的接口配置（最新在前，最多 8 条） */
+    val configHistory: StateFlow<List<String>> = settings.configHistory
     val favoriteUpdatePeriod: StateFlow<Int> = settings.favoriteUpdatePeriod
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
 
@@ -730,6 +732,9 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
 
     /** 配置中全部可切换站点 */
     suspend fun listSites() = videoRepository.listSites()
+
+    /** 从「最近使用」里移除一条接口配置 */
+    fun removeConfigHistory(url: String) = settings.removeConfigHistory(url)
 
     /** 站源「参与搜索」开关（fongmi 同款；返回切换后是否开启；配置锁定的站点返回 false 且不变） */
     fun toggleSiteSearchable(site: TvBoxSite): Boolean = settings.toggleSiteSearchable(site)

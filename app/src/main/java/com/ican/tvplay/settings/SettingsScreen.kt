@@ -96,6 +96,7 @@ fun SettingsScreen(
     val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
     val configUrl by viewModel.configUrl.collectAsStateWithLifecycle()
+    val configHistory by viewModel.configHistory.collectAsStateWithLifecycle()
     // 接口配置摘要只显示 host，完整长链接放到弹窗里看
     val configSummary = remember(configUrl) {
         if (configUrl.isBlank()) {
@@ -442,6 +443,7 @@ fun SettingsScreen(
     ConfigImportDialog(
         show = showConfigDialog,
         initialUrl = configUrl,
+        history = configHistory,
         onConfirm = {
             viewModel.setConfigUrl(it)
             showConfigDialog = false
@@ -451,6 +453,7 @@ fun SettingsScreen(
                 Toast.LENGTH_SHORT,
             ).show()
         },
+        onRemoveHistory = { viewModel.removeConfigHistory(it) },
         onDismiss = { showConfigDialog = false },
     )
 
@@ -675,12 +678,15 @@ private fun openLink(context: android.content.Context, url: String) {
 
 /** 接口配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
  *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。
- *  链接先 trim；非空必须 http/https 开头，空串 = 清空配置。 */
+ *  链接先 trim；非空必须 http/https 开头，空串 = 清空配置。
+ *  [history] 为最近使用过的链接（最新在前）：点击即切换，右侧可删除，当前项标「当前使用」。 */
 @Composable
 private fun ConfigImportDialog(
     show: Boolean,
     initialUrl: String,
+    history: List<String>,
     onConfirm: (String) -> Unit,
+    onRemoveHistory: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl) }
@@ -709,6 +715,56 @@ private fun ConfigImportDialog(
                     clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { url = it }
                 },
             )
+        }
+        if (history.isNotEmpty()) {
+            Text(
+                text = "最近使用",
+                style = MaterialTheme.typography.bodySmall,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = Spacing.settingSummaryTopGap),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = Spacing.configHistoryMaxHeight)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                history.forEach { entry ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onConfirm(entry) }
+                            .padding(vertical = Spacing.dialogItemGap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = entry,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MiuixTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (entry == initialUrl.trim()) {
+                            Spacer(Modifier.width(Spacing.titleContentGap))
+                            Text(
+                                text = "当前使用",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MiuixTheme.colorScheme.primary,
+                            )
+                        }
+                        Spacer(Modifier.width(Spacing.titleToValueGap))
+                        IconButton(onClick = { onRemoveHistory(entry) }) {
+                            Icon(
+                                imageVector = AppIcons.Delete,
+                                contentDescription = "删除这条配置",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
