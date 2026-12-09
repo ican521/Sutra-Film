@@ -40,11 +40,11 @@ object SegmentCache {
     /** 容量下限（MB）：与播放缓存设置同口径 */
     private const val MIN_LIMIT_MB = 128
 
-    /** 播放头前方异步预取的目标字节数（默认 4 片 ≈ 16MB）。
-     *  由播放器按「预载时长 × 码率」写入，对齐 fongmi PreloadSetting 的预载时长语义：
+    /** 播放头前方异步预取的目标字节数。默认 0 = 不预取：
+     *  由播放器按「预载时间 × 码率」写入（总开关关闭时保持 0），
      *  设得越大，往前预载的磁盘数据越多，拖动到这些位置越能直接读盘起播。 */
     @Volatile
-    private var prefetchBytes: Long = 4 * CHUNK_BYTES
+    private var prefetchBytes: Long = 0L
 
     /** 上限：最多 32 片（128MB），防止设置过大把带宽吃满 */
     private const val MAX_PREFETCH_BYTES = 32 * CHUNK_BYTES
@@ -245,6 +245,11 @@ object SegmentCache {
                         continue
                     }
                     val base = servedIndex
+                    // 预算为 0（预载总开关关闭）时彻底不预取，只保留播放器的按需读取
+                    if (prefetchBytes <= 0L) {
+                        Thread.sleep(400)
+                        continue
+                    }
                     // 预算换算成片数：至少 1 片，最多 MAX_PREFETCH_BYTES 对应的片数
                     val aheadChunks = (prefetchBytes / CHUNK_BYTES).coerceIn(1L, MAX_PREFETCH_BYTES / CHUNK_BYTES)
                     var target = -1L
