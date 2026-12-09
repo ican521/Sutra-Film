@@ -6468,21 +6468,24 @@ private fun LineSlider(
                     .background(Color(0x99FFFFFF), CircleShape),
             )
         } else {
-            cachedRanges.forEach { (s, e) ->
-                // 起点对齐圆点：浅色段绝不出现在圆点左侧。
-                // 注意裁剪基准用 p（含拖动中/待生效的目标位置）而不是 progress：
-                // 拖动时圆点跟手左移，浅色段随之逐帧展开，松手后才不会"突然闪现"整段。
-                val start = maxOf(s, p).coerceIn(0f, 1f)
-                val end = e.coerceIn(0f, 1f)
-                if (end <= start) return@forEach
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = width * start)
-                        .width((width * (end - start)).coerceAtLeast(1.dp))
-                        .height(4.dp)
-                        .background(Color(0x99FFFFFF), CircleShape),
-                )
+            // 只画「从圆点往前这一段连续缓存」：
+            // 之前把磁盘上所有不连续的缓存段都画出来，远处那截会在进度条最右端留下一条
+            // 孤立的浅白小条；而圆点左侧的段又会被裁成从圆点起，看着像缓冲条整体偏左。
+            // 现在只取包含圆点的那一段，起点就是圆点，终点是这一段缓存的真实末端。
+            val run = cachedRanges.firstOrNull { it.first <= p && p <= it.second }
+            if (run != null) {
+                val start = p.coerceIn(0f, 1f)
+                val end = run.second.coerceIn(0f, 1f)
+                if (end > start) {
+                    Box(
+                        Modifier
+                            .align(Alignment.CenterStart)
+                            .offset(x = width * start)
+                            .width((width * (end - start)).coerceAtLeast(1.dp))
+                            .height(4.dp)
+                            .background(Color(0x99FFFFFF), CircleShape),
+                    )
+                }
             }
         }
         // 已播放轨道
