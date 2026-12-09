@@ -7,7 +7,10 @@
   旧数据里的 0 会在读取时被抬到 128。想关缓存只能改代码，不要再加回 0 = 关闭的语义。
 - **缓冲时间只有一个入口：设置 → 播放设置 → 缓冲时间滑条（1–10）**（对齐 fongmi BufferDialog）。
   播放页底部不再有「缓冲」按钮，`BufferTier` 是 `data class(multiplier)` 而不是三档枚举。
-  档位只影响 ExoPlayer 的 LoadControl 时长（基础 30 秒 × multiplier），不改内存字节上限 `TARGET_BUFFER_BYTES = 64MB`。
+  档位算式与 fongmi `ExoUtil.buildLoadControl` 完全一致：min/max 一起乘 multiplier（流媒体 50s×档），
+  开播门槛 1s、复播门槛 2s 不乘。**不要写死 `setTargetBufferBytes`**：字节上限交给 media3 按轨道默认预算
+  推算（video 125MB + audio 12.5MB ≈ 137.5MB，夹在 12.5MB~200MB），与 fongmi 主播放器一致；
+  曾经写死的 64MB 会高码率下把档位差别压平。字节吃满即停止加载（prioritizeTimeOverSizeThresholds 保持 false）。
 - **「预载时长」20–120 秒（步长 10，默认 60）是唯一控制预取深度的旋钮**（对齐 fongmi `PreloadSetting.getTimeSeconds`）。
   网盘/代理源：播放器把「总字节 ÷ 时长 × 预载秒数」换算成 `SegmentCache.setPrefetchTarget` 的预算（上限 32 片 = 128MB），
   预取循环按预算补片，不再用固定 4 片。直链/站源：同一个值传给 `EpisodePreloader` 的 `specifiedRangeLoaded`。
