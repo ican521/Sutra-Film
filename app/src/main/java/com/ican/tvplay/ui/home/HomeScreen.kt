@@ -1386,6 +1386,19 @@ fun SitePickerDialog(
                     .fillMaxWidth()
                     .padding(top = Spacing.dialogTitleGap),
             )
+            Text(
+                text = "左侧图标：参与跨站搜索；右侧图标：播放失败自动换源",
+                style = MaterialTheme.typography.bodySmall,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        top = Spacing.titleToValueGap,
+                        start = Spacing.dialogContentMargin,
+                        end = Spacing.dialogContentMargin,
+                    ),
+            )
             Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
             if (sites.isEmpty()) {
                 Text(

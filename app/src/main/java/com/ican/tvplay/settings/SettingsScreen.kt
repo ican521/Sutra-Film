@@ -604,6 +604,10 @@ fun SettingsScreen(
         content = restoreSummaryText,
         confirmText = "恢复",
         danger = true,
+        // 摘要读不出来（不是本 App 备份/文件损坏）或版本高于当前支持时，直接禁用「恢复」
+        confirmEnabled = pendingRestoreSummary?.let {
+            it.version <= com.ican.tvplay.data.BackupManager.CURRENT_VERSION
+        } ?: false,
         onConfirm = {
             val uri = pendingRestoreUri
             val file = pendingRestoreFile

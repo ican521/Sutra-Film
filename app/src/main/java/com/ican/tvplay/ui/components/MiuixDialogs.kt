@@ -164,6 +164,7 @@ fun MiuixBottomSheetDialog(
 /**
  * 全局统一确认弹窗：照搬 KernelSU ConfirmDialogMiuix（miuix WindowDialog + Text + 双 TextButton）。
  * 取消在左（默认色）、确定在右（主题色）；[danger] = true 时确定钮为红色（删除等破坏性操作）。
+ * [confirmEnabled] = false 时确定钮置灰不可点（如恢复摘要缺失/版本过高时的门禁）。
  */
 @Composable
 fun MiuixConfirmDialog(
@@ -173,6 +174,7 @@ fun MiuixConfirmDialog(
     confirmText: String = "确定",
     dismissText: String = "取消",
     danger: Boolean = false,
+    confirmEnabled: Boolean = true,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -195,6 +197,7 @@ fun MiuixConfirmDialog(
             TextButton(
                 text = confirmText,
                 onClick = onConfirm,
+                enabled = confirmEnabled,
                 modifier = Modifier.weight(1f),
                 colors = if (danger) {
                     // #D32F2F + 白字约 4.58:1，达到 WCAG AA（原 #FF5C5C 约 3.9:1）
