@@ -14,11 +14,12 @@ import androidx.media3.exoplayer.source.preload.PreloadManagerListener
 import androidx.media3.exoplayer.source.preload.TargetPreloadStatusControl
 
 /**
- * 下一集预加载（借鉴 fongmi ExoPlayerSession 的 DefaultPreloadManager + PRELOAD_DURATION_MS）：
+ * 下集预载（对齐 fongmi ExoPlayerSession 的 DefaultPreloadManager）：
  *
  * 用 media3 自带的 [DefaultPreloadManager] 在后台建一个「无画面播放器」，
- * 把下一集开头 [DURATION_MS] 的数据提前灌进 [PlaybackCache] 的磁盘缓存。
- * 切集时播放器走同一个 CacheDataSource，前几十秒直接读盘出画，首帧不用等网络。
+ * 把下一集开头固定 [PRELOAD_DURATION_MS] 的数据提前灌进 [PlaybackCache] 的磁盘缓存。
+ * 切集时播放器走同一个 CacheDataSource，开头 10 秒直接读盘出画，首帧不用等网络。
+ * 时长固定 10 秒（fongmi PRELOAD_DURATION_MS），与设置里的「预载时间」无关。
  *
  * 只预加载「直链」源（HTTP 采集站 / 推送地址）：spider jar 的 playerContent 可能弹扫码窗、
  * 也可能一次拉几十 MB 清单，不能在后台偷偷调用，这类源由调用方跳过。
@@ -28,9 +29,8 @@ object EpisodePreloader {
 
     private const val TAG = "Preload"
 
-    /** 预加载时长（毫秒）：由设置页「预载时长」写入，与 fongmi PreloadSetting.getDurationMs 同语义 */
-    @Volatile
-    private var durationMs: Long = 15_000L
+    /** 下集预载时长（毫秒）：对齐 fongmi ExoPlayerSession.PRELOAD_DURATION_MS，固定 10 秒 */
+    private const val PRELOAD_DURATION_MS = 10_000L
 
     /** 预加载用的 key（DefaultPreloadManager 泛型参数，单任务固定 0） */
     private const val KEY = 0
@@ -42,7 +42,7 @@ object EpisodePreloader {
 
     private val statusControl =
         TargetPreloadStatusControl<Int, DefaultPreloadManager.PreloadStatus> {
-            DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, durationMs)
+            DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(0L, PRELOAD_DURATION_MS)
         }
 
     private val listener = object : PreloadManagerListener {
@@ -67,12 +67,9 @@ object EpisodePreloader {
         headers: Map<String, String>,
         format: String?,
         cacheMb: Int,
-        preloadSeconds: Int = 60,
     ) {
         if (url.isBlank() || cacheMb <= 0) return
         if (!url.startsWith("http://") && !url.startsWith("https://")) return
-        // 预载时长先落到字段上：statusControl 里读的就是它
-        durationMs = preloadSeconds.coerceAtLeast(1) * 1000L
         if (key == currentKey) return
         cancel()
         val cache = PlaybackCache.ensure(context, cacheMb) ?: return

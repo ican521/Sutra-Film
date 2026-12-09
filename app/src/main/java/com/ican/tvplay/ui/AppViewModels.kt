@@ -670,11 +670,15 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val playerAacFirst: StateFlow<Boolean> = settings.playerAacFirst
     val playerTunnel: StateFlow<Boolean> = settings.playerTunnel
     // 预加载 / 缓存（仿 fongmi PreloadSetting）
+    val playerPreload: StateFlow<Boolean> = settings.playerPreload
     val playerPreloadNext: StateFlow<Boolean> = settings.playerPreloadNext
+    val playerPreloadThreads: StateFlow<Int> = settings.playerPreloadThreads
     val playerDecoderPrewarm: StateFlow<Boolean> = settings.playerDecoderPrewarm
     val playerCacheMb: StateFlow<Int> = settings.playerCacheMb
-    /** 预载时长 20–120 秒（仿 fongmi PreloadSetting.getTimeSeconds） */
+    /** 预载时间 20–120 秒（仿 fongmi PreloadSetting.getTimeSeconds） */
     val playerPreloadSeconds: StateFlow<Int> = settings.playerPreloadSeconds
+    /** 当前播放内核（EXO / MPV；空 = EXO），设置页据此决定预载项是否显示 */
+    val playerEngine: StateFlow<String> = settings.playerEngine
     /** 缓冲时间档位 1–10（仿 fongmi PlayerSetting.getBuffer），设置页滑条用 */
     val playerBuffer: StateFlow<Int> = settings.playerBuffer
     val configUrl: StateFlow<String> = settings.configUrl
@@ -705,7 +709,9 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerRender(render: String) = settings.setPlayerRender(render)
     fun setPlayerAacFirst(enabled: Boolean) = settings.setPlayerAacFirst(enabled)
     fun setPlayerTunnel(enabled: Boolean) = settings.setPlayerTunnel(enabled)
+    fun setPlayerPreload(enabled: Boolean) = settings.setPlayerPreload(enabled)
     fun setPlayerPreloadNext(enabled: Boolean) = settings.setPlayerPreloadNext(enabled)
+    fun setPlayerPreloadThreads(threads: Int) = settings.setPlayerPreloadThreads(threads)
     fun setPlayerPreloadSeconds(seconds: Int) = settings.setPlayerPreloadSeconds(seconds)
     fun setPlayerDecoderPrewarm(enabled: Boolean) = settings.setPlayerDecoderPrewarm(enabled)
     fun setPlayerCacheMb(mb: Int) = settings.setPlayerCacheMb(mb)

@@ -64,6 +64,11 @@ object SegmentCache {
         prefetchBytes = target.coerceIn(CHUNK_BYTES, MAX_PREFETCH_BYTES)
     }
 
+    /** 关闭预取（预载总开关关闭）：目标字节归零，已入队的预取自然结束 */
+    fun stopPrefetch() {
+        prefetchBytes = 0L
+    }
+
     /** 当前容量上限（MB），由设置页写入；0 表示尚未初始化 */
     @Volatile
     private var limitMb: Int = 4096

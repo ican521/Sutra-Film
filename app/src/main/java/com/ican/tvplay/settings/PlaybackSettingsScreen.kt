@@ -68,11 +68,16 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val tunnel by viewModel.playerTunnel.collectAsStateWithLifecycle()
     val backgroundPlay by viewModel.playerBackgroundPlay.collectAsStateWithLifecycle()
     // 预加载 / 缓存（仿 fongmi PreloadSetting）
+    val preload by viewModel.playerPreload.collectAsStateWithLifecycle()
     val preloadNext by viewModel.playerPreloadNext.collectAsStateWithLifecycle()
+    val preloadThreads by viewModel.playerPreloadThreads.collectAsStateWithLifecycle()
     val decoderPrewarm by viewModel.playerDecoderPrewarm.collectAsStateWithLifecycle()
     val cacheMb by viewModel.playerCacheMb.collectAsStateWithLifecycle()
-    // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds 的 20–120 秒档）
+    // 预载时间（仿 fongmi PreloadSetting.getTimeSeconds 的 20–120 秒档）
     val preloadSeconds by viewModel.playerPreloadSeconds.collectAsStateWithLifecycle()
+    val engine by viewModel.playerEngine.collectAsStateWithLifecycle()
+    // fongmi 的预载下集 / 解码预热 / 线程 / 容量只在 EXO 内核显示
+    val exo = engine.isEmpty() || engine == Players.Kernel.EXO.name
     // 缓冲时间（仿 fongmi PlayerSetting.getBuffer 的 1–10 档）
     val bufferTier by viewModel.playerBuffer.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -215,34 +220,78 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 }
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
+                        // 预载总开关（仿 fongmi PreloadSetting.isEnabled，默认关）
                         SwitchPreference(
-                            title = "下一集预加载",
-                            summary = "播放中提前把下一集开头按「预载时长」存到本机，切集首帧不用等网络（仅直链源；网盘/代理源跳过）",
-                            checked = preloadNext,
-                            onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
+                            title = "预载",
+                            summary = "下集预载、当前集磁盘预载、网盘段落盘与 MPV 磁盘缓存的总开关",
+                            checked = preload,
+                            onCheckedChange = { viewModel.setPlayerPreload(it) },
                         )
-                        // 解码器预热只在「下一集预加载」打开时才出现（对齐 fongmi SettingPreloadFragment.setVisible）
-                        if (preloadNext) {
-                            SwitchPreference(
-                                title = "解码器预热",
-                                summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
-                                checked = decoderPrewarm,
-                                onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
+                        if (preload) {
+                            // 以下四项是 EXO 专属（对齐 fongmi SettingPreloadFragment 的 visible 逻辑）
+                            if (exo) {
+                                SwitchPreference(
+                                    title = "预载下集",
+                                    summary = "播放中提前把下一集开头 10 秒存到本机，切集首帧不用等网络（仅 EXO；网盘/代理源跳过）",
+                                    checked = preloadNext,
+                                    onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
+                                )
+                                // 解码预热只在「预载 + 预载下集」都开时才出现
+                                if (preloadNext) {
+                                    SwitchPreference(
+                                        title = "解码预热",
+                                        summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
+                                        checked = decoderPrewarm,
+                                        onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
+                                    )
+                                }
+                                // 预载线程（仿 fongmi PreloadSetting.getThreads）：当前集磁盘预载并发线程数
+                                SliderPreference(
+                                    title = "预载线程",
+                                    summary = "当前集磁盘预载的并发线程数，越大越抢带宽",
+                                    valueText = "${preloadThreads} 线程",
+                                    value = preloadThreads.toFloat(),
+                                    valueRange = SettingsRepository.MIN_PRELOAD_THREADS.toFloat() ..
+                                        SettingsRepository.MAX_PRELOAD_THREADS.toFloat(),
+                                    steps = SettingsRepository.MAX_PRELOAD_THREADS -
+                                        SettingsRepository.MIN_PRELOAD_THREADS - 1,
+                                    onValueChange = { viewModel.setPlayerPreloadThreads(it.toInt()) },
+                                )
+                                // 预载容量（仿 fongmi PreloadSetting.getSizeBytes）：128–4096MB、步进 128
+                                SliderPreference(
+                                    title = "预载容量",
+                                    summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
+                                    valueText = "${cacheMb}MB",
+                                    value = cacheMb.toFloat(),
+                                    valueRange = SettingsRepository.MIN_CACHE_MB.toFloat() ..
+                                        SettingsRepository.MAX_CACHE_MB.toFloat(),
+                                    steps = (SettingsRepository.MAX_CACHE_MB - SettingsRepository.MIN_CACHE_MB) /
+                                        SettingsRepository.STEP_CACHE_MB - 1,
+                                    onValueChange = { raw ->
+                                        val mb = ((raw.toInt() / SettingsRepository.STEP_CACHE_MB) *
+                                            SettingsRepository.STEP_CACHE_MB)
+                                            .coerceIn(SettingsRepository.MIN_CACHE_MB, SettingsRepository.MAX_CACHE_MB)
+                                        if (mb != cacheMb) {
+                                            viewModel.setPlayerCacheMb(mb)
+                                            // 没有播放器在用时立刻按新上限重建；正在播则等退出播放页再生效
+                                            PlaybackCache.onLimitChanged(context, mb)
+                                        }
+                                    },
+                                )
+                            }
+                            // 预载时间（仿 fongmi PreloadSetting.getTimeSeconds）：当前集磁盘预载 / MPV 磁盘缓存
+                            SliderPreference(
+                                title = "预载时间",
+                                summary = "当前集从播放头往后预载到磁盘的秒数，也是 MPV 磁盘缓存时长；网盘/代理源据此换算段落预取",
+                                valueText = "${preloadSeconds} 秒",
+                                value = preloadSeconds.toFloat(),
+                                valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
+                                    SettingsRepository.MAX_PRELOAD_SECONDS.toFloat(),
+                                steps = (SettingsRepository.MAX_PRELOAD_SECONDS - SettingsRepository.MIN_PRELOAD_SECONDS) /
+                                    SettingsRepository.STEP_PRELOAD_SECONDS - 1,
+                                onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
                             )
                         }
-                        // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds）：直链源=下一集开头预加载秒数，
-                        // 网盘/代理源=从播放头往后预取到段落盘的秒数
-                        SliderPreference(
-                            title = "预载时长",
-                            summary = "直链源预存下一集开头、网盘/代理源预存当前位置之后，都是这么多秒；越大越占带宽，网盘/代理源单次预取最多 128MB",
-                            valueText = "${preloadSeconds} 秒",
-                            value = preloadSeconds.toFloat(),
-                            valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
-                                SettingsRepository.MAX_PRELOAD_SECONDS.toFloat(),
-                            steps = (SettingsRepository.MAX_PRELOAD_SECONDS - SettingsRepository.MIN_PRELOAD_SECONDS) /
-                                SettingsRepository.STEP_PRELOAD_SECONDS - 1,
-                            onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
-                        )
                         // 缓冲时间（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
                         OverlayDropdownPreference(
                             title = "缓冲时间",
@@ -250,18 +299,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             selectedIndex = bufferTier - SettingsRepository.MIN_BUFFER_TIER,
                             onSelectedIndexChange = { index ->
                                 viewModel.setPlayerBuffer(index + SettingsRepository.MIN_BUFFER_TIER)
-                            },
-                        )
-                        OverlayDropdownPreference(
-                            title = "播放缓存",
-                            summary = "已用 ${usedMb}MB（播放缓存 + 网盘缓存合计）/ 各盘上限 ${cacheMb}MB，看过的片段回看直接读盘",
-                            items = CACHE_LABELS,
-                            selectedIndex = cacheIndex(cacheMb),
-                            onSelectedIndexChange = { index ->
-                                val mb = CACHE_OPTIONS[index]
-                                viewModel.setPlayerCacheMb(mb)
-                                // 没有播放器在用时立刻按新上限重建；正在播则等退出播放页再生效
-                                PlaybackCache.onLimitChanged(context, mb)
                             },
                         )
                         // 清缓存不弹二次确认：这里的东西随时能重新缓存，弹窗反而是多余一步
@@ -332,20 +369,5 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     }
 }
 
-/** 缓存上限档位（MB）：照 fongmi 最小 128MB，不提供「关闭」；实际可用值还会被「剩余空间 80%」压一次，见 PlaybackCache */
-private val CACHE_OPTIONS = listOf(128, 256, 512, 1024, 2048, 4096)
-
-/** 下拉显示文案：MB 小值直白写，>=1024 换成 GB，免得 4096MB 这种不好读 */
-private val CACHE_LABELS = CACHE_OPTIONS.map { mb ->
-    if (mb >= 1024) "${mb / 1024}GB" else "${mb}MB"
-}
-
 /** 缓冲时间下拉文案：1~10 档，与 Players.BufferTier 的 1–10 一一对应 */
 private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "×$it" }
-
-/** 设置值 → 下拉下标：命中档位取下标，非标准值取不超过它的最大档位（避免显示错位） */
-private fun cacheIndex(mb: Int): Int {
-    val exact = CACHE_OPTIONS.indexOf(mb)
-    if (exact >= 0) return exact
-    return CACHE_OPTIONS.indexOfLast { it <= mb }.coerceAtLeast(0)
-}

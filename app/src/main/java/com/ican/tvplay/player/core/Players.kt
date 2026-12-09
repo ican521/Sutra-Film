@@ -740,6 +740,11 @@ object Players {
     private var prefetchDurApplied: Long = -1L
     private var prefetchSecApplied: Int = -1
 
+    /** 当前集磁盘预载的最近一次起点与参数：位置越过窗口一半/拖动/改设置时重建任务 */
+    private var currentPreloadKey: String = ""
+    private var currentPreloadPos: Long = 0L
+    private var currentPreloadActive = false
+
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -749,24 +754,38 @@ object Players {
                     durationMs = p.duration.coerceAtLeast(0L),
                     bufferedMs = p.bufferedPosition.coerceAtLeast(0L),
                 )
-                // 网盘/代理源：把「预载时长」换算成段落盘的预取预算（仿 fongmi ExoDiskPreload 的 setDurationMs）
+                // 网盘/代理源：把「预载时间」换算成段落盘的预取预算（仿 fongmi ExoDiskPreload 的 setDurationMs）；
+                // 预载总开关关闭时传 0，立刻停掉预取。
                 // 只在「时长或档位变化」时算一次，不必每 500ms 重算
                 currentSpec?.takeIf { PlaybackCache.isLocalProxy(it.url) }?.let { spec ->
+                    val master = settings()?.playerPreload?.value == true
                     val dur = p.duration.coerceAtLeast(0L)
-                    val sec = settings()?.playerPreloadSeconds?.value ?: 0
-                    if (dur > 0 && sec > 0 && (dur != prefetchDurApplied || sec != prefetchSecApplied)) {
-                        appContext?.let { ctx ->
-                            val total = SegmentCache.totalBytes(ctx, spec.url)
-                            if (total > 0) {
-                                SegmentCache.setPrefetchTarget(total, dur, sec)
-                                prefetchDurApplied = dur
-                                prefetchSecApplied = sec
-                                Log.d(TAG, "prefetch target ${sec}s total=$total dur=$dur")
+                    val sec = if (master) {
+                        settings()?.playerPreloadSeconds?.value ?: 0
+                    } else {
+                        0
+                    }
+                    if (dur > 0 && (dur != prefetchDurApplied || sec != prefetchSecApplied)) {
+                        if (!master || sec <= 0) {
+                            SegmentCache.stopPrefetch()
+                            prefetchDurApplied = dur
+                            prefetchSecApplied = sec
+                            Log.d(TAG, "prefetch stopped (preload off)")
+                        } else {
+                            appContext?.let { ctx ->
+                                val total = SegmentCache.totalBytes(ctx, spec.url)
+                                if (total > 0) {
+                                    SegmentCache.setPrefetchTarget(total, dur, sec)
+                                    prefetchDurApplied = dur
+                                    prefetchSecApplied = sec
+                                    Log.d(TAG, "prefetch target ${sec}s total=$total dur=$dur")
+                                }
                             }
                         }
                     }
                 }
             }
+            syncCurrentPreload(p)
             updateTrafficSpeed()
             // 后台续播（页面已退出）时的片尾自动切下一集；页面存活时由 PlayerScreen 负责
             val ctx = playbackContext
@@ -1351,6 +1370,7 @@ object Players {
         pendingSeekMs = -1L
         // 退出播放：停预加载（缓存实例保留，下次进播放页直接命中已缓存片段）
         cancelPreload()
+        stopCurrentPreload()
         // 预加载解析出来的下一集地址一并丢弃：退出后可能换片/换线路，留着只会占着一条过期直链
         PlaySourceCache.clear()
         skippedMiddle.clear()
@@ -1772,6 +1792,11 @@ object Players {
                     .setGpuNextEnabled(true)
                     .build(),
             )
+        // 预载总开关开启时，按 fongmi MpvUtil.addDiskCacheOptions 给 MPV 挂磁盘缓存（时长 = 预载时间）
+        if (settings()?.playerPreload?.value == true) {
+            val sec = settings()?.playerPreloadSeconds?.value ?: 0
+            if (sec > 0) builder.addDiskCacheOptions(mpvCacheDir, sec)
+        }
         return builder.build()
     }
 
@@ -1782,9 +1807,10 @@ object Players {
             // 解码器预热（仿 fongmi ExoUtil.buildRenderersFactory 的同名开关）：
             // 起播前把 MediaCodec 实例先建好，省掉首帧前的解码器初始化等待；设置里可关。
             .experimentalSetEnableMediaCodecVideoRendererPrewarming(
-                // 两个开关都打开才预热（对齐 fongmi PreloadSetting.shouldPrewarmDecoder）
-                (settings()?.playerDecoderPrewarm?.value ?: true) &&
-                    (settings()?.playerPreloadNext?.value ?: true),
+                // 对齐 fongmi shouldPrewarmDecoder：预载总开关 + 预载下集 + 解码预热都开才预热（EXO 专属）
+                (settings()?.playerPreload?.value ?: false) &&
+                    (settings()?.playerPreloadNext?.value ?: false) &&
+                    (settings()?.playerDecoderPrewarm?.value ?: true),
             )
             .setExtensionRendererMode(
                 when (decode) {
@@ -1962,7 +1988,9 @@ object Players {
     fun preloadNextEpisode(key: String, spec: PlaySpec, format: String? = null) {
         val ctx = appContext ?: return
         val s = settings() ?: return
-        if (!s.playerPreloadNext.value) return
+        // 对齐 fongmi canPreloadNext：总开关 + 预载下集都开，且内核为 EXO 才预载
+        if (!s.playerPreload.value || !s.playerPreloadNext.value) return
+        if (_state.value.kernel != Kernel.EXO) return
         // 本机代理源每次请求都会重新转存网盘取新直链，写进缓存的分片和播放时读到的不是同一份数据，
         // 预加载不但没用还会污染缓存，直接跳过。
         if (PlaybackCache.isLocalProxy(spec.url)) {
@@ -1976,13 +2004,67 @@ object Players {
             headers = MediaItemFactory.checkUa(spec.headers),
             format = format ?: ContentTypeProbe.infer(spec.url),
             cacheMb = s.playerCacheMb.value,
-            preloadSeconds = s.playerPreloadSeconds.value,
         )
     }
 
     /** 取消预加载：切集/退出时立刻把带宽让给正在播的这一集 */
     fun cancelPreload() {
         EpisodePreloader.cancel()
+    }
+
+    /**
+     * 当前集磁盘预载（对齐 fongmi ExoDiskPreload）：
+     * EXO + 预载总开关开启时，从播放头往后按「预载时间」写进磁盘缓存；
+     * 播放位置越过预载窗口一半、拖动到窗口外、或改动参数时重建任务。
+     * 暂停时保留现有任务，恢复播放后由 ticker 继续推进。
+     */
+    private fun syncCurrentPreload(p: Player) {
+        val s = settings()
+        val ctx = appContext
+        val spec = currentSpec
+        val available = s != null && ctx != null && spec != null &&
+            _state.value.kernel == Kernel.EXO && s.playerPreload.value &&
+            !PlaybackCache.isLocalProxy(spec.url) &&
+            (spec.url.startsWith("http://") || spec.url.startsWith("https://"))
+        if (s == null || ctx == null || spec == null || !available) {
+            stopCurrentPreload()
+            return
+        }
+        val sec = s.playerPreloadSeconds.value
+        if (sec <= 0) {
+            stopCurrentPreload()
+            return
+        }
+        if (!p.playWhenReady) return
+        val threads = s.playerPreloadThreads.value
+        val pos = p.currentPosition.coerceAtLeast(0L)
+        val key = "${spec.url}|$sec|$threads"
+        val windowMs = sec * 1000L
+        val needRestart = !currentPreloadActive || key != currentPreloadKey ||
+            pos < currentPreloadPos || pos > currentPreloadPos + windowMs / 2
+        if (needRestart) {
+            CurrentItemPreloader.start(
+                context = ctx,
+                key = key,
+                url = spec.url,
+                headers = spec.headers,
+                cacheMb = s.playerCacheMb.value,
+                startPositionMs = pos,
+                seconds = sec,
+                threads = threads,
+            )
+            currentPreloadKey = key
+            currentPreloadPos = pos
+            currentPreloadActive = true
+        }
+    }
+
+    private fun stopCurrentPreload() {
+        if (!currentPreloadActive && !CurrentItemPreloader.isRunning()) return
+        CurrentItemPreloader.stop()
+        currentPreloadKey = ""
+        currentPreloadPos = 0L
+        currentPreloadActive = false
     }
 
     /**
@@ -2021,6 +2103,10 @@ object Players {
         appContext?.let { PlaybackLog.init(it) }
         PlaybackLog.record(TAG, "start kernel=${_state.value.kernel} decode=${_state.value.decode} pos=$positionMs url=${spec.url.take(160)}")
         cancelPreload()   // 新一集开播：先停掉上一轮「下一集预加载」，把带宽让出来
+        stopCurrentPreload()   // 上一集的当前集磁盘预载也一并停掉
+        // 新一集重置段落盘预取预算缓存，让 ticker 重新按当前设置算一次
+        prefetchDurApplied = -1L
+        prefetchSecApplied = -1
         skipSegments = emptyList()
         skippedMiddle.clear()
         if (_state.value.middleSkip != null) _state.value = _state.value.copy(middleSkip = null)

@@ -1415,19 +1415,22 @@ fun PlayerScreen(
         saveProgress()
     }
 
-    // 下一集预加载（对齐 fongmi VodPreloader）：
-    // 1) 本集首帧出来（STATE_READY）就动手，对齐 fongmi startPreloadIfReady；
-    //    早于「播了几秒」的墙钟判断，且天然避开首缓抢带宽；
-    // 2) 网盘 / 本机代理源直接跳过：jar 的 /proxy/play/ 有状态，解析 N+1 会改写代理指向，
+    // 下集预载（对齐 fongmi VodPreloader）：
+    // 1) 总开关 + 预载下集 + EXO 内核才做（fongmi canPreloadNext）；
+    // 2) 累计播放满 15 秒才动手（fongmi PRELOAD_DELAY_MS），避免和首缓抢带宽；
+    // 3) 网盘 / 本机代理源直接跳过：jar 的 /proxy/play/ 有状态，解析 N+1 会改写代理指向，
     //    当前这集拖动 seek 时就会拿回下一集的数据（详见下方 guard）；
-    // 3) 其余源按结果把关：需要二次解析、带 msg（扫码/需 VIP 提示）、非 http(s)、磁力链，
+    // 4) 其余源按结果把关：需要二次解析、带 msg（扫码/需 VIP 提示）、非 http(s)、磁力链，
     //    一律不预加载；当前集能正常播，说明这条线路的 playerContent 不需要交互；
-    // 4) 解析出的地址存进 PlaySourceCache 并预取首段，切集时命中缓存不再调 jar。
+    // 5) 解析出的地址存进 PlaySourceCache 并预取首段，切集时命中缓存不再调 jar。
     LaunchedEffect(episodeIndex, lineFlag, playbackStarted) {
         if (!playbackStarted) return@LaunchedEffect
+        // 对齐 fongmi canPreloadNext：总开关 + 预载下集 + EXO 内核
+        if (!container.settingsRepository.playerPreload.value) return@LaunchedEffect
+        if (!container.settingsRepository.playerPreloadNext.value) return@LaunchedEffect
+        if (Players.state.value.kernel != Players.Kernel.EXO) return@LaunchedEffect
         val v = video ?: return@LaunchedEffect
         val next = lineEpisodes.getOrNull(episodeIndex + 1) ?: return@LaunchedEffect
-        if (!container.settingsRepository.playerPreloadNext.value) return@LaunchedEffect
         val cachedNow = Players.cachedVideo?.takeIf { it.video.id == v.id }
         val curFlag = playLine?.flag ?: v.playFrom
         // 等本集真正 ready 再发；报错或等太久就放弃这一轮，别在错误挂起后空转
@@ -1435,6 +1438,14 @@ fun PlayerScreen(
             Players.state.first { (it.ready && !it.switching) || it.error != null }
         } ?: return@LaunchedEffect
         if (st.error != null) return@LaunchedEffect
+        // 累计播放满 15 秒再预载（fongmi VodPreloader：只在 playing 期间累计，暂停不计时）
+        var playedMs = 0L
+        while (playedMs < PRELOAD_START_DELAY_MS) {
+            val s = Players.state.value
+            if (s.error != null || !s.ready) return@LaunchedEffect
+            if (s.playing) playedMs += PRELOAD_POLL_MS
+            delay(PRELOAD_POLL_MS)
+        }
         // 网盘 / 本机代理源一律不提前解析：jar 的 /proxy/play/ 有状态（按最近一次 playerContent 的分享出数据），
         // 解析 N+1 会把代理内部指向改过去，之后拖动触发 Range 重连就拿回下一集的数据——
         // 进度条不动、内容却变成下一集。前面的 preload 判断在解析之后，那时伤害已经发生，必须挡在这里。
@@ -6482,6 +6493,10 @@ private const val AUTO_NEXT_DELAY_MS = 1_200L
  * 改成首帧一出立刻发，既比计时早，也不会和本集首缓抢带宽。
  */
 private const val PRELOAD_READY_TIMEOUT_MS = 30_000L
+/** 下集预载前的累计播放时长（对齐 fongmi VodPreloader.PRELOAD_DELAY_MS） */
+private const val PRELOAD_START_DELAY_MS = 15_000L
+/** 累计播放时长时 PLAYING 状态的轮询间隔 */
+private const val PRELOAD_POLL_MS = 250L
 
 /** 播放页内补拉完整详情的超时：避免慢/坏站源让骨架无限转圈 */
 private const val DETAIL_TIMEOUT_MS = 15_000L

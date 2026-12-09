@@ -356,10 +356,39 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 下一集预加载（仿 fongmi PreloadSetting.isEnabled，默认开）：
-     * 播放中把下一集开头几十秒提前灌进磁盘缓存，切集时直接读盘出画。
+     * 预载总开关（仿 fongmi PreloadSetting.isEnabled，默认关）：
+     * 关掉后下集预载、当前集磁盘预载、网盘段落盘预取、MPV 磁盘缓存全部停用。
      */
-    private val _playerPreloadNext = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_PRELOAD_NEXT, true))
+    private val _playerPreload = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_PRELOAD, false))
+    val playerPreload: StateFlow<Boolean> = _playerPreload.asStateFlow()
+
+    fun setPlayerPreload(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_PLAYER_PRELOAD, enabled).apply()
+        _playerPreload.value = enabled
+    }
+
+    /**
+     * 预载线程 1–10（仿 fongmi PreloadSetting.getThreads，默认 1）：
+     * 当前集磁盘预载的并发下载线程数。
+     */
+    private val _playerPreloadThreads = MutableStateFlow(
+        prefs.getInt(KEY_PLAYER_PRELOAD_THREADS, DEFAULT_PRELOAD_THREADS)
+            .coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS),
+    )
+    val playerPreloadThreads: StateFlow<Int> = _playerPreloadThreads.asStateFlow()
+
+    fun setPlayerPreloadThreads(threads: Int) {
+        val value = threads.coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS)
+        prefs.edit().putInt(KEY_PLAYER_PRELOAD_THREADS, value).apply()
+        _playerPreloadThreads.value = value
+    }
+
+    /**
+     * 预载下集（仿 fongmi PreloadSetting.isNextEpisodeEnabled，默认关）：
+     * 播放中把下一集开头 10 秒提前灌进磁盘缓存，切集时直接读盘出画。
+     * 仅在总开关开启、且内核为 EXO 时生效。
+     */
+    private val _playerPreloadNext = MutableStateFlow(prefs.getBoolean(KEY_PLAYER_PRELOAD_NEXT, false))
     val playerPreloadNext: StateFlow<Boolean> = _playerPreloadNext.asStateFlow()
 
     fun setPlayerPreloadNext(enabled: Boolean) {
@@ -368,10 +397,10 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 预载时长（秒，仿 fongmi PreloadSetting.getTimeSeconds）：20–120 秒、步长 10、默认 60。
-     * 双轨语义：直链源作为「下一集开头」预加载的时长（EpisodePreloader.specifiedRangeLoaded）；
-     * 网盘/代理源换算成段落盘预取预算，从播放头往后预取这么多秒（SegmentCache.prefetchLoop）。
-     * 注意此值不管「拖回已看过的位置能否读盘」——那由播放缓存容量与淘汰决定。
+     * 预载时间（秒，仿 fongmi PreloadSetting.getTimeSeconds）：20–120 秒、步长 10、默认 120。
+     * 语义与 fongmi 对齐：只控制「当前集从播放头往后预载到磁盘」的时长与 MPV 磁盘缓存时长；
+     * 下集预载固定为开头 10 秒，不受此值影响。
+     * 网盘/代理源额外把它换算成段落盘预取预算（SegmentCache.prefetchLoop）。
      */
     private val _playerPreloadSeconds = MutableStateFlow(
         prefs.getInt(KEY_PLAYER_PRELOAD_SECONDS, DEFAULT_PRELOAD_SECONDS)
@@ -386,8 +415,9 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 播放缓存上限（MB，仿 fongmi PreloadSetting.getSizeBytes）：常开，最小 128MB、不能关闭。
-     * 实际可用值还会被「剩余空间 80%」的上限压一次，见 PlaybackCache.limitBytes。
+     * 预载容量（MB，仿 fongmi PreloadSetting.getSizeBytes）：最小 128MB、步进 128MB、默认 128MB。
+     * 同时是 EXO 播放缓存与网盘/代理源段落盘的上限；实际可用值还会被「剩余空间 80%」压一次，
+     * 见 PlaybackCache.limitBytes。
      */
     private val _playerCacheMb = MutableStateFlow(
         prefs.getInt(KEY_PLAYER_CACHE_MB, DEFAULT_CACHE_MB).coerceIn(MIN_CACHE_MB, MAX_CACHE_MB),
@@ -690,6 +720,15 @@ class SettingsRepository(context: Context) {
         _playerAacFirst.value = prefs.getBoolean(KEY_PLAYER_AAC_FIRST, false)
         _playerTunnel.value = prefs.getBoolean(KEY_PLAYER_TUNNEL, false)
         _playerBuffer.value = prefs.getInt(KEY_PLAYER_BUFFER, 1)
+        _playerPreload.value = prefs.getBoolean(KEY_PLAYER_PRELOAD, false)
+        _playerPreloadNext.value = prefs.getBoolean(KEY_PLAYER_PRELOAD_NEXT, false)
+        _playerPreloadThreads.value = prefs.getInt(KEY_PLAYER_PRELOAD_THREADS, DEFAULT_PRELOAD_THREADS)
+            .coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS)
+        _playerPreloadSeconds.value = prefs.getInt(KEY_PLAYER_PRELOAD_SECONDS, DEFAULT_PRELOAD_SECONDS)
+            .coerceIn(MIN_PRELOAD_SECONDS, MAX_PRELOAD_SECONDS)
+        _playerDecoderPrewarm.value = prefs.getBoolean(KEY_PLAYER_PREWARM, true)
+        _playerCacheMb.value = prefs.getInt(KEY_PLAYER_CACHE_MB, DEFAULT_CACHE_MB)
+            .coerceIn(MIN_CACHE_MB, MAX_CACHE_MB)
         _playerBackgroundPlay.value = prefs.getInt(KEY_PLAYER_BACKGROUND, BACKGROUND_OFF)
         _subtitleScale.value = prefs.getFloat(KEY_PLAYER_SUBTITLE_SCALE, 1.0f)
             .coerceIn(SUBTITLE_MIN_SCALE, SUBTITLE_MAX_SCALE)
@@ -732,19 +771,26 @@ class SettingsRepository(context: Context) {
         const val KEY_PLAYER_BUFFER = "player_buffer"
         // 预加载 / 缓存（仿 fongmi PreloadSetting）
         const val KEY_PLAYER_PREWARM = "player_decoder_prewarm"
+        const val KEY_PLAYER_PRELOAD = "player_preload"
         const val KEY_PLAYER_PRELOAD_NEXT = "player_preload_next"
+        const val KEY_PLAYER_PRELOAD_THREADS = "player_preload_threads"
         const val KEY_PLAYER_PRELOAD_SECONDS = "player_preload_seconds"
-        /** 预载时长范围（20–120 秒、步长 10，仿 fongmi PreloadSetting.MIN_TIME_SECONDS 等） */
+        /** 预载线程范围（1–10，默认 1，仿 fongmi PreloadSetting.getThreads） */
+        const val MIN_PRELOAD_THREADS = 1
+        const val MAX_PRELOAD_THREADS = 10
+        const val DEFAULT_PRELOAD_THREADS = 1
+        /** 预载时间范围（20–120 秒、步长 10，仿 fongmi PreloadSetting.MIN_TIME_SECONDS 等） */
         const val MIN_PRELOAD_SECONDS = 20
         const val MAX_PRELOAD_SECONDS = 120
         const val STEP_PRELOAD_SECONDS = 10
-        const val DEFAULT_PRELOAD_SECONDS = 60
+        const val DEFAULT_PRELOAD_SECONDS = 120
         const val KEY_PLAYER_CACHE_MB = "player_cache_mb"
-        /** 缓存上限默认值（MB）：照 fongmi 的单一旋钮思路，默认给到上限 4GB（只是上限，看多少占多少） */
-        const val DEFAULT_CACHE_MB = 4096
-        /** 缓存下限（MB）：照 fongmi，最小 128MB，不提供"关闭缓存" */
+        /** 预载容量默认值（MB）：对齐 fongmi PreloadSetting.getSizeMb 默认 128MB */
+        const val DEFAULT_CACHE_MB = 128
+        /** 预载容量下限（MB）：照 fongmi，最小 128MB，步进 128MB */
         const val MIN_CACHE_MB = 128
         const val MAX_CACHE_MB = 4096
+        const val STEP_CACHE_MB = 128
         /** 缓冲时间档位范围（1–10，仿 fongmi PlayerSetting.MIN_BUFFER/MAX_BUFFER） */
         const val MIN_BUFFER_TIER = 1
         const val MAX_BUFFER_TIER = 10
