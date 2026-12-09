@@ -1782,7 +1782,9 @@ object Players {
             // 解码器预热（仿 fongmi ExoUtil.buildRenderersFactory 的同名开关）：
             // 起播前把 MediaCodec 实例先建好，省掉首帧前的解码器初始化等待；设置里可关。
             .experimentalSetEnableMediaCodecVideoRendererPrewarming(
-                settings()?.playerDecoderPrewarm?.value ?: true,
+                // 两个开关都打开才预热（对齐 fongmi PreloadSetting.shouldPrewarmDecoder）
+                (settings()?.playerDecoderPrewarm?.value ?: true) &&
+                    (settings()?.playerPreloadNext?.value ?: true),
             )
             .setExtensionRendererMode(
                 when (decode) {

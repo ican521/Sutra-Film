@@ -214,17 +214,21 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             checked = preloadNext,
                             onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
                         )
-                        SwitchPreference(
-                            title = "解码器预热",
-                            summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
-                            checked = decoderPrewarm,
-                            onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
-                        )
+                        // 解码器预热只在「下一集预加载」打开时才出现（对齐 fongmi SettingPreloadFragment.setVisible）
+                        if (preloadNext) {
+                            SwitchPreference(
+                                title = "解码器预热",
+                                summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
+                                checked = decoderPrewarm,
+                                onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
+                            )
+                        }
                         // 预载时长（仿 fongmi PreloadSetting.getTimeSeconds）：直链源=下一集开头预加载秒数，
                         // 网盘/代理源=从播放头往后预取到段落盘的秒数
                         SliderPreference(
                             title = "预载时长",
                             summary = "直链源预存下一集开头、网盘/代理源预存当前位置之后，都是这么多秒；越大越占带宽，最多 128MB",
+                            valueText = "${preloadSeconds} 秒",
                             value = preloadSeconds.toFloat(),
                             valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
                                 SettingsRepository.MAX_PRELOAD_SECONDS.toFloat(),
