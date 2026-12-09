@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,30 +37,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.res.stringResource
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.BuildConfig
 import com.ican.tvplay.data.HomeLayoutSize
@@ -79,7 +72,6 @@ import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.defaultPosterColumns
 import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.components.tvCardEffect
-import com.ican.tvplay.ui.theme.SelectionFillAlpha
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.tv.material3.MaterialTheme
@@ -104,6 +96,14 @@ fun SettingsScreen(
     val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
     val configUrl by viewModel.configUrl.collectAsStateWithLifecycle()
+    // 接口配置摘要只显示 host，完整长链接放到弹窗里看
+    val configSummary = remember(configUrl) {
+        if (configUrl.isBlank()) {
+            "未配置"
+        } else {
+            android.net.Uri.parse(configUrl).host?.takeIf { it.isNotBlank() } ?: configUrl
+        }
+    }
     val siteName by viewModel.siteName.collectAsStateWithLifecycle()
     val currentSiteKey by viewModel.currentSiteKey.collectAsStateWithLifecycle()
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
@@ -207,8 +207,8 @@ fun SettingsScreen(
         item {
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
-                title = "导入配置",
-                summary = configUrl.ifEmpty { "未设置" },
+                title = "接口配置",
+                summary = configSummary,
                 onClick = { showConfigDialog = true },
             )
             ArrowPreference(
@@ -269,13 +269,14 @@ fun SettingsScreen(
             val defaultPosterPort = defaultPosterColumns(widthPort, homeLayoutSize)
             val defaultWideLand = defaultWideColumns(widthLand, homeLayoutSize)
             val defaultWidePort = defaultWideColumns(widthPort, homeLayoutSize)
-            val posterLandItems = columnOptions(defaultPosterLand)
-            val posterPortItems = columnOptions(defaultPosterPort)
-            val wideLandItems = columnOptions(defaultWideLand)
-            val widePortItems = columnOptions(defaultWidePort)
+            val posterLandItems = columnOptions(defaultPosterLand, posterColumnsLand)
+            val posterPortItems = columnOptions(defaultPosterPort, posterColumnsPort)
+            val wideLandItems = columnOptions(defaultWideLand, wideColumnsLand)
+            val widePortItems = columnOptions(defaultWidePort, wideColumnsPort)
 
             OverlayDropdownPreference(
                 title = "普通卡片列数（横屏）",
+                summary = "默认 = 按屏幕宽度自动（当前 $defaultPosterLand 列）",
                 items = posterLandItems,
                 selectedIndex = posterLandItems
                     .indexOf(posterColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
@@ -287,6 +288,7 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "普通卡片列数（竖屏）",
+                summary = "默认 = 按屏幕宽度自动（当前 $defaultPosterPort 列）",
                 items = posterPortItems,
                 selectedIndex = posterPortItems
                     .indexOf(posterColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
@@ -298,6 +300,7 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "宽卡列数（横屏）",
+                summary = "4:3 宽卡（爱刷/直播类）；默认 = 按屏幕宽度自动（当前 $defaultWideLand 列）",
                 items = wideLandItems,
                 selectedIndex = wideLandItems
                     .indexOf(wideColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
@@ -309,6 +312,7 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "宽卡列数（竖屏）",
+                summary = "4:3 宽卡（爱刷/直播类）；默认 = 按屏幕宽度自动（当前 $defaultWidePort 列）",
                 items = widePortItems,
                 selectedIndex = widePortItems
                     .indexOf(wideColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
@@ -361,6 +365,7 @@ fun SettingsScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "播放设置",
+                summary = "渲染、后台播放、预加载与缓存",
                 onClick = onPlaybackSettingsClick,
             )
         }
@@ -370,7 +375,7 @@ fun SettingsScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "备份数据",
-                summary = "保存到 鼠条备份（本机固定目录）",
+                summary = "保存到 /sdcard/鼠条备份（含每日自动备份、恢复前快照）",
                 onClick = {
                     if (!backupBusy) {
                         if (!com.ican.tvplay.data.BackupManager.storageReady()) {
@@ -426,7 +431,7 @@ fun SettingsScreen(
                 summary = "https://github.com/ican521/Sutra-Film",
                 onClick = { openLink(context, "https://github.com/ican521/Sutra-Film") },
             )
-            InfoRow("应用名称", "鼠条影视")
+            InfoRow("应用名称", stringResource(com.ican.tvplay.R.string.app_name))
             InfoRow("版本", BuildConfig.VERSION_NAME)
         }
         }
@@ -440,7 +445,11 @@ fun SettingsScreen(
         onConfirm = {
             viewModel.setConfigUrl(it)
             showConfigDialog = false
-            Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                if (it.isBlank()) "已清空配置" else "已保存",
+                Toast.LENGTH_SHORT,
+            ).show()
         },
         onDismiss = { showConfigDialog = false },
     )
@@ -482,7 +491,7 @@ fun SettingsScreen(
         val storageReady = com.ican.tvplay.data.BackupManager.storageReady()
         if (restoreList.isEmpty()) {
             Text(
-                text = if (storageReady) "鼠条备份 里还没有备份文件"
+                text = if (storageReady) "「鼠条备份」里还没有备份文件"
                 else "需要「所有文件访问」权限才能读取本机备份",
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 modifier = Modifier.padding(vertical = 12.dp),
@@ -511,9 +520,11 @@ fun SettingsScreen(
                         onClick = {
                             showRestoreList = false
                             scope.launch {
+                                // 先读出摘要再打开确认框，避免出现「摘要加载中」的误报
+                                val summary = com.ican.tvplay.data.BackupManager.peekFile(item.file)
                                 pendingRestoreUri = null
                                 pendingRestoreFile = item.file
-                                pendingRestoreSummary = com.ican.tvplay.data.BackupManager.peekFile(item.file)
+                                pendingRestoreSummary = summary
                             }
                         },
                         endActions = {
@@ -535,7 +546,9 @@ fun SettingsScreen(
             text = "从文件选择…",
             onClick = {
                 showRestoreList = false
-                restoreLauncher.launch(arrayOf("application/json", "*/*"))
+                restoreLauncher.launch(
+                    arrayOf("application/json", "application/octet-stream", "text/plain"),
+                )
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -656,8 +669,9 @@ private fun openLink(context: android.content.Context, url: String) {
     }
 }
 
-/** 导入配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
- *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。 */
+/** 接口配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
+ *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。
+ *  链接先 trim；非空必须 http/https 开头，空串 = 清空配置。 */
 @Composable
 private fun ConfigImportDialog(
     show: Boolean,
@@ -666,9 +680,11 @@ private fun ConfigImportDialog(
     onDismiss: () -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl) }
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     MiuixBottomSheetDialog(
         show = show,
-        title = "导入配置",
+        title = "接口配置",
         onDismiss = onDismiss,
     ) {
         top.yukonga.miuix.kmp.basic.TextField(
@@ -679,6 +695,17 @@ private fun ConfigImportDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        Row(
+            horizontalArrangement = Arrangement.End,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            top.yukonga.miuix.kmp.basic.TextButton(
+                text = "从剪贴板粘贴",
+                onClick = {
+                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { url = it }
+                },
+            )
+        }
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
@@ -691,7 +718,15 @@ private fun ConfigImportDialog(
             Spacer(Modifier.width(Spacing.dialogButtonGap))
             top.yukonga.miuix.kmp.basic.TextButton(
                 text = "确认",
-                onClick = { onConfirm(url) },
+                onClick = {
+                    val text = url.trim()
+                    if (text.isNotEmpty() && !text.startsWith("http://") && !text.startsWith("https://")) {
+                        // 不合格链接不关闭弹窗，让用户直接改
+                        Toast.makeText(context, "链接需以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show()
+                    } else {
+                        onConfirm(text)
+                    }
+                },
                 modifier = Modifier.weight(1f),
                 colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
             )
@@ -891,12 +926,14 @@ private fun FavoriteSyncDialog(
 
 /**
  * 「普通卡片列数」/「宽卡列数」的候选列表：首项固定「默认」（自动按屏幕宽度算），
- * 其余为默认值上下各 3 档，最小 2 列。
+ * 其余为默认值上下各 3 档，最小 2 列；已存值若不在该区间也并进来，避免下拉显示「默认」但其实仍生效。
  */
-private fun columnOptions(default: Int): List<String> {
+private fun columnOptions(default: Int, current: Int?): List<String> {
     val from = (default - 3).coerceAtLeast(2)
     val to = default + 3
-    return listOf("默认") + (from..to).map { it.toString() }
+    val values = (from..to).toMutableSet()
+    current?.let { values.add(it) }
+    return listOf("默认") + values.sorted().map { it.toString() }
 }
 
 
