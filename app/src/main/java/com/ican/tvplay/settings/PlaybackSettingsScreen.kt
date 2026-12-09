@@ -227,7 +227,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             onCheckedChange = { viewModel.setPlayerPreload(it) },
                         )
                         if (preload) {
-                            // 以下四项是 EXO 专属（对齐 fongmi SettingPreloadFragment 的 visible 逻辑）
+                            // 以下两项是 EXO 专属（对齐 fongmi SettingPreloadFragment 的 visible 逻辑）
                             if (exo) {
                                 SwitchPreference(
                                     title = "预载下集",
@@ -244,27 +244,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                         onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
                                     )
                                 }
-                                // 预载容量（仿 fongmi PreloadSetting.getSizeBytes）：128–4096MB、步进 128
-                                SliderPreference(
-                                    title = "预载容量",
-                                    summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
-                                    valueText = "${cacheMb}MB",
-                                    value = cacheMb.toFloat(),
-                                    valueRange = SettingsRepository.MIN_CACHE_MB.toFloat() ..
-                                        SettingsRepository.MAX_CACHE_MB.toFloat(),
-                                    steps = (SettingsRepository.MAX_CACHE_MB - SettingsRepository.MIN_CACHE_MB) /
-                                        SettingsRepository.STEP_CACHE_MB - 1,
-                                    onValueChange = { raw ->
-                                        val mb = ((raw.toInt() / SettingsRepository.STEP_CACHE_MB) *
-                                            SettingsRepository.STEP_CACHE_MB)
-                                            .coerceIn(SettingsRepository.MIN_CACHE_MB, SettingsRepository.MAX_CACHE_MB)
-                                        if (mb != cacheMb) {
-                                            viewModel.setPlayerCacheMb(mb)
-                                            // 没有播放器在用时立刻按新上限重建；正在播则等退出播放页再生效
-                                            PlaybackCache.onLimitChanged(context, mb)
-                                        }
-                                    },
-                                )
                             }
                             // 预载时间（仿 fongmi PreloadSetting.getTimeSeconds）：当前集磁盘预载 / MPV 磁盘缓存
                             SliderPreference(
@@ -279,6 +258,29 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
                             )
                         }
+                        // 预载容量（仿 fongmi PreloadSetting.getSizeBytes）：128–4096MB、步进 128。
+                        // 不放在「预载」总开关里：它同时是网盘段落盘与 EXO 播放缓存的上限，
+                        // 总开关只关“提前预载”，播放时的按需缓存仍受它约束，关掉后也要能调。
+                        SliderPreference(
+                            title = "预载容量",
+                            summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
+                            valueText = "${cacheMb}MB",
+                            value = cacheMb.toFloat(),
+                            valueRange = SettingsRepository.MIN_CACHE_MB.toFloat() ..
+                                SettingsRepository.MAX_CACHE_MB.toFloat(),
+                            steps = (SettingsRepository.MAX_CACHE_MB - SettingsRepository.MIN_CACHE_MB) /
+                                SettingsRepository.STEP_CACHE_MB - 1,
+                            onValueChange = { raw ->
+                                val mb = ((raw.toInt() / SettingsRepository.STEP_CACHE_MB) *
+                                    SettingsRepository.STEP_CACHE_MB)
+                                    .coerceIn(SettingsRepository.MIN_CACHE_MB, SettingsRepository.MAX_CACHE_MB)
+                                if (mb != cacheMb) {
+                                    viewModel.setPlayerCacheMb(mb)
+                                    // 没有播放器在用时立刻按新上限重建；正在播则等退出播放页再生效
+                                    PlaybackCache.onLimitChanged(context, mb)
+                                }
+                            },
+                        )
                         // 缓冲时间（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
                         OverlayDropdownPreference(
                             title = "缓冲时间",
