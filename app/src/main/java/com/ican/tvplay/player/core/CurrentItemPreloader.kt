@@ -19,7 +19,8 @@ import java.util.concurrent.Executors
  * 本项目依赖的 media3 1.11.1 已无 DiskPreloadManager，改用同包的 [PreCacheHelper]：
  * 指定「起点 + 时长」把这一段读进 [PlaybackCache]，由 Players 在播放位置越过窗口一半或拖动时重建。
  *
- * 线程数由设置「预载线程」控制（fongmi PreloadSetting.getThreads）：下载任务跑在固定大小线程池里。
+ * 线程数固定单线程：本项目 media3 1.11.1 的 [PreCacheHelper] 一次只提交一个下载任务，
+ * 传多大的线程池都不会真正并行，所以不再暴露「预载线程」设置。
  * 本机代理源不预载（每次请求重新转存，写入的分片和播放读到的不是同一份数据）。
  */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -54,7 +55,6 @@ object CurrentItemPreloader {
         cacheMb: Int,
         startPositionMs: Long,
         seconds: Int,
-        threads: Int,
     ) {
         if (url.isBlank() || seconds <= 0) {
             stop()
@@ -73,7 +73,7 @@ object CurrentItemPreloader {
         runCatching {
             val ht = HandlerThread("current-preload").apply { start() }
             val looper = ht.looper
-            val exec = Executors.newFixedThreadPool(threads.coerceIn(1, 10)) { r ->
+            val exec = Executors.newSingleThreadExecutor { r ->
                 Thread(r, "current-preload-dl").apply { isDaemon = true }
             }
             // PreCacheHelper 内部会自己包 CacheDataSource（写入），这里给上游 OkHttp 即可
@@ -95,7 +95,7 @@ object CurrentItemPreloader {
             looperThread = ht
             executor = exec
             sessionKey = key
-            Log.i(TAG, "start key=$key pos=$startPositionMs sec=$seconds threads=$threads")
+            Log.i(TAG, "start key=$key pos=$startPositionMs sec=$seconds")
         }.onFailure {
             Log.w(TAG, "start failed", it)
             stop()

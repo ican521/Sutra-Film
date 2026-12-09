@@ -2036,9 +2036,8 @@ object Players {
             return
         }
         if (!p.playWhenReady) return
-        val threads = s.playerPreloadThreads.value
         val pos = p.currentPosition.coerceAtLeast(0L)
-        val key = "${spec.url}|$sec|$threads"
+        val key = "${spec.url}|$sec"
         val windowMs = sec * 1000L
         val needRestart = !currentPreloadActive || key != currentPreloadKey ||
             pos < currentPreloadPos || pos > currentPreloadPos + windowMs / 2
@@ -2051,7 +2050,6 @@ object Players {
                 cacheMb = s.playerCacheMb.value,
                 startPositionMs = pos,
                 seconds = sec,
-                threads = threads,
             )
             currentPreloadKey = key
             currentPreloadPos = pos

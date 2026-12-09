@@ -672,7 +672,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     // 预加载 / 缓存（仿 fongmi PreloadSetting）
     val playerPreload: StateFlow<Boolean> = settings.playerPreload
     val playerPreloadNext: StateFlow<Boolean> = settings.playerPreloadNext
-    val playerPreloadThreads: StateFlow<Int> = settings.playerPreloadThreads
     val playerDecoderPrewarm: StateFlow<Boolean> = settings.playerDecoderPrewarm
     val playerCacheMb: StateFlow<Int> = settings.playerCacheMb
     /** 预载时间 20–120 秒（仿 fongmi PreloadSetting.getTimeSeconds） */
@@ -711,7 +710,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerTunnel(enabled: Boolean) = settings.setPlayerTunnel(enabled)
     fun setPlayerPreload(enabled: Boolean) = settings.setPlayerPreload(enabled)
     fun setPlayerPreloadNext(enabled: Boolean) = settings.setPlayerPreloadNext(enabled)
-    fun setPlayerPreloadThreads(threads: Int) = settings.setPlayerPreloadThreads(threads)
     fun setPlayerPreloadSeconds(seconds: Int) = settings.setPlayerPreloadSeconds(seconds)
     fun setPlayerDecoderPrewarm(enabled: Boolean) = settings.setPlayerDecoderPrewarm(enabled)
     fun setPlayerCacheMb(mb: Int) = settings.setPlayerCacheMb(mb)

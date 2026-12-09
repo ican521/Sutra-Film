@@ -70,7 +70,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     // 预加载 / 缓存（仿 fongmi PreloadSetting）
     val preload by viewModel.playerPreload.collectAsStateWithLifecycle()
     val preloadNext by viewModel.playerPreloadNext.collectAsStateWithLifecycle()
-    val preloadThreads by viewModel.playerPreloadThreads.collectAsStateWithLifecycle()
     val decoderPrewarm by viewModel.playerDecoderPrewarm.collectAsStateWithLifecycle()
     val cacheMb by viewModel.playerCacheMb.collectAsStateWithLifecycle()
     // 预载时间（仿 fongmi PreloadSetting.getTimeSeconds 的 20–120 秒档）
@@ -245,18 +244,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                         onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
                                     )
                                 }
-                                // 预载线程（仿 fongmi PreloadSetting.getThreads）：当前集磁盘预载并发线程数
-                                SliderPreference(
-                                    title = "预载线程",
-                                    summary = "当前集磁盘预载的并发线程数，越大越抢带宽",
-                                    valueText = "${preloadThreads} 线程",
-                                    value = preloadThreads.toFloat(),
-                                    valueRange = SettingsRepository.MIN_PRELOAD_THREADS.toFloat() ..
-                                        SettingsRepository.MAX_PRELOAD_THREADS.toFloat(),
-                                    steps = SettingsRepository.MAX_PRELOAD_THREADS -
-                                        SettingsRepository.MIN_PRELOAD_THREADS - 1,
-                                    onValueChange = { viewModel.setPlayerPreloadThreads(it.toInt()) },
-                                )
                                 // 预载容量（仿 fongmi PreloadSetting.getSizeBytes）：128–4096MB、步进 128
                                 SliderPreference(
                                     title = "预载容量",

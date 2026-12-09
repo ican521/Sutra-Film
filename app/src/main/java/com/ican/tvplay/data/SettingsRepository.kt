@@ -368,22 +368,6 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 预载线程 1–10（仿 fongmi PreloadSetting.getThreads，默认 1）：
-     * 当前集磁盘预载的并发下载线程数。
-     */
-    private val _playerPreloadThreads = MutableStateFlow(
-        prefs.getInt(KEY_PLAYER_PRELOAD_THREADS, DEFAULT_PRELOAD_THREADS)
-            .coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS),
-    )
-    val playerPreloadThreads: StateFlow<Int> = _playerPreloadThreads.asStateFlow()
-
-    fun setPlayerPreloadThreads(threads: Int) {
-        val value = threads.coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS)
-        prefs.edit().putInt(KEY_PLAYER_PRELOAD_THREADS, value).apply()
-        _playerPreloadThreads.value = value
-    }
-
-    /**
      * 预载下集（仿 fongmi PreloadSetting.isNextEpisodeEnabled，默认关）：
      * 播放中把下一集开头 10 秒提前灌进磁盘缓存，切集时直接读盘出画。
      * 仅在总开关开启、且内核为 EXO 时生效。
@@ -722,8 +706,6 @@ class SettingsRepository(context: Context) {
         _playerBuffer.value = prefs.getInt(KEY_PLAYER_BUFFER, 1)
         _playerPreload.value = prefs.getBoolean(KEY_PLAYER_PRELOAD, false)
         _playerPreloadNext.value = prefs.getBoolean(KEY_PLAYER_PRELOAD_NEXT, false)
-        _playerPreloadThreads.value = prefs.getInt(KEY_PLAYER_PRELOAD_THREADS, DEFAULT_PRELOAD_THREADS)
-            .coerceIn(MIN_PRELOAD_THREADS, MAX_PRELOAD_THREADS)
         _playerPreloadSeconds.value = prefs.getInt(KEY_PLAYER_PRELOAD_SECONDS, DEFAULT_PRELOAD_SECONDS)
             .coerceIn(MIN_PRELOAD_SECONDS, MAX_PRELOAD_SECONDS)
         _playerDecoderPrewarm.value = prefs.getBoolean(KEY_PLAYER_PREWARM, true)
@@ -773,12 +755,7 @@ class SettingsRepository(context: Context) {
         const val KEY_PLAYER_PREWARM = "player_decoder_prewarm"
         const val KEY_PLAYER_PRELOAD = "player_preload"
         const val KEY_PLAYER_PRELOAD_NEXT = "player_preload_next"
-        const val KEY_PLAYER_PRELOAD_THREADS = "player_preload_threads"
         const val KEY_PLAYER_PRELOAD_SECONDS = "player_preload_seconds"
-        /** 预载线程范围（1–10，默认 1，仿 fongmi PreloadSetting.getThreads） */
-        const val MIN_PRELOAD_THREADS = 1
-        const val MAX_PRELOAD_THREADS = 10
-        const val DEFAULT_PRELOAD_THREADS = 1
         /** 预载时间范围（20–120 秒、步长 10，仿 fongmi PreloadSetting.MIN_TIME_SECONDS 等） */
         const val MIN_PRELOAD_SECONDS = 20
         const val MAX_PRELOAD_SECONDS = 120
