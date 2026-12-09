@@ -2,7 +2,6 @@ package com.ican.tvplay.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import android.content.res.Configuration
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -96,15 +94,6 @@ fun SettingsScreen(
     val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
     val configUrl by viewModel.configUrl.collectAsStateWithLifecycle()
-    val configHistory by viewModel.configHistory.collectAsStateWithLifecycle()
-    // 接口配置摘要只显示 host，完整长链接放到弹窗里看
-    val configSummary = remember(configUrl) {
-        if (configUrl.isBlank()) {
-            "未配置"
-        } else {
-            android.net.Uri.parse(configUrl).host?.takeIf { it.isNotBlank() } ?: configUrl
-        }
-    }
     val siteName by viewModel.siteName.collectAsStateWithLifecycle()
     val currentSiteKey by viewModel.currentSiteKey.collectAsStateWithLifecycle()
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
@@ -209,7 +198,7 @@ fun SettingsScreen(
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "接口配置",
-                summary = configSummary,
+                summary = configUrl.ifEmpty { "未设置" },
                 onClick = { showConfigDialog = true },
             )
             ArrowPreference(
@@ -443,17 +432,11 @@ fun SettingsScreen(
     ConfigImportDialog(
         show = showConfigDialog,
         initialUrl = configUrl,
-        history = configHistory,
         onConfirm = {
             viewModel.setConfigUrl(it)
             showConfigDialog = false
-            Toast.makeText(
-                context,
-                if (it.isBlank()) "已清空配置" else "已保存",
-                Toast.LENGTH_SHORT,
-            ).show()
+            Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
         },
-        onRemoveHistory = { viewModel.removeConfigHistory(it) },
         onDismiss = { showConfigDialog = false },
     )
 
@@ -676,25 +659,19 @@ private fun openLink(context: android.content.Context, url: String) {
     }
 }
 
-/** 接口配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
- *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。
- *  链接先 trim；非空必须 http/https 开头，空串 = 清空配置。
- *  [history] 为最近使用过的链接（最新在前）：点击即切换，右侧可删除，当前项标「当前使用」。 */
+/** 导入配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
+ *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。 */
 @Composable
 private fun ConfigImportDialog(
     show: Boolean,
     initialUrl: String,
-    history: List<String>,
     onConfirm: (String) -> Unit,
-    onRemoveHistory: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl) }
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     MiuixBottomSheetDialog(
         show = show,
-        title = "接口配置",
+        title = "导入配置",
         onDismiss = onDismiss,
     ) {
         top.yukonga.miuix.kmp.basic.TextField(
@@ -705,67 +682,6 @@ private fun ConfigImportDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(
-            horizontalArrangement = Arrangement.End,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            top.yukonga.miuix.kmp.basic.TextButton(
-                text = "从剪贴板粘贴",
-                onClick = {
-                    clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { url = it }
-                },
-            )
-        }
-        if (history.isNotEmpty()) {
-            Text(
-                text = "最近使用",
-                style = MaterialTheme.typography.bodySmall,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(top = Spacing.settingSummaryTopGap),
-            )
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = Spacing.configHistoryMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-            ) {
-                history.forEach { entry ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onConfirm(entry) }
-                            .padding(vertical = Spacing.dialogItemGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = entry,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MiuixTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (entry == initialUrl.trim()) {
-                            Spacer(Modifier.width(Spacing.titleContentGap))
-                            Text(
-                                text = "当前使用",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MiuixTheme.colorScheme.primary,
-                            )
-                        }
-                        Spacer(Modifier.width(Spacing.titleToValueGap))
-                        IconButton(onClick = { onRemoveHistory(entry) }) {
-                            Icon(
-                                imageVector = AppIcons.Delete,
-                                contentDescription = "删除这条配置",
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
@@ -778,15 +694,7 @@ private fun ConfigImportDialog(
             Spacer(Modifier.width(Spacing.dialogButtonGap))
             top.yukonga.miuix.kmp.basic.TextButton(
                 text = "确认",
-                onClick = {
-                    val text = url.trim()
-                    if (text.isNotEmpty() && !text.startsWith("http://") && !text.startsWith("https://")) {
-                        // 不合格链接不关闭弹窗，让用户直接改
-                        Toast.makeText(context, "链接需以 http:// 或 https:// 开头", Toast.LENGTH_SHORT).show()
-                    } else {
-                        onConfirm(text)
-                    }
-                },
+                onClick = { onConfirm(url) },
                 modifier = Modifier.weight(1f),
                 colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
             )

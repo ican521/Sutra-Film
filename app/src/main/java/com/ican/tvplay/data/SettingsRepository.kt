@@ -181,12 +181,10 @@ class SettingsRepository(context: Context) {
     val configUrl: StateFlow<String> = _configUrl.asStateFlow()
 
     fun setConfigUrl(url: String) {
-        val value = url.trim()
-        prefs.edit().putString(KEY_CONFIG_URL, value).apply()
-        _configUrl.value = value
-        recordConfigHistory(value)
+        prefs.edit().putString(KEY_CONFIG_URL, url).apply()
+        _configUrl.value = url
         // 换配置时同步给 jar 会读取的宿主库（Config 表），保持与峰米一致
-        HostDbCompat.syncAsync(appContext, value)
+        HostDbCompat.syncAsync(appContext, url)
     }
 
     /** 用户手动选择的站点 key；空表示按默认策略自动选择 */
@@ -646,33 +644,6 @@ class SettingsRepository(context: Context) {
         _searchHistory.value = updated
     }
 
-    // ---- 配置历史（最近使用过的接口链接，最新在前，最多 8 条）----
-    // 注意：必须声明在 historyJson 之后，否则初始化时会因 historyJson 尚未赋值而 NPE
-    private val _configHistory = MutableStateFlow(
-        runCatching { decodeSearchHistory(prefs.getString(KEY_CONFIG_HISTORY, null)) }
-            .getOrDefault(emptyList()),
-    )
-    val configHistory: StateFlow<List<String>> = _configHistory.asStateFlow()
-
-    /** 记录一次成功保存的配置链接：去重、跳过空串、最新置顶、超出上限删最旧 */
-    private fun recordConfigHistory(url: String) {
-        val value = url.trim()
-        if (value.isEmpty()) return
-        val updated = _configHistory.value.filter { it != value }.toMutableList()
-        updated.add(0, value)
-        if (updated.size > MAX_CONFIG_HISTORY) updated.removeAt(MAX_CONFIG_HISTORY)
-        prefs.edit().putString(KEY_CONFIG_HISTORY, encodeSearchHistory(updated)).apply()
-        _configHistory.value = updated
-    }
-
-    fun removeConfigHistory(url: String) {
-        val value = url.trim()
-        if (value.isEmpty()) return
-        val updated = _configHistory.value.filter { it != value }
-        prefs.edit().putString(KEY_CONFIG_HISTORY, encodeSearchHistory(updated)).apply()
-        _configHistory.value = updated
-    }
-
     // ---- 热搜词缓存（fongmi Setting.hot：先读缓存立即展示，网络刷新成功后回写）----
 
     private val _hotWordsJson = MutableStateFlow(prefs.getString(KEY_HOT, null).orEmpty())
@@ -708,9 +679,6 @@ class SettingsRepository(context: Context) {
             )
         }.getOrDefault(SearchCardStyle.POSTER)
         _configUrl.value = prefs.getString(KEY_CONFIG_URL, null).orEmpty()
-        _configHistory.value = runCatching {
-            decodeSearchHistory(prefs.getString(KEY_CONFIG_HISTORY, null))
-        }.getOrDefault(emptyList())
         _siteKey.value = prefs.getString(KEY_SITE_KEY, null).orEmpty()
         _playerSpeed.value = prefs.getFloat(KEY_PLAYER_SPEED, 1.0f)
         _playerScale.value = prefs.getString(KEY_PLAYER_SCALE, null).orEmpty()
@@ -749,8 +717,6 @@ class SettingsRepository(context: Context) {
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"
-        const val KEY_CONFIG_HISTORY = "config_history"
-        const val MAX_CONFIG_HISTORY = 8
         const val KEY_SITE_KEY = "site_key"
         const val KEY_SITE_SEARCHABLE_PREFIX = "site_searchable_"
         const val KEY_SITE_CHANGEABLE_PREFIX = "site_changeable_"
