@@ -6435,11 +6435,17 @@ private fun LineSlider(
                 .background(Color(0x44FFFFFF), CircleShape),
         )
         // 缓冲轨道：与 fongmi / media3 同语义——单段，从起点连续画到「当前位置 + 已缓冲时长」，
-        // 不区分磁盘缓存分布，往回拖时这段会随播放点收回
+        // 不区分磁盘缓存分布。seek 回片头时这段会收回、重新缓冲时再长出来，
+        // 两个方向都走 180ms 动画：往右平滑生长、往回收缩，避免瞬间闪现
+        val animatedBuffer by animateFloatAsState(
+            targetValue = buffered.coerceIn(0f, 1f),
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "bufferedWidth",
+        )
         Box(
             Modifier
                 .align(Alignment.CenterStart)
-                .fillMaxWidth(buffered.coerceIn(0f, 1f))
+                .fillMaxWidth(animatedBuffer)
                 .height(4.dp)
                 .background(Color(0x99FFFFFF), CircleShape),
         )
