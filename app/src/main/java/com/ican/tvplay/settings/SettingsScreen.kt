@@ -318,7 +318,7 @@ fun SettingsScreen(
             val periodValues = listOf(3, 0, 1, 2)
             OverlayDropdownPreference(
                 title = "追番更新检测",
-                summary = "检测收藏剧集是否还有没看到的最新一集",
+                summary = "检测收藏视频是否看到最新一集",
                 items = listOf("关闭", "每次启动", "每天", "每周"),
                 selectedIndex = periodValues.indexOf(favoriteUpdatePeriod).coerceAtLeast(0),
                 onSelectedIndexChange = { index ->
@@ -335,7 +335,7 @@ fun SettingsScreen(
                 summary = if (updateCheckOff) {
                     "追番更新检测已关闭，弹窗不会触发"
                 } else {
-                    "追番更新里设置了周几更新的剧，到那天按这里的频率弹出提醒"
+                    "提醒当天更新了哪些视频（更新日在追番更新页设置）"
                 },
                 enabled = !updateCheckOff,
                 items = listOf("关闭", "每次启动", "每天"),
