@@ -357,5 +357,5 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     }
 }
 
-/** 缓冲时间下拉文案：1~10 档，与 Players.BufferTier 的 1–10 一一对应 */
-private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "×$it" }
+/** 缓冲倍率下拉文案：1~10 倍，与 Players.BufferTier 的 1–10 一一对应 */
+private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "${it}倍" }
