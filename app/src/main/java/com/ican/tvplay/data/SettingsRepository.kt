@@ -399,7 +399,7 @@ class SettingsRepository(context: Context) {
     }
 
     /**
-     * 预载容量（MB，仿 fongmi PreloadSetting.getSizeBytes）：最小 128MB、步进 128MB、默认 128MB。
+     * 缓存上限（MB，语义来自 fongmi PreloadSetting.getSizeBytes）：最小 128MB、步进 128MB、默认 128MB。
      * 同时是 EXO 播放缓存与网盘/代理源段落盘的上限；实际可用值还会被「剩余空间 80%」压一次，
      * 见 PlaybackCache.limitBytes。
      */
@@ -762,9 +762,9 @@ class SettingsRepository(context: Context) {
         const val STEP_PRELOAD_SECONDS = 10
         const val DEFAULT_PRELOAD_SECONDS = 120
         const val KEY_PLAYER_CACHE_MB = "player_cache_mb"
-        /** 预载容量默认值（MB）：对齐 fongmi PreloadSetting.getSizeMb 默认 128MB */
+        /** 缓存上限默认值（MB）：对齐 fongmi PreloadSetting.getSizeMb 默认 128MB */
         const val DEFAULT_CACHE_MB = 128
-        /** 预载容量下限（MB）：照 fongmi，最小 128MB，步进 128MB */
+        /** 缓存上限下限（MB）：照 fongmi，最小 128MB，步进 128MB */
         const val MIN_CACHE_MB = 128
         const val MAX_CACHE_MB = 4096
         const val STEP_CACHE_MB = 128

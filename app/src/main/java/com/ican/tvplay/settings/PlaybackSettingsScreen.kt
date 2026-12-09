@@ -258,11 +258,11 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
                             )
                         }
-                        // 预载容量（仿 fongmi PreloadSetting.getSizeBytes）：128–4096MB、步进 128。
-                        // 不放在「预载」总开关里：它同时是网盘段落盘与 EXO 播放缓存的上限，
-                        // 总开关只关“提前预载”，播放时的按需缓存仍受它约束，关掉后也要能调。
+                        // 缓存上限：沿用 fongmi 预载容量的语义（128–4096MB、步进 128），
+                        // 但它是网盘段落盘与 EXO 播放缓存共用的磁盘上限，不只是一个预载参数，
+                        // 所以不放在「预载」总开关里，关掉后也要能调。
                         SliderPreference(
-                            title = "预载容量",
+                            title = "缓存上限",
                             summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
                             valueText = "${cacheMb}MB",
                             value = cacheMb.toFloat(),
