@@ -231,14 +231,14 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 SettingsRepository.STEP_PRELOAD_SECONDS - 1,
                             onValueChange = { viewModel.setPlayerPreloadSeconds(it.toInt()) },
                         )
-                        // 缓冲时间（仿 fongmi BufferDialog）：1 档对应 30 秒基础缓冲时长，10 档最耐断网
-                        SliderPreference(
+                        // 缓冲时间（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
+                        OverlayDropdownPreference(
                             title = "缓冲时间",
-                            summary = "缓冲时长约 ${bufferTier * BASE_BUFFER_SECONDS} 秒；档位越高越耐断网，内存占用也越大",
-                            value = bufferTier.toFloat(),
-                            valueRange = SettingsRepository.MIN_BUFFER_TIER.toFloat() .. SettingsRepository.MAX_BUFFER_TIER.toFloat(),
-                            steps = SettingsRepository.MAX_BUFFER_TIER - SettingsRepository.MIN_BUFFER_TIER - 1,
-                            onValueChange = { viewModel.setPlayerBuffer(it.toInt()) },
+                            items = BUFFER_LABELS,
+                            selectedIndex = bufferTier - SettingsRepository.MIN_BUFFER_TIER,
+                            onSelectedIndexChange = { index ->
+                                viewModel.setPlayerBuffer(index + SettingsRepository.MIN_BUFFER_TIER)
+                            },
                         )
                         OverlayDropdownPreference(
                             title = "播放缓存",
@@ -327,8 +327,8 @@ private val CACHE_LABELS = CACHE_OPTIONS.map { mb ->
     if (mb >= 1024) "${mb / 1024}GB" else "${mb}MB"
 }
 
-/** 缓冲基础时长（秒）：1 档对应的默认缓冲时长，与 Players.buildDelegate 的 30 秒口径一致 */
-private const val BASE_BUFFER_SECONDS = 30
+/** 缓冲时间下拉文案：1~10 档，与 Players.BufferTier 的 1–10 一一对应 */
+private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "$it 档" }
 
 /** 设置值 → 下拉下标：命中档位取下标，非标准值取不超过它的最大档位（避免显示错位） */
 private fun cacheIndex(mb: Int): Int {
