@@ -35,8 +35,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.ican.tvplay.data.BACKGROUND_OFF
+import com.ican.tvplay.data.BACKGROUND_ON
 import com.ican.tvplay.data.BACKGROUND_PIP
 import com.ican.tvplay.data.SettingsRepository
+import com.ican.tvplay.data.remote.SegmentCache
 import com.ican.tvplay.player.core.PlaybackCache
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.SettingsViewModel
@@ -55,7 +57,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 播放设置页（设置页「播放设置」入口进入）。
  * 视频渲染（TextureView / SurfaceView）+ 输出设置两项（照 fongmi 输出设置挑的）：
- * AAC 优先（默认关）、隧道模式（默认关，仅 Surface）+ 后台播放（关闭 / 画中画）。
+ * AAC 优先（默认关）、隧道模式（默认关，仅 Surface）+ 后台播放（关闭 / 后台续播 / 画中画）。
  * 后续内核/解码等播放参数也归到这里，不再散落在播放页弹窗。
  */
 @Composable
@@ -73,14 +75,15 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val preloadSeconds by viewModel.playerPreloadSeconds.collectAsStateWithLifecycle()
     // 缓冲时间（仿 fongmi PlayerSetting.getBuffer 的 1–10 档）
     val bufferTier by viewModel.playerBuffer.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var usedMb by remember { mutableIntStateOf(0) }
     // 进页面刷一次占用；调大/调小缓存后重新读（新容量要等真正的 SimpleCache 实例重建才生效）
+    // 播放缓存与网盘/代理段落缓存是两套，这里合计展示
     LaunchedEffect(cacheMb) {
-        usedMb = (PlaybackCache.usedBytes() / (1024L * 1024L)).toInt()
+        usedMb = ((PlaybackCache.usedBytes() + SegmentCache.usedBytes(context)) / (1024L * 1024L)).toInt()
     }
     val surface = render == SettingsRepository.RENDER_SURFACE
     val barColor = MiuixTheme.colorScheme.surface
-    val context = LocalContext.current
 
     Scaffold(
         modifier = Modifier
@@ -158,28 +161,32 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         OverlayDropdownPreference(
                             title = "后台播放",
-                            summary = if (backgroundPlay == BACKGROUND_OFF) {
-                                "退出播放页即停止"
-                            } else {
-                                "切后台自动小窗继续播放"
+                            summary = when (backgroundPlay) {
+                                BACKGROUND_OFF -> "退出播放页即停止"
+                                BACKGROUND_ON -> "切后台继续播放，通知栏提供控制"
+                                else -> "全屏播放时切后台自动进入画中画"
                             },
-                            items = listOf("关闭", "画中画"),
-                            selectedIndex = if (backgroundPlay == BACKGROUND_OFF) 0 else 1,
+                            items = listOf("关闭", "后台续播", "画中画"),
+                            selectedIndex = when (backgroundPlay) {
+                                BACKGROUND_OFF -> 0
+                                BACKGROUND_ON -> 1
+                                else -> 2
+                            },
                             onSelectedIndexChange = { index ->
-                                when (index) {
-                                    0 -> viewModel.setPlayerBackgroundPlay(BACKGROUND_OFF)
-                                    else -> {
-                                        viewModel.setPlayerBackgroundPlay(BACKGROUND_PIP)
-                                        // Android 13+ 需要运行时通知权限，后台续播的通知栏控制才显示
-                                        if (Build.VERSION.SDK_INT >= 33) {
-                                            (context as? android.app.Activity)?.let { act ->
-                                                androidx.core.app.ActivityCompat.requestPermissions(
-                                                    act,
-                                                    arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
-                                                    1001,
-                                                )
-                                            }
-                                        }
+                                val mode = when (index) {
+                                    0 -> BACKGROUND_OFF
+                                    1 -> BACKGROUND_ON
+                                    else -> BACKGROUND_PIP
+                                }
+                                viewModel.setPlayerBackgroundPlay(mode)
+                                // Android 13+ 需要运行时通知权限，后台续播/画中画的通知栏控制才显示
+                                if (mode != BACKGROUND_OFF && Build.VERSION.SDK_INT >= 33) {
+                                    (context as? android.app.Activity)?.let { act ->
+                                        androidx.core.app.ActivityCompat.requestPermissions(
+                                            act,
+                                            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+                                            1001,
+                                        )
                                     }
                                 }
                             },
@@ -227,7 +234,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         // 网盘/代理源=从播放头往后预取到段落盘的秒数
                         SliderPreference(
                             title = "预载时长",
-                            summary = "直链源预存下一集开头、网盘/代理源预存当前位置之后，都是这么多秒；越大越占带宽，最多 128MB",
+                            summary = "直链源预存下一集开头、网盘/代理源预存当前位置之后，都是这么多秒；越大越占带宽，网盘/代理源单次预取最多 128MB",
                             valueText = "${preloadSeconds} 秒",
                             value = preloadSeconds.toFloat(),
                             valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
@@ -247,7 +254,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         )
                         OverlayDropdownPreference(
                             title = "播放缓存",
-                            summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB，看过的片段回看直接读盘",
+                            summary = "已用 ${usedMb}MB（播放缓存 + 网盘缓存合计）/ 各盘上限 ${cacheMb}MB，看过的片段回看直接读盘",
                             items = CACHE_LABELS,
                             selectedIndex = cacheIndex(cacheMb),
                             onSelectedIndexChange = { index ->
@@ -260,7 +267,8 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         // 清缓存不弹二次确认：这里的东西随时能重新缓存，弹窗反而是多余一步
                         ArrowPreference(
                             title = "清除缓存",
-                            summary = "立即删除已缓存的视频片段（当前占用 ${usedMb}MB）",
+                            summary = "立即删除已缓存的视频片段（当前占用 ${usedMb}MB，播放中不可清理）",
+                            enabled = Players.player == null,
                             onClick = {
                                 // 播放中释放 SimpleCache 会让正在读写的分片报错，等退出播放页再清
                                 if (Players.player != null) {
@@ -309,8 +317,8 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                             )
                             Text(
-                                text = "后台播放：关闭时退出播放页就停；选画中画后全屏播放切到后台会自动缩成小窗继续播，" +
-                                    "通知栏同时出现播放控制（Android 13+ 需要通知权限）。",
+                                text = "后台播放：关闭时退出播放页就停；选后台续播后切到后台仍继续播，通知栏提供控制；" +
+                                    "选画中画则在全屏播放切到后台时自动缩成小窗（Android 13+ 需要通知权限）。",
                                 modifier = Modifier.padding(top = Spacing.settingSummaryTopGap),
                                 fontSize = 13.sp,
                                 lineHeight = 20.sp,
@@ -333,7 +341,7 @@ private val CACHE_LABELS = CACHE_OPTIONS.map { mb ->
 }
 
 /** 缓冲时间下拉文案：1~10 档，与 Players.BufferTier 的 1–10 一一对应 */
-private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "$it 档" }
+private val BUFFER_LABELS = (SettingsRepository.MIN_BUFFER_TIER..SettingsRepository.MAX_BUFFER_TIER).map { "×$it" }
 
 /** 设置值 → 下拉下标：命中档位取下标，非标准值取不超过它的最大档位（避免显示错位） */
 private fun cacheIndex(mb: Int): Int {
