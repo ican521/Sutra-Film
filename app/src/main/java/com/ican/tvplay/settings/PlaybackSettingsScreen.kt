@@ -264,7 +264,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         SliderPreference(
                             title = "缓存上限",
                             summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
-                            valueText = "${cacheMb}MB",
                             value = cacheMb.toFloat(),
                             valueRange = SettingsRepository.MIN_CACHE_MB.toFloat() ..
                                 SettingsRepository.MAX_CACHE_MB.toFloat(),
@@ -281,9 +280,9 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 }
                             },
                         )
-                        // 缓冲时间（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
+                        // 缓冲倍率（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
                         OverlayDropdownPreference(
-                            title = "缓冲时间",
+                            title = "缓冲倍率",
                             items = BUFFER_LABELS,
                             selectedIndex = bufferTier - SettingsRepository.MIN_BUFFER_TIER,
                             onSelectedIndexChange = { index ->

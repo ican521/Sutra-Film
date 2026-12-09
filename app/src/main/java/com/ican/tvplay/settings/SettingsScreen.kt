@@ -266,7 +266,6 @@ fun SettingsScreen(
 
             OverlayDropdownPreference(
                 title = "普通卡片列数（横屏）",
-                summary = "默认 = 按屏幕宽度自动（当前 $defaultPosterLand 列）",
                 items = posterLandItems,
                 selectedIndex = posterLandItems
                     .indexOf(posterColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
@@ -278,7 +277,6 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "普通卡片列数（竖屏）",
-                summary = "默认 = 按屏幕宽度自动（当前 $defaultPosterPort 列）",
                 items = posterPortItems,
                 selectedIndex = posterPortItems
                     .indexOf(posterColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
@@ -290,7 +288,6 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "宽卡列数（横屏）",
-                summary = "4:3 宽卡（爱刷/直播类）；默认 = 按屏幕宽度自动（当前 $defaultWideLand 列）",
                 items = wideLandItems,
                 selectedIndex = wideLandItems
                     .indexOf(wideColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
@@ -302,7 +299,6 @@ fun SettingsScreen(
             )
             OverlayDropdownPreference(
                 title = "宽卡列数（竖屏）",
-                summary = "4:3 宽卡（爱刷/直播类）；默认 = 按屏幕宽度自动（当前 $defaultWidePort 列）",
                 items = widePortItems,
                 selectedIndex = widePortItems
                     .indexOf(wideColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
