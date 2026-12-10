@@ -701,6 +701,11 @@ private fun ConfigImportDialog(
     onDismiss: () -> Unit,
 ) {
     var url by remember { mutableStateOf(initialUrl) }
+    // 每次打开都用「当前接口配置」重置输入框：弹窗的 compose 不会被销毁，
+    // 否则上次点历史回填/手输的内容会残留，看起来像是没切过来
+    LaunchedEffect(show) {
+        if (show) url = initialUrl
+    }
     MiuixBottomSheetDialog(
         show = show,
         title = "导入配置",
