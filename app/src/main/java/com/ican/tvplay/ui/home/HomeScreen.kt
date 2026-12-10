@@ -176,6 +176,12 @@ private fun PagerState.isIdle(): Boolean =
 private suspend fun alignGridToCollapse(gs: LazyGridState, collapsePx: Float) {
     val target = collapsePx.roundToInt()
     if (gs.firstVisibleItemIndex == 0 && gs.firstVisibleItemScrollOffset == target) return
+    // index == 0 时用同步版：dispatchRawDelta 立即生效、不会被其他滚动取消，
+    // 避免切页时 scrollToItem 被并发滚动打断后静默失败（网格停在 offset=0，卡片与 Tab 之间露出空白）
+    if (gs.firstVisibleItemIndex == 0) {
+        mirrorGridToCollapse(gs, collapsePx)
+        return
+    }
     try {
         gs.scrollToItem(0, target)
     } catch (t: Throwable) {
