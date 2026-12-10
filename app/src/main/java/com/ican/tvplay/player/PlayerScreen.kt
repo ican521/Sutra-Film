@@ -1446,6 +1446,12 @@ fun PlayerScreen(
             if (s.playing) playedMs += PRELOAD_POLL_MS
             delay(PRELOAD_POLL_MS)
         }
+        // 直播流不预载下集（fongmi canPreloadNext：!player.isCurrentMediaItemLive()）
+        // 直播 duration 恒为 C.TIME_UNSET → durationMs() == 0，没有"下一集"概念
+        if (Players.durationMs() <= 0L) {
+            android.util.Log.i("PlayerScreen", "preload skip: live stream (duration unset)")
+            return@LaunchedEffect
+        }
         // 网盘 / 本机代理源一律不提前解析：jar 的 /proxy/play/ 有状态（按最近一次 playerContent 的分享出数据），
         // 解析 N+1 会把代理内部指向改过去，之后拖动触发 Range 重连就拿回下一集的数据——
         // 进度条不动、内容却变成下一集。前面的 preload 判断在解析之后，那时伤害已经发生，必须挡在这里。
@@ -1479,6 +1485,8 @@ fun PlayerScreen(
                 src.url.isBlank() -> "empty url"
                 !src.url.startsWith("http") -> "not http"
                 isTorrentOnlyLink(src.url) -> "torrent"
+                // ISO 光盘镜像不预载（fongmi canPreloadNext：!IsoDiscPreparation.isIso(...)）
+                src.url.substringBefore('?').substringBefore('#').lowercase().endsWith(".iso") -> "iso"
                 else -> null
             }
             if (skipReason != null) {
