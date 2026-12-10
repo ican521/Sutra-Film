@@ -717,19 +717,21 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setFavoriteUpdatePeriod(period: Int) = settings.setFavoriteUpdatePeriod(period)
     fun setFavoriteUpdatePopupMode(mode: Int) = settings.setFavoriteUpdatePopupMode(mode)
 
-    /** 保存配置 URL 后立即重新拉取站点与分类；分类视频按需加载，不再全量预热 */
-    fun setConfigUrl(url: String) {
-        settings.setConfigUrl(url)
-        viewModelScope.launch {
-            videoRepository.reload()
-            launch { videoRepository.prewarmJars() }
-        }
+    /**
+     * 保存配置 URL 后立即加载（对标 fongmi：确认即加载，不再只提示「已保存」）。
+     * 返回是否加载成功；失败时仓库层已回滚到原链接与原站点数据，界面只需提示错误。
+     */
+    suspend fun setConfigUrl(url: String): Boolean {
+        val ok = videoRepository.switchConfigUrl(url)
+        if (!ok) return false
+        viewModelScope.launch { videoRepository.prewarmJars() }
         // 换配置后自动修收藏封面：旧配置记下的地址可能已失效（图床换域名 → 只回占位图），
         // 等站点重载完再跑，避免和配置拉取抢带宽；用应用级作用域，离开设置页也跑完
         appScope.launch {
             delay(3_000)
             coverRepair.repair()
         }
+        return true
     }
 
     /** 配置中全部可切换站点 */

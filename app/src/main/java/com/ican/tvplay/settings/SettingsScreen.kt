@@ -98,6 +98,8 @@ fun SettingsScreen(
     val currentSiteKey by viewModel.currentSiteKey.collectAsStateWithLifecycle()
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
     var showConfigDialog by remember { mutableStateOf(false) }
+    // 配置加载中：确认后弹不可取消的加载框，加载完再给成功 / 失败提示
+    var configBusy by remember { mutableStateOf(false) }
     var showSiteDialog by remember { mutableStateOf(false) }
     // 收藏同步弹窗（从收藏页迁移：局域网设备列表 + 双向/上传/下载模式）
     var showSyncDialog by remember { mutableStateOf(false) }
@@ -429,12 +431,37 @@ fun SettingsScreen(
         show = showConfigDialog,
         initialUrl = configUrl,
         onConfirm = {
-            viewModel.setConfigUrl(it)
+            // 对标 fongmi：确认即加载，加载框挡住期间给出成功 / 失败结果，不再只弹「已保存」
             showConfigDialog = false
-            Toast.makeText(context, "已保存", Toast.LENGTH_SHORT).show()
+            configBusy = true
+            scope.launch {
+                val ok = runCatching { viewModel.setConfigUrl(it) }.getOrDefault(false)
+                configBusy = false
+                Toast.makeText(
+                    context,
+                    if (ok) "配置加载成功" else "配置加载失败，已保留原配置",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
         },
         onDismiss = { showConfigDialog = false },
     )
+
+    // 加载中：不可取消（点遮罩 / 返回键都无效），避免用户以为已经保存好而离开
+    MiuixBottomSheetDialog(
+        show = configBusy,
+        title = "正在加载配置",
+        onDismiss = {},
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ArcStretchSpinner(size = 22.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "正在读取站点与分类，请稍候…",
+                color = MiuixTheme.colorScheme.onBackground,
+            )
+        }
+    }
 
     com.ican.tvplay.ui.home.SitePickerDialog(
         show = showSiteDialog,

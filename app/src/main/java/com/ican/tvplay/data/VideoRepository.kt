@@ -238,15 +238,41 @@ class VideoRepository(
         }
     }
 
-    /** 强制重新加载（导入新配置后调用）：缓存全部作废重建 */
-    suspend fun reload() {
+    /** 强制重新加载（导入新配置后调用）：缓存全部作废重建；返回是否加载成功 */
+    suspend fun reload(): Boolean {
         _reloadSignal.value++
-        loadMutex.withLock {
+        return loadMutex.withLock {
             homeCache.clear()
             diskCacheFile.delete()
             configFile.delete()
             refreshFromNetwork(preserveState = false)
         }
+    }
+
+    /**
+     * 换配置：保存后立即按新链接加载（对标 fongmi VodConfig.load）。
+     * 加载失败时回滚到原链接、原站点与原分类，只把失败结果交给界面提示，不清空用户现有内容。
+     * 返回是否加载成功。
+     */
+    suspend fun switchConfigUrl(url: String): Boolean {
+        val oldUrl = settingsRepository.configUrl.value
+        if (url == oldUrl) return reload()
+        // 回滚快照：换配置期间界面正被加载框挡住，内存态短暂变化用户看不到
+        val oldSite = _currentSite.value
+        val oldCategories = _categories.value
+        val oldSpider = currentSpider
+        settingsRepository.setConfigUrl(url)
+        val ok = reload()
+        if (!ok) {
+            settingsRepository.setConfigUrl(oldUrl)
+            _currentSite.value = oldSite
+            _categories.value = oldCategories
+            currentSpider = oldSpider
+            // 通知首页丢弃本次失败加载残留的缓存，重新按原配置取数
+            _homeCacheVersion.value++
+            Log.d(REPO_TAG, "switchConfigUrl failed, rolled back to $oldUrl")
+        }
+        return ok
     }
 
     /** 冷启动：从磁盘恢复「站点+分类+首页数据」（毫秒级），失败返回 false */
@@ -267,8 +293,9 @@ class VideoRepository(
         true
     }.getOrDefault(false)
 
-    /** 网络全链路：配置下载 → spider → 分类。preserveState=true 时失败/为空都保留现有缓存态 */
-    private suspend fun refreshFromNetwork(preserveState: Boolean) {
+    /** 网络全链路：配置下载 → spider → 分类。preserveState=true 时失败/为空都保留现有缓存态。
+     *  返回 true = 配置已加载且分类已发布；false = 链接为空 / 配置读取失败 / spider 起不来 */
+    private suspend fun refreshFromNetwork(preserveState: Boolean): Boolean {
         val url = settingsRepository.configUrl.value
         if (url.isBlank()) {
             if (!preserveState) {
@@ -276,7 +303,7 @@ class VideoRepository(
                 _categories.value = emptyList()
                 currentSpider = null
             }
-            return
+            return false
         }
         val loaded = run {
             Log.d("Startup", "reload: loadHomeSite begin")
@@ -290,7 +317,7 @@ class VideoRepository(
                 _categories.value = emptyList()
                 currentSpider = null
             }
-            return
+            return false
         }
         _currentSite.value = loaded
         if (loaded.site.isSpider()) {
@@ -302,7 +329,7 @@ class VideoRepository(
             if (spider == null) {
                 Log.e(REPO_TAG, "spider load fail, fallback empty")
                 if (!preserveState) _categories.value = emptyList()
-                return
+                return false
             }
             Log.d("Startup", "reload: homeContent begin")
             val homeJson = spiderManager.homeContent(spider, filter = true)
@@ -325,6 +352,7 @@ class VideoRepository(
             publishCategories(loaded.site.key, classes.map { it.toCategory() }, rec)
         }
         persistConfigCache(loaded)
+        return true
     }
 
     /** 站点+分类落盘，供下次冷启动毫秒级恢复 */
