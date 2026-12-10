@@ -434,7 +434,8 @@ fun SettingsScreen(
     ConfigImportDialog(
         show = showConfigDialog,
         initialUrl = configUrl,
-        history = configUrlHistory,
+        // 正在使用的那条不出现在历史里（它已经在输入框），切走之后会重新出现
+        history = configUrlHistory.filter { it != configUrl.trim() },
         onDeleteHistory = { viewModel.removeConfigUrlHistory(it) },
         onConfirm = {
             // 对标 fongmi：确认即加载，加载框挡住期间给出成功 / 失败结果，不再只弹「已保存」
