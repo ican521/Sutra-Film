@@ -37,6 +37,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
@@ -740,8 +741,11 @@ private fun ConfigImportDialog(
                             color = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier
                                 .weight(1f)
+                                // 缩小版搜索框：按压水波纹裁成 Squircle 圆角（底色沿用默认按压反馈，不改色），
+                                // 靠左右 12dp 内衬让高亮区域像一个小输入框，而不是整条方形高亮
+                                .clip(SquircleShape(Spacing.corner))
                                 .clickable { url = item }
-                                .padding(vertical = 8.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                         Spacer(Modifier.width(8.dp))
                         IconButton(onClick = { onDeleteHistory(item) }) {
