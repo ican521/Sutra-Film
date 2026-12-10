@@ -658,6 +658,34 @@ class SettingsRepository(context: Context) {
         _searchHistory.value = updated
     }
 
+    // ---- 接口配置历史 ----
+
+    // 只记录「成功加载过」的配置链接（失败的不入历史，避免坏链接堆积）；
+    // 与搜索历史同样序列化成 JSON 字符串落盘，顺序即「最新置顶」。
+    private val _configUrlHistory = MutableStateFlow(
+        runCatching { decodeSearchHistory(prefs.getString(KEY_CONFIG_URL_HISTORY, null)) }
+            .getOrDefault(emptyList()),
+    )
+    val configUrlHistory: StateFlow<List<String>> = _configUrlHistory.asStateFlow()
+
+    fun addConfigUrlHistory(url: String) {
+        val u = url.trim()
+        if (u.isEmpty()) return
+        val updated = _configUrlHistory.value.filter { it != u }.toMutableList()
+        updated.add(0, u)
+        if (updated.size > MAX_CONFIG_URL_HISTORY) updated.removeAt(MAX_CONFIG_URL_HISTORY)
+        prefs.edit().putString(KEY_CONFIG_URL_HISTORY, encodeSearchHistory(updated)).apply()
+        _configUrlHistory.value = updated
+    }
+
+    fun removeConfigUrlHistory(url: String) {
+        val u = url.trim()
+        if (u.isEmpty()) return
+        val updated = _configUrlHistory.value.filter { it != u }
+        prefs.edit().putString(KEY_CONFIG_URL_HISTORY, encodeSearchHistory(updated)).apply()
+        _configUrlHistory.value = updated
+    }
+
     // ---- 热搜词缓存（fongmi Setting.hot：先读缓存立即展示，网络刷新成功后回写）----
 
     private val _hotWordsJson = MutableStateFlow(prefs.getString(KEY_HOT, null).orEmpty())
@@ -693,6 +721,9 @@ class SettingsRepository(context: Context) {
             )
         }.getOrDefault(SearchCardStyle.POSTER)
         _configUrl.value = prefs.getString(KEY_CONFIG_URL, null).orEmpty()
+        _configUrlHistory.value = runCatching {
+            decodeSearchHistory(prefs.getString(KEY_CONFIG_URL_HISTORY, null))
+        }.getOrDefault(emptyList())
         _siteKey.value = prefs.getString(KEY_SITE_KEY, null).orEmpty()
         _playerSpeed.value = prefs.getFloat(KEY_PLAYER_SPEED, 1.0f)
         _playerScale.value = prefs.getString(KEY_PLAYER_SCALE, null).orEmpty()
@@ -834,5 +865,9 @@ class SettingsRepository(context: Context) {
         const val KEY_SEARCH_HISTORY = "search_history"
         const val KEY_HOT = "hot"
         const val MAX_SEARCH_HISTORY = 10
+
+        /** 接口配置历史：最近成功加载过的配置链接，最新置顶，最多 10 条 */
+        const val KEY_CONFIG_URL_HISTORY = "config_url_history"
+        const val MAX_CONFIG_URL_HISTORY = 10
     }
 }

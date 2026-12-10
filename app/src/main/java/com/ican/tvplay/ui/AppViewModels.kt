@@ -681,6 +681,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     /** 缓冲时间档位 1–10（仿 fongmi PlayerSetting.getBuffer），设置页滑条用 */
     val playerBuffer: StateFlow<Int> = settings.playerBuffer
     val configUrl: StateFlow<String> = settings.configUrl
+    /** 接口配置历史：最近成功加载过的链接，最新置顶（最多 10 条） */
+    val configUrlHistory: StateFlow<List<String>> = settings.configUrlHistory
     val favoriteUpdatePeriod: StateFlow<Int> = settings.favoriteUpdatePeriod
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
 
@@ -724,6 +726,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     suspend fun setConfigUrl(url: String): Boolean {
         val ok = videoRepository.switchConfigUrl(url)
         if (!ok) return false
+        // 只有加载成功的链接才进历史；失败的不记，避免坏链接堆在列表里
+        settings.addConfigUrlHistory(url)
         viewModelScope.launch { videoRepository.prewarmJars() }
         // 换配置后自动修收藏封面：旧配置记下的地址可能已失效（图床换域名 → 只回占位图），
         // 等站点重载完再跑，避免和配置拉取抢带宽；用应用级作用域，离开设置页也跑完
@@ -736,6 +740,9 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
 
     /** 配置中全部可切换站点 */
     suspend fun listSites() = videoRepository.listSites()
+
+    /** 删除一条接口配置历史 */
+    fun removeConfigUrlHistory(url: String) = settings.removeConfigUrlHistory(url)
 
     /** 站源「参与搜索」开关（fongmi 同款；返回切换后是否开启；配置锁定的站点返回 false 且不变） */
     fun toggleSiteSearchable(site: TvBoxSite): Boolean = settings.toggleSiteSearchable(site)

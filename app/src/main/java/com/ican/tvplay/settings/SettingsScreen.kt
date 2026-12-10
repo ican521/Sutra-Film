@@ -2,6 +2,7 @@ package com.ican.tvplay.ui.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -94,6 +95,8 @@ fun SettingsScreen(
     val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
     val configUrl by viewModel.configUrl.collectAsStateWithLifecycle()
+    // 接口配置历史（最近成功加载过的链接，最新置顶）
+    val configUrlHistory by viewModel.configUrlHistory.collectAsStateWithLifecycle()
     val siteName by viewModel.siteName.collectAsStateWithLifecycle()
     val currentSiteKey by viewModel.currentSiteKey.collectAsStateWithLifecycle()
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
@@ -430,6 +433,8 @@ fun SettingsScreen(
     ConfigImportDialog(
         show = showConfigDialog,
         initialUrl = configUrl,
+        history = configUrlHistory,
+        onDeleteHistory = { viewModel.removeConfigUrlHistory(it) },
         onConfirm = {
             // 对标 fongmi：确认即加载，加载框挡住期间给出成功 / 失败结果，不再只弹「已保存」
             showConfigDialog = false
@@ -688,6 +693,8 @@ private fun openLink(context: android.content.Context, url: String) {
 private fun ConfigImportDialog(
     show: Boolean,
     initialUrl: String,
+    history: List<String>,
+    onDeleteHistory: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -705,6 +712,50 @@ private fun ConfigImportDialog(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        // 历史配置：只放加载成功过的链接（失败的不入历史）。点整行 = 回填到输入框，
+        // 右侧圆形叉按钮删除单条；列表超高内部滚动，不把弹窗顶出屏幕
+        if (history.isNotEmpty()) {
+            Text(
+                text = "历史配置",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = Spacing.dialogTitleGap),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 208.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                history.forEach { item ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = item,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MiuixTheme.colorScheme.onBackground,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { url = item }
+                                .padding(vertical = 8.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        IconButton(onClick = { onDeleteHistory(item) }) {
+                            Icon(
+                                imageVector = AppIcons.Close,
+                                contentDescription = "删除这条历史",
+                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
