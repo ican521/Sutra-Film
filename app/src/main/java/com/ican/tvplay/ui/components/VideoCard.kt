@@ -98,8 +98,6 @@ fun VideoCard(
      * false = 旧样式，海报下方留 32dp 标题行。
      */
     titleOverlay: Boolean = false,
-    /** 海报重载代数：变化时海报绕开缓存重新加载（首页下拉刷新用它恢复被图床风控的假海报） */
-    imageReloadKey: Any? = null,
 ) {
     // 全局统一 16dp 连续曲率角（SquircleShape，与 miuix Card/弹窗同曲线风格，全 API 生效）
     val corner = Spacing.corner
@@ -145,7 +143,6 @@ fun VideoCard(
                     title = video.title,
                     cover = video.cover,
                     modifier = Modifier.fillMaxSize(),
-                    reloadKey = imageReloadKey,
                 )
 
                 // 左上角：年份胶囊（首页竖卡用；横版 4:3 宽卡不传，保持原样）
@@ -369,8 +366,8 @@ private fun retryPosterModel(context: android.content.Context, raw: String?, att
  *
  * @param cover null 表示「还没轮到加载」（历史页错峰渐显）：保持容器底色，不提前闪色块；
  *              空串表示「确实没有封面」：直接画首字色块。
- * @param reloadKey 海报重载代数：变化时整条加载链重置（remember key），全部海报绕开缓存
- *                  重新加载——下拉刷新用它恢复被图床风控的假海报；正常图内存缓存秒回，无闪烁。
+ * @param reloadKey 海报重载代数：变化时整条加载链重置（remember key），海报绕开缓存
+ *                  重新加载——收藏页下拉刷新用它恢复被图床风控的假海报；正常图内存缓存秒回，无闪烁。
  */
 @Composable
 fun PosterImage(
@@ -519,8 +516,6 @@ fun CircleVideoCard(
     video: Video,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 海报重载代数：与 [VideoCard] 同源，首页下拉刷新时一起重载 */
-    imageReloadKey: Any? = null,
 ) {
     Column(
         // 注意：这里绝不能再套 tvCardEffect(shape = CircleShape) —— 它内部是 .clip(shape)，
@@ -540,7 +535,6 @@ fun CircleVideoCard(
                 title = video.title,
                 cover = video.cover,
                 modifier = Modifier.fillMaxSize(),
-                reloadKey = imageReloadKey,
             )
         }
         Text(
