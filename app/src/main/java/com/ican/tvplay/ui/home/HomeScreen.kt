@@ -861,8 +861,8 @@ fun HomeScreen(
                             val merged = old + page.videos
                             pagingAppended = true
                             pageVideos.value = merged
-                            // 只把新增的卡片加进「已浮现」集合，新页仍沿用逐张浮现效果
-                            revealedCards = revealedCards + (old.size until merged.size)
+                            // 新追加的一页同样逐个浮现（与首屏一致的错峰动画）：
+                            // 不预先标记为已浮现，交给上面的 LaunchedEffect(pageVideos.value) 统一驱动
                             // 同步该层缓存：退栈返回时不会丢掉已翻出来的页
                             levelCache[folderStack.value.joinToString("/") { it.first }] = merged
                             hasMore = if (page.pageCount > 0) next < page.pageCount else true
