@@ -759,25 +759,20 @@ class VideoRepository(
         yieldForDetail()
         ensureLoaded()
         val loaded = _currentSite.value ?: return null
-        // 与「点击卡片即并行预取」共用同一个在途请求 key：
-        // 预取先发出时，播放页这里直接 await 同一请求，不再重复打一次慢站源
-        return com.ican.tvplay.player.core.Players.detailOnce(loaded.site.key, videoId) {
-            val item = fetchDetail(loaded, videoId) ?: return@detailOnce null
-            val catName = item.typeName.ifBlank { "未知" }
-            item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
-                // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
-                .copy(
-                    sourceName = com.ican.tvplay.ui.components.siteShortName(
-                        loaded.site.name, loaded.site.key,
-                    ),
-                )
-        }
+        val item = fetchDetail(loaded, videoId) ?: return null
+        val catName = item.typeName.ifBlank { "未知" }
+        return item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
+            // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
+            .copy(
+                sourceName = com.ican.tvplay.ui.components.siteShortName(
+                    loaded.site.name, loaded.site.key,
+                ),
+            )
     }
 
     /**
      * 按指定站点拉完整详情（spider 站走 detailContent，采集站走 VodApiClient.detail）。
-     * 播放页 loadSiteDetail 与「点击即预取」共用本入口，保证两边走同一个
-     * `Players.detailOnce(siteKey|videoId)` 在途请求，预取才会被真正复用。
+     * 播放页 loadSiteDetail 走本入口；内部经 Players.detailOnce 去重，同一部剧并发请求只发一次。
      */
     suspend fun fetchSiteDetail(
         site: com.ican.tvplay.data.remote.TvBoxSite,
@@ -804,24 +799,6 @@ class VideoRepository(
                 .copy(
                     sourceName = com.ican.tvplay.ui.components.siteShortName(site.name, siteKey),
                 )
-        }
-    }
-
-    /**
-     * 点击卡片时并行预取详情（与播放页 Activity 启动同时进行）。
-     * 站点定位与播放页「历史/收藏直达」分支完全一致：有历史优先用历史记录的 sourceKey，
-     * 否则用当前站源；fetch 与 key 都走 [fetchSiteDetail]，播放页进入后直接复用在途请求。
-     * 失败静默：播放页若在预取结束后才进入，会照常自己再拉一次（与原来一致）。
-     */
-    suspend fun prefetchVideoDetail(videoId: String, historySourceKey: String) {
-        // 与 PlayerScreen 的 historySite 分支同口径：历史记录的站源优先
-        val target = historySourceKey.takeIf { it.isNotBlank() }
-            ?.let { findSiteForDirectDetail(it) }
-            ?: loadedSiteFor("")
-            ?: return
-        yieldForDetail()
-        runCatching {
-            fetchSiteDetail(target.first, target.first.key, target.second, videoId)
         }
     }
 
