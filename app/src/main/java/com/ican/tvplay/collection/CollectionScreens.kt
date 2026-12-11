@@ -191,6 +191,10 @@ fun FavoritesScreen(
                             }
                         }
                     },
+                    modifier = Modifier.fillMaxSize(),
+                    // 与首页一致：Miuix 的 contentPadding 只用于把指示器整体下移（不改变内容布局），
+                    // 传顶栏高度让「圆 + 小点」落在「我的收藏」顶栏下沿，不会被顶栏盖住
+                    contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
                     refreshTexts = listOf("下拉刷新", "松开刷新", "正在修复封面", "刷新完成"),
                 ) {
                 LazyVerticalGrid(
