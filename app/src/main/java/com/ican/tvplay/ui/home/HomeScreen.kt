@@ -165,6 +165,8 @@ private const val CARD_FADE_MAX_STAGGER_INDEX = 6
 
 /** 单张卡片淡入时长（毫秒），与跨站源搜索页一致 */
 private const val CARD_FADE_IN_MILLIS = 200
+/** 触底前预取的卡片数：还剩这么多张就开始拉下一页，不必等滑到最底部才转圈 */
+private const val LOAD_MORE_PREFETCH_COUNT = 6
 
 /** 首页等待动画最短展示时长（毫秒）：网络过快时不至于一闪而过 */
 private const val LOADING_MIN_SHOW_MILLIS = 350L
@@ -600,16 +602,6 @@ fun HomeScreen(
             var revealedCards by remember(page, pageCategory?.id, currentSiteKey, folderStack.value) {
                 mutableStateOf<Set<Int>>(emptySet())
             }
-            // 当前这批卡片的起始索引：首屏为 0，每次触底追加时更新为新页起点。
-            // 卡片淡入的错峰按「批内相对位置」算，否则追加页的全局索引会全部超过
-            // 上限被压成同一个延迟，看起来就是一次性闪现
-            var cardBatchStart by remember(page, pageCategory?.id, currentSiteKey, folderStack.value) {
-                mutableStateOf(0)
-            }
-            // 当前真正在视口内的卡片索引：追加页的卡片会在视口下方被 LazyGrid 预组合，
-            // 若在预组合时就跑渐显，用户滑到它时动画早已结束（看起来就是直接闪现）。
-            // 所以只对「进入视口」的新卡片启动计时。
-            var visibleCards by remember { mutableStateOf<Set<Int>>(emptySet()) }
             // 目录层级数据缓存（key = 目录栈拼成的路径，根目录为 ""）：
             // 按返回键退回上一级时直接复用已经加载过的列表，不再重新请求 ——
             // 否则退栈会让 LaunchedEffect 重跑，先转一下圈才把上一页内容铺出来
@@ -648,9 +640,24 @@ fun HomeScreen(
             // 分页追加标记：追加也会改变 pageVideos 列表，但此时绝不能执行「对齐到折叠位」，
             // 否则每次加载下一页都会把网格拉回第一页顶部（钩子①消费一次即清）
             var pagingAppended by remember { mutableStateOf(false) }
-            // 逐张渐显的计时不再放在父层按「数据到达时刻」起算：触底追加的卡片在
-            // 视口下方尚未组合，父层计时会在它们真正上屏前就跑完，表现为直接闪现。
-            // 现在改由每张卡片自己在首次组合时计时（见 LazyVerticalGrid 的 item 内）。
+            LaunchedEffect(pageVideos.value, animateNewCards) {
+                // 非首次加载（分类 Tab 切换）不留动画：直接标记全部已显示
+                if (!animateNewCards) {
+                    revealedCards = pageVideos.value.indices.toSet()
+                    return@LaunchedEffect
+                }
+                val base = System.currentTimeMillis()
+                pageVideos.value.indices
+                    .filter { it !in revealedCards }
+                    .forEachIndexed { idx, index ->
+                        // 前若干张错峰，其后同批一起出现；用绝对时间计算，避免逐个累加
+                        val wait = base +
+                            idx.coerceAtMost(CARD_FADE_MAX_STAGGER_INDEX) * CARD_FADE_STAGGER_MILLIS -
+                            System.currentTimeMillis()
+                        if (wait > 0) delay(wait)
+                        revealedCards = revealedCards + index
+                    }
+            }
             // 首次进入该页、分类变化、切换筛选条件、切站源或进出子目录时触发加载
             LaunchedEffect(pageCategory?.id, currentSiteKey, siteReady, siteStyle, folderStack.value, reloadToken, homeCacheVersion, pageExtend) {
                 if (pageCategory == null) {
@@ -822,13 +829,6 @@ fun HomeScreen(
                 }
                 gridLock.withLock { alignGridToCollapse(gridState, searchRowCollapsePx) }
             }
-            // 钩子①补充：跟踪真正进入视口的卡片索引（供逐张渐显判断）。
-            // 只写 state、不在组合里读，重组范围限制在读取它的卡片 item 内。
-            LaunchedEffect(gridState) {
-                snapshotFlow {
-                    gridState.layoutInfo.visibleItemsInfo.map { it.index }.toSet()
-                }.collect { visibleCards = it }
-            }
             // 钩子②：触底自动加载下一页（对齐 fongmi CustomScroller —— 滚到底才拉；
             // 内容不足一屏时，追加后仍到底会继续拉，直到填满一屏或站源没有更多）。
             // 观察键里带卡片数量：每次追加都会重新判定一次，等效 fongmi 的 checkMore。
@@ -836,9 +836,14 @@ fun HomeScreen(
                 snapshotFlow {
                     val info = gridState.layoutInfo
                     val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    pageVideos.value.size to (info.totalItemsCount > 0 && last >= info.totalItemsCount - 1)
-                }.collect { (_, atBottom) ->
-                    if (!atBottom || !hasMore || loadingMore || pageLoading) return@collect
+                    // 提前 LOAD_MORE_PREFETCH_COUNT 张触发：让下一页在用户滑到底前就准备好，
+                    // 避免到底才开始请求、底部转圈等
+                    pageVideos.value.size to (
+                        info.totalItemsCount > 0 &&
+                            last >= info.totalItemsCount - 1 - LOAD_MORE_PREFETCH_COUNT
+                        )
+                }.collect { (_, nearBottom) ->
+                    if (!nearBottom || !hasMore || loadingMore || pageLoading) return@collect
                     val cat = pageCategory ?: return@collect
                     val folder = folderStack.value.lastOrNull()
                     // 「推荐」来自 homeContent，无分页
@@ -862,11 +867,9 @@ fun HomeScreen(
                             val old = pageVideos.value
                             val merged = old + page.videos
                             pagingAppended = true
-                            // 新页从 old.size 开始，卡片按批内相对位置错峰淡入
-                            cardBatchStart = old.size
                             pageVideos.value = merged
-                            // 新追加的一页同样逐个浮现（与首屏一致的错峰动画）：
-                            // 不预先标记为已浮现，交给上面的 LaunchedEffect(pageVideos.value) 统一驱动
+                            // 只把新增的卡片加进「已浮现」集合，新页仍沿用逐张浮现效果
+                            revealedCards = revealedCards + (old.size until merged.size)
                             // 同步该层缓存：退栈返回时不会丢掉已翻出来的页
                             levelCache[folderStack.value.joinToString("/") { it.first }] = merged
                             hasMore = if (page.pageCount > 0) next < page.pageCount else true
@@ -943,19 +946,7 @@ fun HomeScreen(
                                 }
                             },
                         ) { index, video ->
-                            // 逐个渐显：alpha 只挂在卡片自身的 modifier 上，不新增布局层，尺寸/位置/间距不变。
-                            // 计时放在卡片自身：首次组合时按「批内相对位置」错峰，
-                            // 这样触底追加的卡片（晚于数据到达才上屏）也能播完整渐显，不会直接闪现
-                            LaunchedEffect(index, index in visibleCards) {
-                                if (animateNewCards && index !in revealedCards && index in visibleCards) {
-                                    val order = (index - cardBatchStart).coerceAtLeast(0)
-                                    delay(
-                                        order.coerceAtMost(CARD_FADE_MAX_STAGGER_INDEX) *
-                                            CARD_FADE_STAGGER_MILLIS,
-                                    )
-                                    revealedCards = revealedCards + index
-                                }
-                            }
+                            // 逐个渐显：alpha 只挂在卡片自身的 modifier 上，不新增布局层，尺寸/位置/间距不变
                             val cardAlpha by animateFloatAsState(
                                 targetValue = if (animateNewCards && index !in revealedCards) 0f else 1f,
                                 animationSpec = tween(CARD_FADE_IN_MILLIS),
