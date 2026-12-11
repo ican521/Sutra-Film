@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -43,10 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.pow
-import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import kotlinx.coroutines.delay
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.ui.theme.LightOnSurface
 import com.ican.tvplay.ui.theme.PosterCaptionText
@@ -317,57 +312,15 @@ fun PosterCaption(
 }
 
 /**
- * 图床风控占位假图判定阈值（px）：百度 gimg 图片代理（玩偶站海报通道）的反爬风控会
- * 返回 200 + 4x8 像素的 52 字节 GIF 占位图，Coil 判定加载成功，纯色小图被拉伸成整卡灰块
- * 冒充海报。真实海报不会有任一边小于这个尺寸；小于即判假图（与 FavoriteCoverRepair
- * 的「字节数 <2KB」先例同一问题，渲染层用解码尺寸判定更轻，不用重新下载）。
- */
-private const val TINY_PLACEHOLDER_MAX_PX = 64
-
-/** 假图自动重试次数上限：图床风控按请求放行（实测约四成通过），绕缓存重试大概率拿真图 */
-private const val TINY_RETRY_MAX = 3
-
-/** 假图重试基础间隔（毫秒）：第 n 次重试延迟 n 倍，错峰避免加剧图床风控 */
-private const val TINY_RETRY_DELAY_BASE_MS = 400L
-
-/**
- * 假图重试请求：URL 不变（图床按请求风控），只给请求覆盖独立的内存/磁盘缓存键，
- * 绕开刚加载的那张灰图缓存真发网络。带 @Headers 等后缀的地址沿用 posterModel 的解析结果。
- */
-private fun retryPosterModel(context: android.content.Context, raw: String?, attempt: Int): Any? {
-    val base = posterModel(context, raw) ?: return null
-    val suffix = "#retry$attempt"
-    return when (base) {
-        is ImageRequest -> {
-            val key = (base.memoryCacheKey?.toString() ?: base.data?.toString()).orEmpty() + suffix
-            base.newBuilder()
-                .memoryCacheKey(key)
-                .diskCacheKey(key)
-                .build()
-        }
-        is String -> ImageRequest.Builder(context)
-            .data(base)
-            .memoryCacheKey(base + suffix)
-            .diskCacheKey(base + suffix)
-            .build()
-        else -> base
-    }
-}
-
-/**
  * 海报统一渲染入口（首页 / 搜索 / 收藏 / 历史共用）。
  *
  * 封面缺失或加载失败时，按 fongmi `ImgUtil.getTextDrawable` 画「首字色块」占位：
  * 取标题首字，底色取 Material 400 调色板（19 色），与 fongmi 无海报卡片观感一致。
  *
- * 加载「成功」但内容是图床风控的 tiny 占位假图（max(宽,高) < [TINY_PLACEHOLDER_MAX_PX]）时：
- * 先把灰图从内存缓存摘除，再自动重试最多 [TINY_RETRY_MAX] 次（绕开缓存真发网络）；
- * 重试耗尽仍是假图 → 回落首字色块，不让灰块冒充海报。
- *
  * @param cover null 表示「还没轮到加载」（历史页错峰渐显）：保持容器底色，不提前闪色块；
  *              空串表示「确实没有封面」：直接画首字色块。
- * @param reloadKey 海报重载代数：变化时整条加载链重置（remember key），海报绕开缓存
- *                  重新加载——收藏页下拉刷新用它恢复被图床风控的假海报；正常图内存缓存秒回，无闪烁。
+ * @param reloadKey 海报重载代数：变化时重置加载链（remember key），
+ *                  收藏页下拉刷新用它把海报重新加载一遍。
  */
 @Composable
 fun PosterImage(
@@ -378,26 +331,12 @@ fun PosterImage(
     reloadKey: Any? = null,
 ) {
     val context = LocalContext.current
-    // 请求对象按 cover+attempt 缓存：posterModel 内含 @Headers/@Cookie/@Referer 后缀解析（JSONObject 解析），
+    // 请求对象按 cover 缓存：posterModel 内含 @Headers/@Cookie/@Referer 后缀解析（JSONObject 解析），
     // 每次重组都重建等于在滑动中反复解析同一串 URL
+    val model = remember(context, cover, reloadKey) { posterModel(context, cover) }
+    // 轻量 AsyncImage（替代 SubcomposeAsyncImage：去掉子组合的二次测量开销）；
+    // 加载失败叠首字色块兜底（remember key 到 cover：换封面后重置失败态）
     var failed by remember(cover, reloadKey) { mutableStateOf(false) }
-    // tiny 假图命中次数；attempt = 当前生效的重试轮次（>0 时 model 换成绕缓存的请求）
-    var tinyHits by remember(cover, reloadKey) { mutableIntStateOf(0) }
-    var attempt by remember(cover, reloadKey) { mutableIntStateOf(0) }
-    val model = remember(context, cover, attempt, reloadKey) {
-        if (attempt <= 0) {
-            posterModel(context, cover)
-        } else {
-            retryPosterModel(context, cover, attempt)
-        }
-    }
-    // 重试节奏：第 n 次 delay n×400ms 后再发起（onSuccess 回调里不能挂起，用 LaunchedEffect 驱动）
-    LaunchedEffect(tinyHits, reloadKey) {
-        if (tinyHits in 1..TINY_RETRY_MAX) {
-            delay(TINY_RETRY_DELAY_BASE_MS * tinyHits)
-            attempt = tinyHits
-        }
-    }
     Box(modifier = modifier) {
         // 未轮到揭示：只留卡片底色（历史页首屏错峰渐显用 null 表达这个状态）
         if (cover == null) return@Box
@@ -407,26 +346,11 @@ fun PosterImage(
                 contentDescription = title,
                 contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
-                onSuccess = { state ->
-                    failed = false
-                    // coil3 的 AsyncImage 回调给 AsyncImagePainter.State.Success；
-                    // image.width/height 即解码后图片的原始像素尺寸（Int px）
-                    val w = state.result.image.width
-                    val h = state.result.image.height
-                    if (w > 0 && h > 0 && maxOf(w, h) < TINY_PLACEHOLDER_MAX_PX) {
-                        // 图床风控假图（200 成功但只有 4x8 占位 GIF）：从内存缓存摘掉，
-                        // 未超次数就触发绕缓存重试；重试耗尽回落首字色块，不让灰块冒充海报
-                        state.result.memoryCacheKey?.let {
-                            SingletonImageLoader.get(context).memoryCache?.remove(it)
-                        }
-                        tinyHits = tinyHits + 1
-                        if (tinyHits > TINY_RETRY_MAX) failed = true
-                    }
-                },
+                onSuccess = { failed = false },
                 onError = { failed = true },
             )
         }
-        // 空地址 / 脏地址解析不出请求 / 加载失败 / 假图重试耗尽：都回落到首字色块（fongmi 同款行为）
+        // 空地址 / 脏地址解析不出请求 / 加载失败：都回落到首字色块（fongmi 同款行为）
         if (model == null || failed) {
             PosterTextFallback(title)
         }
