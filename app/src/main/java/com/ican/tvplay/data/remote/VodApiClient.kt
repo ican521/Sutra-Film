@@ -1,7 +1,10 @@
 package com.ican.tvplay.data.remote
 
 import android.util.Log
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -354,11 +357,46 @@ class VodApiClient(
             val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
             return site to jarSpec
         }
+
+        /** 保护 [inFlightConfig] 的登记/清理（只在极短的临界区持锁，不覆盖网络请求） */
+        private val configLock = Mutex()
+
+        /** 在途下载：同一 configUrl 的并发调用共享同一次网络往返（冷启动有多个入口同时要配置） */
+        @Volatile
+        private var inFlightConfig: Pair<String, CompletableDeferred<TvBoxConfig?>>? = null
     }
 
-    /** 拉取并解码配置（带全局缓存）；失败返回 null */
-    suspend fun loadConfig(configUrl: String): TvBoxConfig? = withContext(Dispatchers.IO) {
-        cachedConfig?.takeIf { it.first == configUrl }?.second?.let { return@withContext it }
+    /**
+     * 拉取并解码配置（带全局缓存 + 在途去重）；失败返回 null。
+     * 冷启动时 ensureLoaded 的刷新、首页推荐、播放准备等入口会并发要同一份配置，
+     * 这里只让第一个真发请求，其余等同一结果，避免重复下载十几 KB。
+     */
+    suspend fun loadConfig(configUrl: String): TvBoxConfig? {
+        cachedConfig?.takeIf { it.first == configUrl }?.second?.let { return it }
+        val (owner, pending) = configLock.withLock {
+            val current = inFlightConfig
+            if (current != null && current.first == configUrl) {
+                false to current.second
+            } else {
+                val deferred = CompletableDeferred<TvBoxConfig?>()
+                inFlightConfig = configUrl to deferred
+                true to deferred
+            }
+        }
+        if (!owner) return pending.await()
+        var result: TvBoxConfig? = null
+        try {
+            result = downloadConfig(configUrl)
+            return result
+        } finally {
+            configLock.withLock { if (inFlightConfig?.second === pending) inFlightConfig = null }
+            // 发起方被取消时也唤醒等待方（result 为 null），避免它们永久挂起
+            pending.complete(result)
+        }
+    }
+
+    /** 真正下载并解析配置（失败返回 null） */
+    private suspend fun downloadConfig(configUrl: String): TvBoxConfig? = withContext(Dispatchers.IO) {
         runCatching {
             Log.d(TAG, "loadConfig: $configUrl")
             val body = get(configUrl)
