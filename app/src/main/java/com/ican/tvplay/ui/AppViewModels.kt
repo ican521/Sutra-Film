@@ -16,7 +16,6 @@ import com.ican.tvplay.data.remote.VodStyle
 import com.ican.tvplay.ui.components.siteShortName
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -447,8 +446,7 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
         viewModelScope.launch { favoriteDao.delete(videoId) }
     }
 
-    // 收藏封面自愈：收藏页下拉刷新手动触发一轮（与设置页换配置后自动触发的那份实例分离，
-    // 防重入标记在 FavoriteCoverRepair.companion 里，两个入口不会叠跑）
+    // 收藏封面自愈：收藏页下拉刷新手动触发一轮
     private val coverRepair = FavoriteCoverRepair(
         favoriteDao, settings, spiderManager,
     )
@@ -657,14 +655,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     private val settings = container.settingsRepository
     private val videoRepository = container.videoRepository
 
-    /** 收藏封面自愈：换配置链接后自动把失效的封面换成新站源能出图的地址 */
-    private val coverRepair = FavoriteCoverRepair(
-        container.favoriteDao,
-        container.settingsRepository,
-        container.spiderManager,
-    )
-    private val appScope = container.appScope
-
     init {
         // 已导入过配置时，启动只做站点/分类加载（不发任何分类视频请求）。
         // 分类视频按需加载：用户点开哪个分类才拉哪个（对标 OK猫）
@@ -747,12 +737,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
         // 只有加载成功的链接才进历史；失败的不记，避免坏链接堆在列表里
         settings.addConfigUrlHistory(url)
         viewModelScope.launch { videoRepository.prewarmJars() }
-        // 换配置后自动修收藏封面：旧配置记下的地址可能已失效（图床换域名 → 只回占位图），
-        // 等站点重载完再跑，避免和配置拉取抢带宽；用应用级作用域，离开设置页也跑完
-        appScope.launch {
-            delay(3_000)
-            coverRepair.repair()
-        }
         return true
     }
 

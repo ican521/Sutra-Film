@@ -9,9 +9,7 @@ import com.ican.tvplay.data.remote.TvBoxConfig
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodApiClient
 import com.ican.tvplay.data.remote.VodParse
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
@@ -31,7 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val TAG = "CoverRepair"
 
 /**
- * 收藏封面自愈（换配置链接后自动跑，无按钮）：
+ * 收藏封面自愈（收藏页下拉刷新手动触发，无自动触发）：
  *
  * 收藏的 `cover` 是「收藏那一刻」从站源抄下来的地址，存库后永不更新。站源换图床后，
  * 旧地址会变成「200 + 几十字节的 4×8 占位 GIF」——Coil 判定成功，卡片一片空白（历史页因为
@@ -73,13 +71,8 @@ class FavoriteCoverRepair(
                 "Chrome/110.0.0.0 Mobile Safari/537.36"
 
         private val running = AtomicBoolean(false)
-
-        /** 是否有修复正在跑（避免连续保存两次配置叠两轮） */
-        fun isRunning(): Boolean = running.get()
     }
 
-    /** 独立作用域：换配置后离开设置页也继续跑完 */
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mutex = Mutex()
 
     private val client = OkHttpClient.Builder()
@@ -87,11 +80,6 @@ class FavoriteCoverRepair(
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build()
-
-    /** 异步触发（不等待） */
-    fun repairAsync() {
-        scope.launch { repair() }
-    }
 
     /** 执行一轮修复，返回实际改写的条数 */
     suspend fun repair(): Int = mutex.withLock { withContext(Dispatchers.IO) { doRepair() } }
