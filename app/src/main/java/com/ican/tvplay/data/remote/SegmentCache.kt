@@ -31,6 +31,21 @@ object SegmentCache {
     /** 分片大小：4MB。1GB 的片子约 256 片，索引与文件数都不算多 */
     private const val CHUNK_BYTES = 4L * 1024L * 1024L
 
+    /** 上游连续失败多少次后熔断：对齐 media3 DefaultLoadErrorHandlingPolicy 默认的 3 次重试语义 */
+    private const val MAX_CONSECUTIVE_FAILURES = 3
+
+    /** 熔断时长：期间不再向上游发任何请求。jar 每失败一次会弹「请求异常」，熔断才能止住刷屏 */
+    private const val GIVE_UP_MS = 60_000L
+
+    /** 预取拿不到片后的退避间隔：避免 400ms 一轮地持续打上游 */
+    private const val PREFETCH_BACKOFF_MS = 2_000L
+
+    /** key = 缓存目录（同一 URL 一路）→ 连续失败次数；成功一次清零 */
+    private val failureStreak = ConcurrentHashMap<String, Int>()
+
+    /** key = 缓存目录 → 熔断截止时刻；到期前 ensure 直接返回空，一个上游请求都不发 */
+    private val giveUpUntil = ConcurrentHashMap<String, Long>()
+
     /** 目录名：和 PlaybackCache 的 video-cache 并列，互不干扰 */
     private const val DIR_NAME = "video-segments"
 
@@ -266,7 +281,8 @@ object SegmentCache {
                         Thread.sleep(400)
                         continue
                     }
-                    ensure(target)
+                    // 拿不到片（上游空响应/短读/已熔断）：退避后再看，别按 400ms 节奏持续打上游
+                    if (ensure(target) == null) Thread.sleep(PREFETCH_BACKOFF_MS)
                 } catch (_: InterruptedException) {
                     return
                 } catch (t: Throwable) {
@@ -324,10 +340,14 @@ object SegmentCache {
         fun ensure(index: Long): File? {
             // 已过期（同一文件又开了新的一路，如 seek/重开）：不再向 上游发任何新请求
             if (isStale()) return null
+            // 上游已判定给不出数据（熔断期）：直接返回空，不再打 jar —— 对齐 fongmi 出错即交给播放器
+            if (System.currentTimeMillis() < (giveUpUntil[activeKey] ?: 0L)) return null
             val file = File(dir, "%08d.seg".format(index))
             if (file.isFile && file.length() > 0) return file
             val from = index * CHUNK_BYTES
             val known = runCatching { File(dir, META_NAME).readText().trim().toLongOrNull() }.getOrNull() ?: -1L
+            // 越界（起点已过文件末尾）：直接判定无数据，不向上游要
+            if (known in 1..from) return null
             val to = if (known > 0) minOf(from + CHUNK_BYTES - 1, known - 1) else from + CHUNK_BYTES - 1
             var attempt = 0
             while (attempt < 2) {
@@ -337,11 +357,25 @@ object SegmentCache {
                     null
                 }
                 if (result == true) {
+                    // 拿到数据即视为上游健康：清掉连续失败与熔断
+                    failureStreak.remove(activeKey)
+                    giveUpUntil.remove(activeKey)
                     trimIfNeeded(context)
                     return file.takeIf { it.isFile && it.length() > 0 }
                 }
                 // 上游偶尔会空响应（尤其和正在播放的流并发）：稍等再试一次
                 if (attempt == 1) runCatching { Thread.sleep(400) }
+            }
+            // 两轮都被上游打回：累计连续失败，达到上限就熔断，止住 jar 反复弹提示
+            val streak = (failureStreak[activeKey] ?: 0) + 1
+            failureStreak[activeKey] = streak
+            if (streak >= MAX_CONSECUTIVE_FAILURES) {
+                giveUpUntil[activeKey] = System.currentTimeMillis() + GIVE_UP_MS
+                failureStreak.remove(activeKey)
+                Log.w(
+                    TAG,
+                    "upstream give up ${GIVE_UP_MS}ms after $streak consecutive failures, chunk=$index url=${url.take(120)}",
+                )
             }
             return null
         }
