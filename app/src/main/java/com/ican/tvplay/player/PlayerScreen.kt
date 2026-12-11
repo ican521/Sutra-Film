@@ -115,6 +115,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import coil3.asDrawable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -1363,9 +1364,17 @@ fun PlayerScreen(
     fun markOpening() {
         val prog = Players.progress.value
         val limit = opEdLimit(prog.durationMs)
-        if (prog.durationMs > 0 && prog.positionMs > 0 && prog.positionMs <= limit) {
-            openingMs = prog.positionMs
-            saveProgress()
+        android.util.Log.i("OpEd", "markOpening pos=${prog.positionMs} dur=${prog.durationMs} limit=$limit")
+        when {
+            prog.durationMs <= 0L || prog.positionMs <= 0L ->
+                toastMsg("视频进度未就绪，暂无法标记片头")
+            prog.positionMs > limit ->
+                toastMsg("当前位置距片头 ${formatMs(prog.positionMs)}，超过标记上限 ${formatMs(limit)}，请靠近片头后再标")
+            else -> {
+                openingMs = prog.positionMs
+                saveProgress()
+                toastMsg("已标记片头 ${formatMs(prog.positionMs)}")
+            }
         }
     }
 
@@ -1374,9 +1383,17 @@ fun PlayerScreen(
         val prog = Players.progress.value
         val remain = prog.durationMs - prog.positionMs
         val limit = opEdLimit(prog.durationMs)
-        if (prog.durationMs > 0 && prog.positionMs > 0 && remain in 1..limit) {
-            endingMs = remain
-            saveProgress()
+        android.util.Log.i("OpEd", "markEnding pos=${prog.positionMs} dur=${prog.durationMs} remain=$remain limit=$limit")
+        when {
+            prog.durationMs <= 0L || prog.positionMs <= 0L ->
+                toastMsg("视频进度未就绪，暂无法标记片尾")
+            remain !in 1..limit ->
+                toastMsg("距片尾还有 ${formatMs(remain)}，超过标记上限 ${formatMs(limit)}，请靠近片尾后再标")
+            else -> {
+                endingMs = remain
+                saveProgress()
+                toastMsg("已标记片尾 ${formatMs(remain)}")
+            }
         }
     }
 
@@ -1387,7 +1404,16 @@ fun PlayerScreen(
     // 「已跳过片尾」一路连跳到最后一集。fongmi 同款解除条件：只有观测到「片尾区之外」的播放
     // 位置（新集真正开播）才重新武装；旧集残留的尾部进度永远在片尾区内，无法解除。
     var endingAutoNextArmed by remember { mutableStateOf(true) }
+    // lineEpisodes 在组合期是普通计算值：搜索进入时详情未回、首次组合拿到的是空列表，
+    // 而 LaunchedEffect(episodeIndex) 只在切集时重启 —— 旧闭包会永久持有空列表，
+    // 守卫 episodeIndex < lineEpisodes.size - 1 恒为 false，片尾跳过静默失效。
+    // rememberUpdatedState 让 collect 每次都读到最新列表（标记/触发的其余状态本就是 State 委托，读的即是新值）
+    val triggerLineEpisodes by rememberUpdatedState(lineEpisodes)
     LaunchedEffect(episodeIndex) {
+        android.util.Log.i(
+            "AutoNext",
+            "watch ep=$episodeIndex armed=$endingAutoNextArmed endingMs=$endingMs total=${lineEpisodes.size}",
+        )
         Players.progress.collect { prog ->
             val dur = prog.durationMs
             if (!endingAutoNextArmed && dur > 0 && endingMs > 0 &&
@@ -1399,11 +1425,11 @@ fun PlayerScreen(
             if (endingAutoNextArmed && endingMs > 0 && dur > 0 &&
                 endingMs + prog.positionMs >= dur
             ) {
-                if (episodeIndex < lineEpisodes.size - 1) {
+                if (episodeIndex < triggerLineEpisodes.size - 1) {
                     endingAutoNextArmed = false
                     android.util.Log.i(
                         "AutoNext",
-                        "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs",
+                        "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs armed=was-true",
                     )
                     toastMsg("已跳过片尾")
                     episodeIndex++
