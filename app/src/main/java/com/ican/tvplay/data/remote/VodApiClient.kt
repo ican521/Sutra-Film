@@ -342,6 +342,18 @@ class VodApiClient(
 
         /** 全局共享连接池——所有模块（采集站/ spider jar 下载）复用 TCP 连接，减少握手开销 */
         internal val sharedPool = okhttp3.ConnectionPool(16, 5, TimeUnit.MINUTES)
+
+        /**
+         * 只查内存里已加载的配置（零网络，对齐 fongmi VodConfig.getSite(key)）：
+         * 历史/收藏点播用它拿站点，避免点击链路里再下载一次配置。
+         * 尚未加载过该配置 / 该 key 不在配置里时返回 null。
+         */
+        fun cachedSite(configUrl: String, siteKey: String): Pair<TvBoxSite, String>? {
+            val config = cachedConfig?.takeIf { it.first == configUrl }?.second ?: return null
+            val site = config.sites.firstOrNull { it.key == siteKey } ?: return null
+            val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
+            return site to jarSpec
+        }
     }
 
     /** 拉取并解码配置（带全局缓存）；失败返回 null */

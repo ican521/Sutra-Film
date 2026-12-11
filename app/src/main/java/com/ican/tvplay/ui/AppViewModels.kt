@@ -360,6 +360,7 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
     private val deviceDao = container.deviceDao
     private val settings = container.settingsRepository
     private val spiderManager = container.spiderManager
+    private val repo = container.videoRepository
     private val apiClient = com.ican.tvplay.data.remote.VodApiClient()
 
     // 收藏列表读本地数据库：采用 Eagerly，首页启动时即可把数据备好（进收藏页不用等首帧查询）
@@ -425,12 +426,27 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
             val configUrl = settings.configUrl.value
             if (configUrl.isBlank()) return@withContext null
 
-            val config = apiClient.loadConfig(configUrl) ?: return@withContext null
-            val site = config.sites.firstOrNull { it.key == sourceKey }
-                ?: config.sites.firstOrNull { it.key == settings.siteKey.value }
-                ?: return@withContext null
-
-            val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
+            // 对齐 fongmi 点历史（HistoryActivity → VideoActivity → SiteApi.detailContent）：
+            // 站点只从「已在内存的配置」取，点击链路里不重新下载配置，避免配置站抖动时
+            // 点卡片要干等 10s 超时才失败。
+            // ① 当前站源：冷启动由磁盘 config_cache 秒级恢复，同站源历史/收藏直接命中；
+            // ② 本次会话已下载过的完整配置：其它站源也能命中。
+            val known = repo.loadedSiteFor(sourceKey)
+                ?: com.ican.tvplay.data.remote.VodApiClient.cachedSite(configUrl, sourceKey)
+            val site: TvBoxSite
+            val jarSpec: String
+            if (known != null) {
+                site = known.first
+                jarSpec = known.second
+            } else {
+                // 两处都没命中（老记录 / 该站源不在当前配置里）才走一次网络
+                val config = apiClient.loadConfig(configUrl) ?: return@withContext null
+                val found = config.sites.firstOrNull { it.key == sourceKey }
+                    ?: config.sites.firstOrNull { it.key == settings.siteKey.value }
+                    ?: return@withContext null
+                site = found
+                jarSpec = if (found.isSpider()) found.jar.ifBlank { config.spider } else ""
+            }
             // 元数据空壳：playSources/episodes 为空，触发播放页 needAsyncDetail 补详情
             val video = Video(
                 id = videoId,

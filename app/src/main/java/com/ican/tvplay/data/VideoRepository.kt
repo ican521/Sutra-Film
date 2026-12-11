@@ -783,6 +783,18 @@ class VideoRepository(
         return site to jarSpec
     }
 
+    /**
+     * 当前已加载站点（冷启动由磁盘 config_cache 秒级恢复，含 site + jarSpec），零网络。
+     * 对齐 fongmi 点历史（HistoryActivity → VideoActivity → SiteApi.detailContent 只查内存
+     * VodConfig.getSite(key)）：同站源历史/收藏点播不必重新下载配置。
+     * [sourceKey] 为空时直接返回当前站源（与旧逻辑 fallback 到 settings.siteKey 一致）。
+     */
+    fun loadedSiteFor(sourceKey: String): Pair<TvBoxSite, String>? {
+        val loaded = _currentSite.value ?: return null
+        if (sourceKey.isNotBlank() && loaded.site.key != sourceKey) return null
+        return loaded.site to loaded.jarSpec
+    }
+
     suspend fun search(query: String): List<Video> {
         ensureLoaded()
         val key = query.trim()
