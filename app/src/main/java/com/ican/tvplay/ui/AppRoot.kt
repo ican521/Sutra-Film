@@ -82,23 +82,15 @@ fun AppRoot() {
     var showUpdatePopup by remember { androidx.compose.runtime.mutableStateOf(false) }
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
+    // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
     val configReady by appViewModel.configReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
-    /** 未配置接口时拦截播放，统一提示 */
-    val guardPlay: () -> Boolean = {
-        if (!configReady) {
-            Toast.makeText(context, "当前未配置接口", Toast.LENGTH_SHORT).show()
-            false
-        } else {
-            true
-        }
-    }
-
     /**
-     * 收藏/历史入口的拦截：只看接口链接是否已填。
-     * 这些卡片自带 sourceKey，播放页按记录里的站源独立拉详情，
-     * 不需要等首页当前站源加载完成（用 guardPlay 会在冷启动窗口期误拦，点了没反应）。
+     * 播放入口的拦截：只看接口链接是否已填。
+     * 首页卡片也用它——首页数据来自上一次的配置缓存，冷启动时当前站源可能还在加载
+     * （甚至加载失败），用 configReady 判断会在启动窗口期把点击静默吞掉。
+     * 播放页会自己 ensureLoaded() 等待站源就绪，不需要在这里提前拦。
      */
     val guardConfig: () -> Boolean = {
         if (!appViewModel.hasConfig) {
@@ -262,7 +254,7 @@ fun AppRoot() {
                                     val id = video.id.trim()
                                     if (id.isEmpty() || id.startsWith("msearch:")) {
                                         pushCardRouteThrottled(Route.Search(video.title))
-                                    } else if (guardPlay()) {
+                                    } else if (guardConfig()) {
                                         // 详情与播放页启动并行：点击这一刻就发起慢站源请求，
                                         // 播放页进入后复用同一在途请求（Players.detailOnce）
                                         appViewModel.prefetchVideoDetail(id)

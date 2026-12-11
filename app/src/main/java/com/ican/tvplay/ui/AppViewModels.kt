@@ -40,6 +40,7 @@ private val DEFAULT_HOT_WORDS = listOf("仙逆", "狂飙", "三体", "庆余年"
 class AppViewModel(container: AppContainer) : ViewModel() {
     private val settings = container.settingsRepository
     private val videoRepository = container.videoRepository
+    private val historyDao = container.historyDao
 
     init {
         // 热搜榜只在冷启动时静默刷新并回写缓存；搜索页与回前台都不再刷新
@@ -79,7 +80,13 @@ class AppViewModel(container: AppContainer) : ViewModel() {
         val now = System.currentTimeMillis()
         if (now - lastPrefetchAt < 600L) return
         lastPrefetchAt = now
-        viewModelScope.launch { videoRepository.prefetchVideoDetail(videoId) }
+        viewModelScope.launch {
+            // 站源定位与播放页「历史/收藏直达」分支一致：有历史记录优先用它的 sourceKey
+            val historySource = runCatching {
+                historyDao.observeOne(videoId).first()?.sourceKey
+            }.getOrNull().orEmpty()
+            videoRepository.prefetchVideoDetail(videoId, historySource)
+        }
     }
 
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)

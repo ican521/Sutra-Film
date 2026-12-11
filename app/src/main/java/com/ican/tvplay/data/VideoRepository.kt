@@ -775,26 +775,53 @@ class VideoRepository(
     }
 
     /**
+     * 按指定站点拉完整详情（spider 站走 detailContent，采集站走 VodApiClient.detail）。
+     * 播放页 loadSiteDetail 与「点击即预取」共用本入口，保证两边走同一个
+     * `Players.detailOnce(siteKey|videoId)` 在途请求，预取才会被真正复用。
+     */
+    suspend fun fetchSiteDetail(
+        site: com.ican.tvplay.data.remote.TvBoxSite,
+        siteKey: String,
+        jarSpec: String,
+        id: String,
+    ): Video? = com.ican.tvplay.player.core.Players.detailOnce(siteKey, id) {
+        // 详情优先：用户点开即取消后台追番检测，让出网络与 IO（冷启动首次提速）
+        yieldForDetail()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val item = runCatching {
+                if (site.isSpider()) {
+                    val spider = spiderManager.getSpider(site, jarSpec)
+                        ?: return@withContext null
+                    com.ican.tvplay.data.remote.VodParse.parseVodListJson(
+                        spiderManager.detailContent(spider, listOf(id)),
+                    ).firstOrNull()
+                } else {
+                    apiClient.detail(site, id)
+                }
+            }.getOrNull() ?: return@withContext null
+            with(com.ican.tvplay.data.remote.VodParse) { item.toVideo(withEpisodes = true) }
+                // 站源名回填（与 getVideo 同款）：否则详情页只能拿线路名兜底，爱刷会显示成「刷刷刷」
+                .copy(
+                    sourceName = com.ican.tvplay.ui.components.siteShortName(site.name, siteKey),
+                )
+        }
+    }
+
+    /**
      * 点击卡片时并行预取详情（与播放页 Activity 启动同时进行）。
-     * 与 [getVideo] 用同一个 `Players.detailOnce(siteKey, videoId)` key，
-     * 播放页进入后会复用在途请求，省掉页面启动 + 组合那 300~800ms。
+     * 站点定位与播放页「历史/收藏直达」分支完全一致：有历史优先用历史记录的 sourceKey，
+     * 否则用当前站源；fetch 与 key 都走 [fetchSiteDetail]，播放页进入后直接复用在途请求。
      * 失败静默：播放页若在预取结束后才进入，会照常自己再拉一次（与原来一致）。
      */
-    suspend fun prefetchVideoDetail(videoId: String) {
-        val loaded = _currentSite.value ?: return
-        // 与 getVideo 同口径：详情优先，先让出后台追番检测的网络与 IO
+    suspend fun prefetchVideoDetail(videoId: String, historySourceKey: String) {
+        // 与 PlayerScreen 的 historySite 分支同口径：历史记录的站源优先
+        val target = historySourceKey.takeIf { it.isNotBlank() }
+            ?.let { findSiteForDirectDetail(it) }
+            ?: loadedSiteFor("")
+            ?: return
         yieldForDetail()
         runCatching {
-            com.ican.tvplay.player.core.Players.detailOnce(loaded.site.key, videoId) {
-                val item = fetchDetail(loaded, videoId) ?: return@detailOnce null
-                val catName = item.typeName.ifBlank { "未知" }
-                item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
-                    .copy(
-                        sourceName = com.ican.tvplay.ui.components.siteShortName(
-                            loaded.site.name, loaded.site.key,
-                        ),
-                    )
-            }
+            fetchSiteDetail(target.first, target.first.key, target.second, videoId)
         }
     }
 
@@ -803,6 +830,9 @@ class VideoRepository(
      * 供历史/收藏直达详情：跳过「配置刷新 + homeContent + 分类」的串行等待，与搜索卡片同链路。
      */
     suspend fun findSiteForDirectDetail(sourceKey: String): Pair<TvBoxSite, String>? {
+        // 零网络快路径：冷启动 config_cache 已恢复当前站源，同站历史/收藏直接命中，
+        // 不必再发一次配置请求（否则会和首页 loadHomeSite 抢网络，点了十几秒没反应）
+        loadedSiteFor(sourceKey)?.let { return it }
         val url = settingsRepository.configUrl.value
         if (url.isBlank()) return null
         val config = apiClient.loadConfig(url) ?: return null

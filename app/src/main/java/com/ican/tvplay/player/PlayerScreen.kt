@@ -735,38 +735,15 @@ fun PlayerScreen(
     }
 
     // 按站点补拉完整详情（spider 站走 detailContent，采集站走 VodApiClient.detail）：
-    // 搜索页点击卡片不再阻塞等详情，详情下沉到播放页内异步加载（慢站源也能秒进播放页）
+    // 搜索页点击卡片不再阻塞等详情，详情下沉到播放页内异步加载（慢站源也能秒进播放页）。
+    // 实现委托给 VideoRepository.fetchSiteDetail：与「点击即预取」共用同一个
+    // Players.detailOnce(siteKey|videoId) 在途请求，预取先发出时这里直接复用。
     suspend fun loadSiteDetail(
         site: com.ican.tvplay.data.remote.TvBoxSite,
         siteKey: String,
         jarSpec: String,
         id: String,
-    ): Video? = Players.detailOnce(siteKey, id) {
-        // 详情优先：用户点开详情即取消后台追番检测，让出网络与 IO（冷启动首次提速）
-        container.videoRepository.yieldForDetail()
-        // 对齐 fongmi：不读详情缓存，每次现拉 detailContent。
-        // 网盘类站源的播放地址是带时效的分享凭证，缓存久了只会拿到「获取到无效链接」
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val item = runCatching {
-                if (site.isSpider()) {
-                    val spider = container.spiderManager.getSpider(site, jarSpec)
-                        ?: return@withContext null
-                    com.ican.tvplay.data.remote.VodParse.parseVodListJson(
-                        container.spiderManager.detailContent(spider, listOf(id)),
-                    ).firstOrNull()
-                } else {
-                    com.ican.tvplay.data.remote.VodApiClient().detail(site, id)
-                }
-            }.getOrNull() ?: return@withContext null
-            with(com.ican.tvplay.data.remote.VodParse) { item.toVideo(withEpisodes = true) }
-                // 站源名回填（与 getVideo 同款）：否则详情页只能拿线路名兜底，爱刷会显示成「刷刷刷」
-                .copy(
-                    sourceName = com.ican.tvplay.ui.components.siteShortName(
-                        site.name, siteKey,
-                    ),
-                )
-        }
-    }
+    ): Video? = container.videoRepository.fetchSiteDetail(site, siteKey, jarSpec, id)
 
     // 加载视频信息 + 历史进度
     LaunchedEffect(videoId) {
