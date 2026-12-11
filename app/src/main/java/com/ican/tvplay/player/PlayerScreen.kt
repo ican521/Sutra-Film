@@ -1381,17 +1381,26 @@ fun PlayerScreen(
     }
 
     // 片尾自动切下一集（fongmi: onTimeChanged → nextEpisode）
-    // 每集只触发一次：endingSkipped 随 episodeIndex 重置（remember key 为 episodeIndex）
-    // 订阅独立进度流：500ms 一跳的进度刷新只触发本效应，不再牵动整个播放页重组
-    var endingSkipped by remember(episodeIndex) { mutableStateOf(false) }
+    // 防重标记对齐 fongmi VodPlaybackController.manualEndingTriggered：
+    // 会话级（remember 无 key）而非 per-episode —— 旧实现 remember(episodeIndex) 在切集瞬间清零，
+    // 而此时 Players.progress 还持有上一集的旧进度（pos≈dur），条件再次命中 → 每切一集弹一次
+    // 「已跳过片尾」一路连跳到最后一集。fongmi 同款解除条件：只有观测到「片尾区之外」的播放
+    // 位置（新集真正开播）才重新武装；旧集残留的尾部进度永远在片尾区内，无法解除。
+    var endingAutoNextArmed by remember { mutableStateOf(true) }
     LaunchedEffect(episodeIndex) {
         Players.progress.collect { prog ->
             val dur = prog.durationMs
-            if (!endingSkipped && endingMs > 0 && dur > 0 &&
+            if (!endingAutoNextArmed && dur > 0 && endingMs > 0 &&
+                prog.positionMs < dur - endingMs
+            ) {
+                // 离开片尾区（新集已开播）→ 重新武装，本集片尾允许触发一次
+                endingAutoNextArmed = true
+            }
+            if (endingAutoNextArmed && endingMs > 0 && dur > 0 &&
                 endingMs + prog.positionMs >= dur
             ) {
                 if (episodeIndex < lineEpisodes.size - 1) {
-                    endingSkipped = true
+                    endingAutoNextArmed = false
                     android.util.Log.i(
                         "AutoNext",
                         "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs",
