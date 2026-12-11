@@ -631,6 +631,9 @@ fun HomeScreen(
             var loadingMore by remember(page, pageCategory?.id, currentSiteKey, folderStack.value, pageExtend) {
                 mutableStateOf(false)
             }
+            // 分页追加标记：追加也会改变 pageVideos 列表，但此时绝不能执行「对齐到折叠位」，
+            // 否则每次加载下一页都会把网格拉回第一页顶部（钩子①消费一次即清）
+            var pagingAppended by remember { mutableStateOf(false) }
             LaunchedEffect(pageVideos.value, animateNewCards) {
                 // 非首次加载（分类 Tab 切换）不留动画：直接标记全部已显示
                 if (!animateNewCards) {
@@ -805,6 +808,11 @@ fun HomeScreen(
             // 快速滑动切页时，新页数据刚加载就同步，避免 grid 从 0 位置布局出现空白
             LaunchedEffect(pageVideos.value) {
                 if (pageVideos.value.isEmpty()) return@LaunchedEffect
+                // 分页追加：保持用户当前滚动位置，不做折叠对齐（否则会跳回第一页顶部）
+                if (pagingAppended) {
+                    pagingAppended = false
+                    return@LaunchedEffect
+                }
                 gridLock.withLock { alignGridToCollapse(gridState, searchRowCollapsePx) }
             }
             // 钩子②：触底自动加载下一页（对齐 fongmi CustomScroller —— 滚到底才拉；
@@ -839,6 +847,7 @@ fun HomeScreen(
                             pageIndex = next
                             val old = pageVideos.value
                             val merged = old + page.videos
+                            pagingAppended = true
                             pageVideos.value = merged
                             // 只把新增的卡片加进「已浮现」集合，新页仍沿用逐张浮现效果
                             revealedCards = revealedCards + (old.size until merged.size)
