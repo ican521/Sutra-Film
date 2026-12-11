@@ -447,6 +447,24 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
         viewModelScope.launch { favoriteDao.delete(videoId) }
     }
 
+    // 收藏封面自愈：收藏页下拉刷新手动触发一轮（与设置页换配置后自动触发的那份实例分离，
+    // 防重入标记在 FavoriteCoverRepair.companion 里，两个入口不会叠跑）
+    private val coverRepair = FavoriteCoverRepair(
+        favoriteDao, settings, spiderManager,
+    )
+
+    /**
+     * 下拉刷新触发一轮封面修复（后台执行，整轮 90s 预算内逐条探测假图封面并换新地址）；
+     * 每修复一条写库，Room Flow 自动推送刷新卡片海报，无需等待整轮结束。
+     * [onDone] 在主线程回调修复条数（0 = 无失效封面或没修到）。
+     */
+    fun repairCoversAsync(onDone: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val changed = runCatching { coverRepair.repair() }.getOrDefault(0)
+            onDone(changed)
+        }
+    }
+
     fun removeHistory(videoId: String) {
         viewModelScope.launch { historyDao.delete(videoId) }
     }

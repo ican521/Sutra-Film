@@ -615,6 +615,11 @@ fun HomeScreen(
             var bypassCache by remember(page, pageCategory?.id, currentSiteKey) {
                 mutableStateOf(false)
             }
+            // 海报重载代数：下拉刷新完成时 +1，整页海报绕开缓存重新走加载链，
+            // 恢复被图床风控返回占位假图的海报（正常图内存缓存秒回，无闪烁）
+            var imageEpoch by remember(page, pageCategory?.id, currentSiteKey) {
+                mutableIntStateOf(0)
+            }
             LaunchedEffect(pageVideos.value, animateNewCards) {
                 // 非首次加载（分类 Tab 切换）不留动画：直接标记全部已显示
                 if (!animateNewCards) {
@@ -724,7 +729,11 @@ fun HomeScreen(
                     // fongmi setAdapter → swipeLayout.setRefreshing(false)：
                     // 只有本次刷新真正跑完才收圈；被取消（用户又拉了一次）时不收，
                     // 交给新一轮刷新自己收，避免上一轮的收尾把这一轮掐掉
-                    if (forceNetwork && currentCoroutineContext().isActive) refreshing = false
+                    if (forceNetwork && currentCoroutineContext().isActive) {
+                        refreshing = false
+                        // 刷新跑完才推进海报代数：被取消的刷新不重载海报
+                        imageEpoch++
+                    }
                     // 首屏第一页的数据（含空结果）一落地就算就绪
                     if (page == 0 && folder == null) firstPageReady = true
                 }
@@ -858,12 +867,14 @@ fun HomeScreen(
                                     video = video,
                                     onClick = { onItemClick(video) },
                                     modifier = Modifier.alpha(cardAlpha),
+                                    imageReloadKey = imageEpoch,
                                 )
                                 else -> VideoCardItem(
                                     video = video,
                                     onClick = { onItemClick(video) },
                                     modifier = Modifier.alpha(cardAlpha),
                                     wide = cardShape == HomeCardShape.WIDE,
+                                    imageReloadKey = imageEpoch,
                                 )
                             }
                         }
@@ -1826,6 +1837,8 @@ private fun VideoCardItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     wide: Boolean = false,
+    /** 海报重载代数：下拉刷新完成时递增，海报绕开缓存重新加载 */
+    imageReloadKey: Any? = null,
 ) {
     com.ican.tvplay.ui.components.VideoCard(
         video = video,
@@ -1840,6 +1853,7 @@ private fun VideoCardItem(
         tagLine = video.rating.ifBlank { null },
         // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
         yearBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
+        imageReloadKey = imageReloadKey,
     )
 }
 

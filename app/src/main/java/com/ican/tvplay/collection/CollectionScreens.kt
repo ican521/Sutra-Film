@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +55,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -109,6 +111,10 @@ fun FavoritesScreen(
     var editMode by remember { mutableStateOf(false) }
     // 清空确认弹窗
     var showConfirm by remember { mutableStateOf(false) }
+    // 下拉刷新：触发一轮收藏封面自愈（失效海报换新地址，修好一条写库一条、Room Flow 自动刷卡片），
+    // 同时把海报重载代数 +1 让全部海报绕开缓存重新走加载链（图床风控假图靠 PosterImage 重试恢复）
+    var refreshing by remember { mutableStateOf(false) }
+    var posterEpoch by remember { mutableIntStateOf(0) }
 
     // 编辑模式下按返回 = 取消编辑（不退出页面）；清空弹窗打开时返回由弹窗自行消费
     BackHandler(enabled = editMode && !showConfirm) { editMode = false }
@@ -161,6 +167,32 @@ fun FavoritesScreen(
                     )
                 }
             } else {
+                PullToRefresh(
+                    isRefreshing = refreshing,
+                    onRefresh = {
+                        if (!refreshing) {
+                            refreshing = true
+                            // 海报全部绕缓存重载：真图缓存秒回，假图走 PosterImage 重试链即时恢复
+                            posterEpoch++
+                            // 自愈一轮后台跑（逐条修复写库，Room Flow 自动推送，不等整轮结束）
+                            viewModel.repairCoversAsync { changed ->
+                                if (changed > 0) {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "已修复 $changed 张失效封面",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                            // 指示器只做轻量反馈：修复在后台继续，海报修好一张自动恢复一张
+                            scope.launch {
+                                delay(1500)
+                                refreshing = false
+                            }
+                        }
+                    },
+                    refreshTexts = listOf("下拉刷新", "松开刷新", "正在修复封面", "刷新完成"),
+                ) {
                 LazyVerticalGrid(
                     columns = videoGridColumns(
                         homeLayoutSize,
@@ -190,6 +222,7 @@ fun FavoritesScreen(
                     FavoriteCard(
                         entity = item,
                         editMode = editMode,
+                        imageReloadKey = posterEpoch,
                         onClick = {
                             // 编辑模式下点卡片本体不响应，仅右上角叉号可删除
                             if (!editMode) {
@@ -229,6 +262,7 @@ fun FavoritesScreen(
                             }
                         },
                     )
+                }
                 }
                 }
             }
@@ -282,6 +316,8 @@ private fun UpdatesEntry(
 private fun FavoriteCard(
     entity: FavoriteEntity,
     editMode: Boolean,
+    /** 海报重载代数：下拉刷新时递增，海报绕开缓存重新走加载链 */
+    imageReloadKey: Any? = null,
     onClick: () -> Unit,
     onDelete: () -> Unit,
     onLongClick: () -> Unit,
@@ -320,6 +356,7 @@ private fun FavoriteCard(
                     title = entity.title,
                     cover = entity.cover,
                     modifier = Modifier.fillMaxSize(),
+                    reloadKey = imageReloadKey,
                 )
 
                 // 左上角：站源胶囊（编辑模式下隐藏，避免与右上角叉号冲突）
