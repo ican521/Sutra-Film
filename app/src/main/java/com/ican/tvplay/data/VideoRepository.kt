@@ -759,15 +759,43 @@ class VideoRepository(
         yieldForDetail()
         ensureLoaded()
         val loaded = _currentSite.value ?: return null
-        val item = fetchDetail(loaded, videoId) ?: return null
-        val catName = item.typeName.ifBlank { "未知" }
-        return item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
-            // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
-            .copy(
-                sourceName = com.ican.tvplay.ui.components.siteShortName(
-                    loaded.site.name, loaded.site.key,
-                ),
-            )
+        // 与「点击卡片即并行预取」共用同一个在途请求 key：
+        // 预取先发出时，播放页这里直接 await 同一请求，不再重复打一次慢站源
+        return com.ican.tvplay.player.core.Players.detailOnce(loaded.site.key, videoId) {
+            val item = fetchDetail(loaded, videoId) ?: return@detailOnce null
+            val catName = item.typeName.ifBlank { "未知" }
+            item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
+                // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
+                .copy(
+                    sourceName = com.ican.tvplay.ui.components.siteShortName(
+                        loaded.site.name, loaded.site.key,
+                    ),
+                )
+        }
+    }
+
+    /**
+     * 点击卡片时并行预取详情（与播放页 Activity 启动同时进行）。
+     * 与 [getVideo] 用同一个 `Players.detailOnce(siteKey, videoId)` key，
+     * 播放页进入后会复用在途请求，省掉页面启动 + 组合那 300~800ms。
+     * 失败静默：播放页若在预取结束后才进入，会照常自己再拉一次（与原来一致）。
+     */
+    suspend fun prefetchVideoDetail(videoId: String) {
+        val loaded = _currentSite.value ?: return
+        // 与 getVideo 同口径：详情优先，先让出后台追番检测的网络与 IO
+        yieldForDetail()
+        runCatching {
+            com.ican.tvplay.player.core.Players.detailOnce(loaded.site.key, videoId) {
+                val item = fetchDetail(loaded, videoId) ?: return@detailOnce null
+                val catName = item.typeName.ifBlank { "未知" }
+                item.toVideo(VideoCategory(id = "", name = catName), withEpisodes = true)
+                    .copy(
+                        sourceName = com.ican.tvplay.ui.components.siteShortName(
+                            loaded.site.name, loaded.site.key,
+                        ),
+                    )
+            }
+        }
     }
 
     /**

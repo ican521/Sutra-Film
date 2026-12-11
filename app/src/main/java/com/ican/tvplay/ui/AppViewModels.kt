@@ -67,6 +67,21 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val hasConfig: Boolean
         get() = settings.configUrl.value.isNotBlank()
 
+    // 首页卡片点击的详情预取节流：与 openPlayer 的 600ms 防连点口径保持一致，
+    // 避免快速连点不同卡片时同时堆起多个慢站源请求
+    private var lastPrefetchAt = 0L
+
+    /**
+     * 点击卡片即并行预取详情：与播放页 Activity 启动同时进行，
+     * 播放页进入后复用同一个在途请求（Players.detailOnce），省掉启动 + 组合那 300~800ms。
+     */
+    fun prefetchVideoDetail(videoId: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastPrefetchAt < 600L) return
+        lastPrefetchAt = now
+        viewModelScope.launch { videoRepository.prefetchVideoDetail(videoId) }
+    }
+
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
 
     /** 链接解析播放（fongmi PUSH 链路：push_agent spider 展开网盘链接，失败回退本地直链） */

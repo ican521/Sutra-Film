@@ -263,6 +263,9 @@ fun AppRoot() {
                                     if (id.isEmpty() || id.startsWith("msearch:")) {
                                         pushCardRouteThrottled(Route.Search(video.title))
                                     } else if (guardPlay()) {
+                                        // 详情与播放页启动并行：点击这一刻就发起慢站源请求，
+                                        // 播放页进入后复用同一在途请求（Players.detailOnce）
+                                        appViewModel.prefetchVideoDetail(id)
                                         // 带上卡片标题：详情接口不给标题的源（爱刷频道卡）靠它兜底
                                         openPlayer(id, 0, titleHint = video.title)
                                     }
