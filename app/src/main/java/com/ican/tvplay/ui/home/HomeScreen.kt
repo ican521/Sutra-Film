@@ -606,6 +606,10 @@ fun HomeScreen(
             var cardBatchStart by remember(page, pageCategory?.id, currentSiteKey, folderStack.value) {
                 mutableStateOf(0)
             }
+            // 当前真正在视口内的卡片索引：追加页的卡片会在视口下方被 LazyGrid 预组合，
+            // 若在预组合时就跑渐显，用户滑到它时动画早已结束（看起来就是直接闪现）。
+            // 所以只对「进入视口」的新卡片启动计时。
+            var visibleCards by remember { mutableStateOf<Set<Int>>(emptySet()) }
             // 目录层级数据缓存（key = 目录栈拼成的路径，根目录为 ""）：
             // 按返回键退回上一级时直接复用已经加载过的列表，不再重新请求 ——
             // 否则退栈会让 LaunchedEffect 重跑，先转一下圈才把上一页内容铺出来
@@ -818,6 +822,13 @@ fun HomeScreen(
                 }
                 gridLock.withLock { alignGridToCollapse(gridState, searchRowCollapsePx) }
             }
+            // 钩子①补充：跟踪真正进入视口的卡片索引（供逐张渐显判断）。
+            // 只写 state、不在组合里读，重组范围限制在读取它的卡片 item 内。
+            LaunchedEffect(gridState) {
+                snapshotFlow {
+                    gridState.layoutInfo.visibleItemsInfo.map { it.index }.toSet()
+                }.collect { visibleCards = it }
+            }
             // 钩子②：触底自动加载下一页（对齐 fongmi CustomScroller —— 滚到底才拉；
             // 内容不足一屏时，追加后仍到底会继续拉，直到填满一屏或站源没有更多）。
             // 观察键里带卡片数量：每次追加都会重新判定一次，等效 fongmi 的 checkMore。
@@ -935,8 +946,8 @@ fun HomeScreen(
                             // 逐个渐显：alpha 只挂在卡片自身的 modifier 上，不新增布局层，尺寸/位置/间距不变。
                             // 计时放在卡片自身：首次组合时按「批内相对位置」错峰，
                             // 这样触底追加的卡片（晚于数据到达才上屏）也能播完整渐显，不会直接闪现
-                            LaunchedEffect(index) {
-                                if (animateNewCards && index !in revealedCards) {
+                            LaunchedEffect(index, index in visibleCards) {
+                                if (animateNewCards && index !in revealedCards && index in visibleCards) {
                                     val order = (index - cardBatchStart).coerceAtLeast(0)
                                     delay(
                                         order.coerceAtMost(CARD_FADE_MAX_STAGGER_INDEX) *
