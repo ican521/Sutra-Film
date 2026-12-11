@@ -1417,6 +1417,14 @@ object Players {
 
     // ---- 播放控制 ----
 
+    /**
+     * 暂停当前集（不改 playWhenReady 之外的东西，不释放音频焦点）：
+     * 片尾自动跳集时用它把画面停在片尾点，紧接着 [start] 换源会显式 play() 恢复播放。
+     */
+    fun pause() {
+        player?.pause()
+    }
+
     fun playPause() {
         player?.let { if (it.isPlaying) it.pause() else it.play() }
     }

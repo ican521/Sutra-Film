@@ -387,6 +387,10 @@ fun PlayerScreen(
     // 本次页面会话是否真正开始过播放：详情已出（历史已加载）但播放地址还没解析完就返回时，
     // player 为空，此时落库会把进度/时长写成 0（覆盖旧记录），必须等真正开播后才允许写
     var playbackStarted by remember { mutableStateOf(false) }
+    // 片尾自动跳集：到点先暂停旧集、立即切集，但「已跳过片尾」提示要等下一集真正开播
+    // （Players.start 执行完、playbackStarted 置位那一刻）才弹，避免提示与画面不一致
+    var endingSkipPending by remember { mutableStateOf(false) }
+    var endingSkipNotice by remember { mutableIntStateOf(0) }
     var pendingPosition by remember { mutableLongStateOf(0L) }
     // 片头/片尾标记（ms；片尾存"距结尾时长"，fongmi History.opening/ending 同款）
     var openingMs by remember { mutableLongStateOf(0L) }
@@ -1108,6 +1112,11 @@ fun PlayerScreen(
             )
             // 真正开播后才允许写历史（此前 player 为空，落库会把进度清零）
             playbackStarted = true
+            // 片尾自动跳集：上一集已暂停并在片尾结束，新集真正开播的这一刻才提示「已跳过片尾」
+            if (endingSkipPending) {
+                endingSkipPending = false
+                endingSkipNotice++
+            }
             // 中段跳过提示的片段来源（片头/片尾已在上方折算，这里整份塞进去，中段由 ticker 判区间）
             Players.setSkipSegments(jarSkips)
         } catch (t: Throwable) {
@@ -1117,6 +1126,8 @@ fun PlayerScreen(
                 throw t
             }
             android.util.Log.e("PlayerScreen", "resolve/play fail: ${v.id} ep=$episodeIndex", t)
+            // 切集失败：本次片尾跳集没有真正完成，清掉待提示标记，避免下次开播误弹「已跳过片尾」
+            endingSkipPending = false
             // 站点明确回了原因（fongmi Result.msg：网盘容量不足 / 请扫码登录 / 需要 VIP）时直接展示，
             // 不要退回「该站源可能不支持此影片」的通用文案——那句话把可执行的原因吞掉了。
             // 同时不给「建议」：原因本身已经说清怎么处理，再叠一句「换线路」会误导
@@ -1139,6 +1150,11 @@ fun PlayerScreen(
 
     fun toastMsg(msg: String) {
         android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    // 片尾跳集提示：由「新集开播」处自增计数触发，保证提示出现在上一集结束、新集开始之后
+    LaunchedEffect(endingSkipNotice) {
+        if (endingSkipNotice > 0) toastMsg("已跳过片尾")
     }
 
     LaunchedEffect(playerState.error) {
@@ -1431,7 +1447,10 @@ fun PlayerScreen(
                         "AutoNext",
                         "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs armed=was-true",
                     )
-                    toastMsg("已跳过片尾")
+                    // 到点先暂停旧集（不再继续播片尾剩余内容），立即切下一集；
+                    // 「已跳过片尾」提示延后到新集真正开播时（见 playbackStarted 置位处）
+                    Players.pause()
+                    endingSkipPending = true
                     episodeIndex++
                 }
             }
