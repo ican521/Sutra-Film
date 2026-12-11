@@ -95,6 +95,20 @@ fun AppRoot() {
         }
     }
 
+    /**
+     * 收藏/历史入口的拦截：只看接口链接是否已填。
+     * 这些卡片自带 sourceKey，播放页按记录里的站源独立拉详情，
+     * 不需要等首页当前站源加载完成（用 guardPlay 会在冷启动窗口期误拦，点了没反应）。
+     */
+    val guardConfig: () -> Boolean = {
+        if (!appViewModel.hasConfig) {
+            Toast.makeText(context, "当前未配置接口", Toast.LENGTH_SHORT).show()
+            false
+        } else {
+            true
+        }
+    }
+
     // 链接解析播放弹窗状态
     var showUrlDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     val urlParseScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -260,7 +274,8 @@ fun AppRoot() {
 
                             1 -> FavoritesScreen(
                                 onPlay = { videoId, episodeIndex, flag, preInit ->
-                                    if (guardPlay()) {
+                                    // 收藏记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                    if (guardConfig()) {
                                         openPlayer(videoId, episodeIndex, flag, preInit)
                                     }
                                 },
@@ -294,7 +309,8 @@ fun AppRoot() {
                 entry<Route.History>(swipeDismiss = NavSwipeDirection.None) {
                     HistoryScreen(
                         onPlay = { videoId, episodeIndex, flag, preInit ->
-                            if (guardPlay()) {
+                            // 历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                            if (guardConfig()) {
                                 openPlayer(videoId, episodeIndex, flag, preInit)
                             }
                         },

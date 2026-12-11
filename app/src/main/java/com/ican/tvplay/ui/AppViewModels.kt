@@ -57,6 +57,16 @@ class AppViewModel(container: AppContainer) : ViewModel() {
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
+    /**
+     * 接口链接是否已填（SharedPreferences 同步读入，冷启动第一帧即为真值）。
+     * 与 [configReady] 的区别：configReady 判的是「首页当前站源是否已加载完成」，
+     * 冷启动时 ensureLoaded() 还在后台跑，它会是 false。收藏/历史卡片自带 sourceKey，
+     * 播放页能按记录里的站源独立拉详情（PlayerScreen 的「历史/收藏直达」分支），
+     * 不依赖首页站源，所以这些入口只应校验本项。
+     */
+    val hasConfig: Boolean
+        get() = settings.configUrl.value.isNotBlank()
+
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
 
     /** 链接解析播放（fongmi PUSH 链路：push_agent spider 展开网盘链接，失败回退本地直链） */
