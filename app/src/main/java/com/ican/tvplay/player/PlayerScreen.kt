@@ -1154,7 +1154,7 @@ fun PlayerScreen(
 
     // 片尾跳集提示：由「新集开播」处自增计数触发，保证提示出现在上一集结束、新集开始之后
     LaunchedEffect(endingSkipNotice) {
-        if (endingSkipNotice > 0) toastMsg("已跳过片尾")
+        if (endingSkipNotice > 0) toastMsg("准备播放下一集")
     }
 
     LaunchedEffect(playerState.error) {
@@ -1447,9 +1447,12 @@ fun PlayerScreen(
                         "AutoNext",
                         "by ending-skip ep=$episodeIndex pos=${prog.positionMs} dur=$dur endingMs=$endingMs armed=was-true",
                     )
-                    // 到点先暂停旧集（不再继续播片尾剩余内容），立即切下一集；
+                    // 到点先暂停旧集（不再继续播片尾剩余内容），并停留 150ms 让暂停帧真正显示出来：
+                    // 立即切集时 pause 到 start 只有几毫秒，画面来不及定格，等于没暂停；
+                    // 150ms 是人眼可感知的下限，相对切集解析耗时（几百 ms 起）可以忽略。
                     // 「已跳过片尾」提示延后到新集真正开播时（见 playbackStarted 置位处）
                     Players.pause()
+                    delay(ENDING_PAUSE_BEFORE_SWITCH_MS)
                     endingSkipPending = true
                     episodeIndex++
                 }
@@ -6548,6 +6551,9 @@ private const val PROGRESS_SAVE_INTERVAL_MS = 5_000L
 
 /** 连播：一集播完后停顿多久再进下一集（留出最后一帧的观感） */
 private const val AUTO_NEXT_DELAY_MS = 1_200L
+
+/** 片尾跳过：暂停旧集后停留多久再切集（让暂停帧真正显示出来，150ms 为人眼可感知下限） */
+private const val ENDING_PAUSE_BEFORE_SWITCH_MS = 150L
 
 /**
  * 下一集预加载：等本集 STATE_READY 就动手（对齐 fongmi startPreloadIfReady）。
