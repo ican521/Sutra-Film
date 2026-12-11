@@ -217,6 +217,15 @@ object Spacing {
     /** 顶栏内部组件之间的间距（搜索栏 ↔ 返回钮、站源钮、历史钮等） */
     val topBarItemGap = 16.dp
 
+    /** 首页触底「加载更多」整行高度（三圆点居中，留出与卡片行距相近的呼吸空间） */
+    val loadMoreRowHeight = 72.dp
+
+    /** 加载更多指示器圆点直径 */
+    val loadMoreDotSize = 7.dp
+
+    /** 加载更多指示器圆点间距 */
+    val loadMoreDotGap = 6.dp
+
     /**
      * 底部内容避让悬浮胶囊导航的高度（保证底部卡片距底栏顶部恰好 [bottomBarGap]）：
      * 胶囊容器高度 [bottomBarHeight] + 胶囊距屏幕底部（[bottomBarBottom]，但不小于系统导航栏高度）

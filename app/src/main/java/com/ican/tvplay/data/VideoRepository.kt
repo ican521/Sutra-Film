@@ -681,6 +681,22 @@ class VideoRepository(
     }
 
     /**
+     * 分类列表分页（对齐 fongmi TypeFragment.getVideo(typeId, page)）：
+     * page 从 1 开始；返回值带 pageCount 供触底判断（0 = 站源未给总页数，视为可一直翻）。
+     * 第 1 页与 [getVideos] 共用首页缓存，翻页不缓存。
+     */
+    suspend fun getVideosPage(
+        categoryId: String,
+        page: Int,
+        extend: Map<String, String> = emptyMap(),
+    ): VideoPage {
+        ensureLoaded()
+        val loaded = _currentSite.value ?: return VideoPage(emptyList(), 0)
+        val cat = _categories.value.firstOrNull { it.id == categoryId } ?: return VideoPage(emptyList(), 0)
+        return loadCategoryPage(loaded, cat, page, refresh = false, extend = extend)
+    }
+
+    /**
      * 下拉刷新「推荐」tab：重拉一次 homeContent（对齐 fongmi TypeFragment.getHome → SiteApi.homeContent）。
      * 只刷新推荐位缓存与卡片，不重建分类表（否则 tab 数量/顺序会在地下拉时跳动）。
      * 失败或无结果返回空列表，不做缓存覆盖，页面据此保留旧卡片。
@@ -708,21 +724,28 @@ class VideoRepository(
      * 子目录 id 不在分类表里，所以不能复用 [getVideos]。
      * 文件夹内无筛选条件，filter 传 false。
      */
-    suspend fun getFolderVideos(folderId: String): List<Video> {
+    suspend fun getFolderVideos(folderId: String): List<Video> = getFolderVideosPage(folderId, 1).videos
+
+    /**
+     * 网盘目录分页（fongmi FolderFragment 内部就是 TypeFragment，分页行为与分类页一致）：
+     * page 从 1 开始，返回总页数供触底判断。
+     */
+    suspend fun getFolderVideosPage(folderId: String, page: Int): VideoPage {
         val tid = folderId.trim()
-        if (tid.isEmpty()) return emptyList()
+        if (tid.isEmpty()) return VideoPage(emptyList(), 0)
         ensureLoaded()
-        val loaded = _currentSite.value ?: return emptyList()
-        if (!loaded.site.isSpider()) return emptyList()
-        val spider = currentSpider ?: return emptyList()
-        val json = spiderManager.categoryContent(spider, tid, 1, filter = false)
-        val list = parseList(json).map { it.toVideo(VideoCategory(id = tid, name = it.typeName.ifBlank { tid })) }
+        val loaded = _currentSite.value ?: return VideoPage(emptyList(), 0)
+        if (!loaded.site.isSpider()) return VideoPage(emptyList(), 0)
+        val spider = currentSpider ?: return VideoPage(emptyList(), 0)
+        val json = spiderManager.categoryContent(spider, tid, page, filter = false)
+        val (items, pageCount) = parsePage(json)
+        val list = items.map { it.toVideo(VideoCategory(id = tid, name = it.typeName.ifBlank { tid })) }
         Log.d(
             REPO_TAG,
-            "folder[$tid] n=${list.size} " +
+            "folder[$tid] page=$page n=${list.size} pageCount=$pageCount " +
                 list.take(8).joinToString { "${it.title}(${it.id})${if (it.isFolder) "[dir]" else ""}" },
         )
-        return list
+        return VideoPage(list, pageCount)
     }
 
     /**
@@ -901,42 +924,59 @@ class VideoRepository(
         refresh: Boolean = false,
         /** 分类筛选项；非默认条件时绕开首页缓存（筛选结果与站点默认列表不同源，混用会互相覆盖） */
         extend: Map<String, String> = emptyMap(),
-    ): List<Video> {
+    ): List<Video> = loadCategoryPage(loaded, cat, page, refresh, extend).videos
+
+    /** 同 [loadCategoryVideos]，额外带回总页数供触底分页判断（fongmi Result.getPageCount） */
+    private suspend fun loadCategoryPage(
+        loaded: LoadedSite,
+        cat: VideoCategory,
+        page: Int,
+        refresh: Boolean = false,
+        extend: Map<String, String> = emptyMap(),
+    ): VideoPage {
         // 与站点默认等价的筛选（含站点 init 与空表）视为「默认态」，仍可走首屏缓存；
         // 其余条件绕开缓存与落盘，真发一次 categoryContent。
         val isDefaultExtend = extend == cat.defaultExtend()
         // 首页第一页走内存缓存（只有真正访问过的分类才在里面）；翻页不缓存。
-        val list = if (page == 1 && isDefaultExtend) {
+        val result = if (page == 1 && isDefaultExtend) {
             val key = "${loaded.site.key}|${cat.id}"
             // 空结果不入缓存：spider 未就绪 / 网络异常时取到空列表若被缓存，
             // 之后首页会一直命中空缓存（历史 bug：首次启动首页没有视频卡片）
-            (if (refresh) null else homeCache[key]) ?: fetchCategoryVideos(loaded, cat, extend)
-                .also {
-                    if (it.isNotEmpty()) {
-                        homeCache[key] = it
+            val cached = if (refresh) null else homeCache[key]
+            if (cached != null) {
+                // 缓存里只有卡片、没有 pageCount：按 fongmi 语义传 0（可继续翻页，
+                // 真翻到底时下一页返回空再停），不影响首屏秒开
+                VideoPage(cached, 0)
+            } else {
+                fetchCategoryVideos(loaded, cat, page, extend).also {
+                    if (it.videos.isNotEmpty()) {
+                        homeCache[key] = it.videos
                         // 按需落盘：只把真正加载成功的分类写盘（不额外发请求），供下次冷启动秒出
                         schedulePersistHomeCache(loaded.site.key)
                     }
                 }
+            }
         } else {
-            fetchCategoryVideos(loaded, cat, extend)
+            fetchCategoryVideos(loaded, cat, page, extend)
         }
         Log.d(
             REPO_TAG,
-            "category[${cat.id}] n=${list.size} " +
-                list.take(8).joinToString { "${it.title}(${it.id})${if (it.isFolder) "[dir]" else ""}" },
+            "category[${cat.id}] page=$page n=${result.videos.size} pageCount=${result.pageCount} " +
+                result.videos.take(8).joinToString { "${it.title}(${it.id})${if (it.isFolder) "[dir]" else ""}" },
         )
-        return list
+        return result
     }
 
     private suspend fun fetchCategoryVideos(
         loaded: LoadedSite,
         cat: VideoCategory,
+        /** 页码，从 1 开始（fongmi CustomScroller 同款） */
+        page: Int = 1,
         /** 分类筛选项（fongmi Filter.key → 选中值）；空表 = 站点默认列表 */
         extend: Map<String, String> = emptyMap(),
-    ): List<Video> {
+    ): VideoPage {
         // 「推荐」是虚拟分类，卡片只来自 homeContent 本地缓存；缓存未命中就返回空，绝不发 categoryContent
-        if (cat.id == HOME_REC_CATEGORY_ID) return emptyList()
+        if (cat.id == HOME_REC_CATEGORY_ID) return VideoPage(emptyList(), 0)
         return if (loaded.site.isSpider()) {
             // 冷启动时「配置+分类」先由磁盘缓存恢复，spider 仍在后台加载（[ensureLoaded] 网络刷新）。
             // 此时直接取会拿到空列表，历史上还会把空列表写进缓存与磁盘 → 之后每次启动首页都空白。
@@ -944,11 +984,13 @@ class VideoRepository(
             val spider = currentSpider ?: run {
                 loadMutex.withLock { }
                 currentSpider
-            } ?: return emptyList()
-            val json = spiderManager.categoryContent(spider, cat.id, 1, filter = true, extend = extend)
-            parseList(json).map { it.toVideo(cat) }
+            } ?: return VideoPage(emptyList(), 0)
+            val json = spiderManager.categoryContent(spider, cat.id, page, filter = true, extend = extend)
+            val (items, pageCount) = parsePage(json)
+            VideoPage(items.map { it.toVideo(cat) }, pageCount)
         } else {
-            apiClient.categoryVideos(loaded.site, cat.id, 1).map { it.toVideo(cat) }
+            val result = apiClient.categoryVideos(loaded.site, cat.id, page)
+            VideoPage(result.list.map { it.toVideo(cat) }, result.pageCount)
         }
     }
 
@@ -1037,6 +1079,16 @@ class VideoRepository(
                     .getOrElse { lenientVodItem(el) }
             }
         }.onFailure { Log.e(REPO_TAG, "parseList fail", it) }.getOrDefault(emptyList())
+    }
+
+    /** spider JSON 的 list + pagecount（对齐 fongmi Result.getPageCount：0 = 未给出，可一直翻） */
+    private fun parsePage(json: String): Pair<List<VodItem>, Int> {
+        if (json.isBlank()) return emptyList<VodItem>() to 0
+        val pageCount = runCatching {
+            rawJson.parseToJsonElement(json).jsonObject["pagecount"]
+                ?.toString()?.trim('"')?.toIntOrNull() ?: 0
+        }.getOrDefault(0)
+        return parseList(json) to pageCount
     }
 
     /** 兜底解析：严格解码失败时逐字段宽松取值，避免整条被丢弃 */
@@ -1238,4 +1290,13 @@ private data class HomeDiskCache(
     val siteKey: String,
     val updatedAt: Long,
     val sections: List<HomeDiskSection>,
+)
+
+/**
+ * 一页分类 / 网盘目录列表（触底分页用）：
+ * [pageCount] = 站源给出的总页数，0 表示未给出（fongmi 语义：可一直翻，直到某页返回空）。
+ */
+data class VideoPage(
+    val videos: List<Video>,
+    val pageCount: Int = 0,
 )

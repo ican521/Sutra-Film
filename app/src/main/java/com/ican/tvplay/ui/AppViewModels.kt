@@ -247,6 +247,19 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
      */
     suspend fun refreshHomeContent(): List<Video> = repo.refreshHomeContent()
 
+    /** 分类触底分页（page 从 1 开始，返回值带总页数） */
+    suspend fun getCategoryVideosPage(
+        categoryId: String,
+        page: Int,
+        extend: Map<String, String>,
+    ): com.ican.tvplay.data.VideoPage = repo.getVideosPage(categoryId, page, extend)
+
+    /** 网盘目录触底分页（fongmi FolderFragment → TypeFragment 同款分页） */
+    suspend fun getFolderVideosPage(
+        folderId: String,
+        page: Int,
+    ): com.ican.tvplay.data.VideoPage = repo.getFolderVideosPage(folderId, page)
+
     /** 网盘目录钻取：按文件夹 id 取子目录内容（fongmi openFolder 同款） */
     suspend fun getFolderVideos(folderId: String): List<Video> = repo.getFolderVideos(folderId)
 

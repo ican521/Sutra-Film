@@ -273,6 +273,10 @@ fun parsePlayerUrl(el: JsonElement?, overridePosition: Int = -1): String = runCa
 data class VodListResult(
     @SerialName("class") val classes: List<VodClass> = emptyList(),
     val list: List<VodItem> = emptyList(),
+    /** 当前页码（站源回显，可能缺省） */
+    val page: Int = 0,
+    /** 总页数：0 = 站源未给出（fongmi 视为可一直翻页） */
+    @SerialName("pagecount") val pageCount: Int = 0,
 )
 
 /** 详情接口返回 */
@@ -445,8 +449,8 @@ class VodApiClient(
             }.onFailure { Log.e(TAG, "homeClasses fail", it) }.getOrDefault(emptyList<VodClass>() to emptyList())
         }
 
-    /** 拉取分类下视频列表 */
-    suspend fun categoryVideos(site: TvBoxSite, typeId: String, page: Int = 1): List<VodItem> =
+    /** 拉取分类下视频列表（带 pagecount 供触底分页判断，对齐 fongmi Result.getPageCount） */
+    suspend fun categoryVideos(site: TvBoxSite, typeId: String, page: Int = 1): VodListResult =
         withContext(Dispatchers.IO) {
             runCatching {
                 // fongmi ac(type)：type=0 是 videolist，其余（含 type 4）是 detail
@@ -459,9 +463,9 @@ class VodApiClient(
                 val body = get(url, site.headerMap())
                 Log.d(TAG, "categoryVideos bytes=${body.length}, head=${body.take(200)}")
                 val result = json.decodeFromString<VodListResult>(body)
-                Log.d(TAG, "categoryVideos list=${result.list.size}")
-                result.list
-            }.onFailure { Log.e(TAG, "categoryVideos fail", it) }.getOrDefault(emptyList())
+                Log.d(TAG, "categoryVideos list=${result.list.size} page=${result.page} pageCount=${result.pageCount}")
+                result
+            }.onFailure { Log.e(TAG, "categoryVideos fail", it) }.getOrDefault(VodListResult())
         }
 
     /** 搜索：先用 fongmi SiteApi.searchContent 的原始参数形态（wd/quick/extend，不带 ac），

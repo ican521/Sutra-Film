@@ -2,7 +2,12 @@ package com.ican.tvplay.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -615,6 +620,17 @@ fun HomeScreen(
             var bypassCache by remember(page, pageCategory?.id, currentSiteKey) {
                 mutableStateOf(false)
             }
+            // 触底分页（对齐 fongmi CustomScroller）：pageIndex 从 1 开始；
+            // hasMore 由站源返回的 pageCount 决定（0 = 未给出，视为可一直翻，翻到空页再停）
+            var pageIndex by remember(page, pageCategory?.id, currentSiteKey, folderStack.value, pageExtend) {
+                mutableIntStateOf(1)
+            }
+            var hasMore by remember(page, pageCategory?.id, currentSiteKey, folderStack.value, pageExtend) {
+                mutableStateOf(true)
+            }
+            var loadingMore by remember(page, pageCategory?.id, currentSiteKey, folderStack.value, pageExtend) {
+                mutableStateOf(false)
+            }
             LaunchedEffect(pageVideos.value, animateNewCards) {
                 // 非首次加载（分类 Tab 切换）不留动画：直接标记全部已显示
                 if (!animateNewCards) {
@@ -655,6 +671,9 @@ fun HomeScreen(
                     pageVideos.value = levelCached
                     pageLoading = false
                     refreshing = false
+                    pageIndex = 1
+                    // 层级缓存只存已加载的卡片，不知道总页数：非推荐页保持可继续翻（翻到空页即停）
+                    hasMore = pageCategory.id != HOME_REC_CATEGORY_ID
                     if (page == 0 && folder == null) firstPageReady = true
                     return@LaunchedEffect
                 }
@@ -667,6 +686,8 @@ fun HomeScreen(
                         pageVideos.value = cached
                         pageLoading = false
                         refreshing = false
+                        pageIndex = 1
+                        hasMore = pageCategory.id != HOME_REC_CATEGORY_ID
                         // 首屏第一页命中缓存即视为「卡片就绪」，切站缓冲据此结束
                         if (page == 0) firstPageReady = true
                         return@LaunchedEffect
@@ -676,21 +697,32 @@ fun HomeScreen(
                 if (!forceNetwork) pageLoading = true
                 val startedAt = System.currentTimeMillis()
                 try {
-                    val list = if (folder == null) {
+                    val recTab = pageCategory.id == HOME_REC_CATEGORY_ID
+                    var pageCount = 0
+                    val list = when {
+                        // 网盘目录：与分类页同款分页（fongmi FolderFragment → TypeFragment）
+                        folder != null -> {
+                            val p = viewModel.getFolderVideosPage(folder.first, 1)
+                            pageCount = p.pageCount
+                            p.videos
+                        }
                         // 「推荐」是虚拟分类（卡片来自 homeContent），下拉刷新要重拉 homeContent；
                         // 普通分类下拉则绕开已访问缓存真发一次 categoryContent（对齐 fongmi）
-                        if (forceNetwork && pageCategory.id == HOME_REC_CATEGORY_ID) {
-                            viewModel.refreshHomeContent()
-                        } else {
-                            viewModel.getCategoryVideos(
-                                pageCategory.id,
-                                refresh = forceNetwork,
-                                extend = pageExtend,
-                            )
+                        recTab && forceNetwork -> viewModel.refreshHomeContent()
+                        recTab -> viewModel.getCategoryVideos(
+                            pageCategory.id,
+                            refresh = forceNetwork,
+                            extend = pageExtend,
+                        )
+                        else -> {
+                            val p = viewModel.getCategoryVideosPage(pageCategory.id, 1, pageExtend)
+                            pageCount = p.pageCount
+                            p.videos
                         }
-                    } else {
-                        viewModel.getFolderVideos(folder.first)
                     }
+                    // 第一页落地：重置页码，按 pageCount 决定是否还能继续翻（0 = 未给出，可继续）
+                    pageIndex = 1
+                    hasMore = !recTab && pageCount != 1
                     // 刷新拿到空结果（网络异常 / 源本身返回空）：保留旧卡片不清屏，
                     // 与「刷新时不清空」的既有观感一致
                     if (forceNetwork && list.isEmpty() && pageVideos.value.isNotEmpty()) {
@@ -774,6 +806,50 @@ fun HomeScreen(
             LaunchedEffect(pageVideos.value) {
                 if (pageVideos.value.isEmpty()) return@LaunchedEffect
                 gridLock.withLock { alignGridToCollapse(gridState, searchRowCollapsePx) }
+            }
+            // 钩子②：触底自动加载下一页（对齐 fongmi CustomScroller —— 滚到底才拉；
+            // 内容不足一屏时，追加后仍到底会继续拉，直到填满一屏或站源没有更多）。
+            // 观察键里带卡片数量：每次追加都会重新判定一次，等效 fongmi 的 checkMore。
+            LaunchedEffect(pageCategory?.id, currentSiteKey, folderStack.value, pageExtend) {
+                snapshotFlow {
+                    val info = gridState.layoutInfo
+                    val last = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                    pageVideos.value.size to (info.totalItemsCount > 0 && last >= info.totalItemsCount - 1)
+                }.collect { (_, atBottom) ->
+                    if (!atBottom || !hasMore || loadingMore || pageLoading) return@collect
+                    val cat = pageCategory ?: return@collect
+                    val folder = folderStack.value.lastOrNull()
+                    // 「推荐」来自 homeContent，无分页
+                    if (folder == null && cat.id == HOME_REC_CATEGORY_ID) {
+                        hasMore = false
+                        return@collect
+                    }
+                    loadingMore = true
+                    try {
+                        val next = pageIndex + 1
+                        val page = if (folder == null) {
+                            viewModel.getCategoryVideosPage(cat.id, next, pageExtend)
+                        } else {
+                            viewModel.getFolderVideosPage(folder.first, next)
+                        }
+                        if (page.videos.isEmpty()) {
+                            // 空页 = 到底（fongmi endLoading：空列表时页码回退，这里直接判定无更多）
+                            hasMore = false
+                        } else {
+                            pageIndex = next
+                            val old = pageVideos.value
+                            val merged = old + page.videos
+                            pageVideos.value = merged
+                            // 只把新增的卡片加进「已浮现」集合，新页仍沿用逐张浮现效果
+                            revealedCards = revealedCards + (old.size until merged.size)
+                            // 同步该层缓存：退栈返回时不会丢掉已翻出来的页
+                            levelCache[folderStack.value.joinToString("/") { it.first }] = merged
+                            hasMore = if (page.pageCount > 0) next < page.pageCount else true
+                        }
+                    } finally {
+                        loadingMore = false
+                    }
+                }
             }
             BoxWithConstraints(
                 modifier = Modifier
@@ -865,6 +941,24 @@ fun HomeScreen(
                                     modifier = Modifier.alpha(cardAlpha),
                                     wide = cardShape == HomeCardShape.WIDE,
                                 )
+                            }
+                        }
+                        // 触底加载更多：底部一行三圆点呼吸动画（占整行，与卡片同边距）。
+                        // 只在追加请求进行中显示；没有更多时整行移除，不留空白
+                        if (loadingMore) {
+                            item(
+                                key = "loading_more",
+                                contentType = "loading_more",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(Spacing.loadMoreRowHeight),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    BreathingDots()
+                                }
                             }
                         }
                         // 网盘文件夹页短列表兜底：让「最大可上滑距离」恰好 = 搜索行最大折叠量（48dp）。
@@ -1900,6 +1994,48 @@ private fun DriveRowItem(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * 首页触底「加载更多」指示器：三个小圆点依次呼吸（淡入淡出 + 轻微缩放）。
+ * 用户从四个候选动效中选定此款（保持安静、无位移）；颜色取标题副标题同款弱化色，不抢卡片视觉。
+ */
+@Composable
+private fun BreathingDots(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "loadMoreDots")
+    val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.loadMoreDotGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(3) { index ->
+            val progress by transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(
+                        durationMillis = 600,
+                        delayMillis = index * 200,
+                        easing = FastOutSlowInEasing,
+                    ),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "loadMoreDot$index",
+            )
+            Box(
+                modifier = Modifier
+                    .size(Spacing.loadMoreDotSize)
+                    .graphicsLayer {
+                        alpha = 0.2f + 0.8f * progress
+                        val scale = 0.85f + 0.15f * progress
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .background(color, CircleShape),
+            )
         }
     }
 }
