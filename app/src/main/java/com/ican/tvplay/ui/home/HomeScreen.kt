@@ -213,6 +213,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
+    /** 首页当前站源是否已加载完成（fongmi VodConfig.load 回调同语义）：未就绪时不出卡片、只显示加载态 */
+    siteReady: Boolean = true,
 ) {
     val viewModel = appViewModel { HomeViewModel(this) }
     // 预加载收藏页：首页加载期间同步建好 CollectionViewModel 并等首条收藏数据，
@@ -248,6 +250,8 @@ fun HomeScreen(
     var firstPageReady by remember { mutableStateOf(false) }
     var tabsPeeking by remember { mutableStateOf(false) }
     var showSwitchSpinner by remember { mutableStateOf(false) }
+    // 站源空态（分类为空）的下拉刷新态：与首页网格的 refreshing 分开，互不影响
+    var emptyRefreshing by remember { mutableStateOf(false) }
     var pendingSiteKey by remember { mutableStateOf<String?>(null) }
     val tabsSwitchAlpha by animateFloatAsState(
         targetValue = if (switching && !tabsPeeking) 0f else 1f,
@@ -653,10 +657,18 @@ fun HomeScreen(
                     }
             }
             // 首次进入该页、分类变化、切换筛选条件、切站源或进出子目录时触发加载
-            LaunchedEffect(pageCategory?.id, currentSiteKey, siteStyle, folderStack.value, reloadToken, homeCacheVersion, pageExtend) {
+            LaunchedEffect(pageCategory?.id, currentSiteKey, siteReady, siteStyle, folderStack.value, reloadToken, homeCacheVersion, pageExtend) {
                 if (pageCategory == null) {
                     pageLoading = false
                     refreshing = false
+                    return@LaunchedEffect
+                }
+                // 冷启动站源未就绪（fongmi VodFragment.homeContent 的 showProgress + setCategories(empty)）：
+                // 不铺缓存卡片、不发请求，只保持加载态；站源就绪后 currentSiteKey 变化会重启本 effect 再取数
+                if (!siteReady) {
+                    pageLoading = true
+                    refreshing = false
+                    pageVideos.value = emptyList()
                     return@LaunchedEffect
                 }
                 // 本次是否强制走网络：下拉刷新 / 空态重试都置了这个标记，消费一次即清
@@ -1033,15 +1045,43 @@ fun HomeScreen(
         }
 
         // 站源没有任何分类（该源加载失败 / 源站不可达）：给居中空态，避免整片白屏。
-        // 切站期间不渲染（那时分类已被乐观清空），只有切换结束且分类仍为空才显示
+        // 切站期间不渲染（那时分类已被乐观清空），只有切换结束且分类仍为空才显示。
+        // 支持下拉刷新重试：PullToRefresh 靠子容器的嵌套滚动接手势，所以内部放一个
+        // 单条目、占满可视区的 LazyColumn（内容在顶栏与底栏之间居中，与原来位置一致）
         if (!switching && categories.isEmpty()) {
-            EmptyState(
-                text = "该站源暂无内容，可换源重试",
-                modifier = Modifier.padding(
-                    top = with(density) { topBarHeightPx.toDp() },
-                    bottom = contentPadding.calculateBottomPadding(),
-                ),
-            )
+            PullToRefresh(
+                isRefreshing = emptyRefreshing,
+                onRefresh = {
+                    // 已在刷新中不重复触发；重试 = 按当前站源重新加载一次
+                    if (!emptyRefreshing) {
+                        emptyRefreshing = true
+                        scope.launch {
+                            try {
+                                viewModel.reloadCurrentSite()
+                            } finally {
+                                emptyRefreshing = false
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(top = with(density) { topBarHeightPx.toDp() }),
+                refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
+            ) {
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    item {
+                        EmptyState(
+                            text = "该站源暂无内容，可换源重试",
+                            modifier = Modifier
+                                .fillParentMaxHeight()
+                                .padding(
+                                    top = with(density) { topBarHeightPx.toDp() },
+                                    bottom = contentPadding.calculateBottomPadding(),
+                                ),
+                        )
+                    }
+                }
+            }
         }
         }
 

@@ -168,6 +168,13 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
      *  分类按需加载（不再全量预热）：返回 true = 新源分类已就绪；false = 该源加载失败（调用方负责淡入/提示） */
     suspend fun switchSite(siteKey: String): Boolean = repo.switchSite(siteKey)
 
+    /** 站源空态下拉刷新重试：按当前站源重新加载一次（重拉配置 → spider → homeContent）。
+     *  当前站源 key 为空（连配置都没读到）时整体重载配置 */
+    suspend fun reloadCurrentSite(): Boolean {
+        val key = currentSiteKey.value
+        return if (key.isBlank()) repo.reload() else repo.switchSite(key)
+    }
+
     /** 站源「参与搜索」开关（fongmi 同款；返回切换后是否开启；配置锁定的站点返回 false 且不变） */
     fun toggleSiteSearchable(site: TvBoxSite): Boolean = settings.toggleSiteSearchable(site)
 

@@ -270,6 +270,8 @@ fun AppRoot() {
                                 onSearchClick = { navigator.push(Route.Search()) },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onUrlPlayClick = { showUrlDialog = true },
+                                // 对齐 fongmi：站源未就绪时首页只显示加载态，不出可点卡片
+                                siteReady = configReady,
                             )
 
                             1 -> FavoritesScreen(
@@ -320,7 +322,8 @@ fun AppRoot() {
                 entry<Route.Updates>(swipeDismiss = NavSwipeDirection.None) {
                     UpdateScreen(
                         onPlay = { videoId, episodeIndex, flag, preInit ->
-                            if (guardPlay()) {
+                            // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                            if (guardConfig()) {
                                 openPlayer(
                                     videoId, episodeIndex, flag, preInit,
                                     forceStart = true,
@@ -429,7 +432,7 @@ fun AppRoot() {
                         val prepared = updatesViewModel.preparePlay(item)
                         if (prepared == null) {
                             Toast.makeText(context, "视频加载失败，站源可能已失效", Toast.LENGTH_SHORT).show()
-                        } else if (guardPlay()) {
+                        } else if (guardConfig()) {
                             Players.cacheVideo(
                                 prepared.video,
                                 prepared.siteKey,
