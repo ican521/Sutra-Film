@@ -795,6 +795,27 @@ class VideoRepository(
         return loaded.site to loaded.jarSpec
     }
 
+    /**
+     * 点播入口的站点定位（历史 / 收藏 / 追番更新卡片点击统一走这里）：
+     * ① 当前已加载站点（冷启动由磁盘 config_cache 恢复，零网络）；
+     * ② 本次会话已下载过的完整配置（VodApiClient 内存缓存，零网络）；
+     * ③ 两处都没命中（老记录 / 该站源不在这份配置里）才下载一次配置。
+     * 与 fongmi 一致：点击链路上不因配置下载阻塞（配置站抖动时旧实现会干等 10s 超时失败）。
+     * 返回 site + jarSpec；配置为空或找不到站点返回 null。
+     */
+    suspend fun resolveSiteForPlayback(sourceKey: String): Pair<TvBoxSite, String>? {
+        loadedSiteFor(sourceKey)?.let { return it }
+        val configUrl = settingsRepository.configUrl.value
+        if (configUrl.isBlank()) return null
+        com.ican.tvplay.data.remote.VodApiClient.cachedSite(configUrl, sourceKey)?.let { return it }
+        val config = apiClient.loadConfig(configUrl) ?: return null
+        val site = config.sites.firstOrNull { it.key == sourceKey }
+            ?: config.sites.firstOrNull { it.key == settingsRepository.siteKey.value }
+            ?: return null
+        val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
+        return site to jarSpec
+    }
+
     suspend fun search(query: String): List<Video> {
         ensureLoaded()
         val key = query.trim()
