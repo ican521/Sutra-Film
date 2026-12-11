@@ -678,9 +678,10 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     private val videoRepository = container.videoRepository
 
     init {
-        // 已导入过配置时，启动只做站点/分类加载（不发任何分类视频请求）。
-        // 分类视频按需加载：用户点开哪个分类才拉哪个（对标 OK猫）
-        viewModelScope.launch { videoRepository.ensureLoaded() }
+        // 站点/分类加载已由 TvPlayApplication 在 IO 线程发起（appScope.launch { ensureLoaded() }）。
+        // 这里不要再调一次：viewModelScope 是 Main.immediate，ensureLoaded 的
+        // tryRestoreConfigCache/loadDiskCacheIntoMemory 会在主线程读 config_cache.json 与
+        // home_cache.json 并反序列化，冷启动直接卡首帧；且重复调用本身也没有意义。
         // 冷启动单独预热玩偶哥哥 spider：首次详情易超 15s 超时，提前初始化后首次点击即可进
         viewModelScope.launch { videoRepository.prewarmWoggSpider() }
     }

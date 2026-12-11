@@ -195,14 +195,14 @@ object BackupManager {
             )
             is JsonPrimitive -> when {
                 el.isString -> putString(key, el.content)
-                el.booleanOrNull != null -> putBoolean(key, el.booleanOrNull!!)
+                el.booleanOrNull != null -> el.booleanOrNull?.let { putBoolean(key, it) }
                 // fongmi: Number 含 '.' → Float，否则 Int
                 el.content.contains('.') -> el.floatOrNull?.let { putFloat(key, it) }
                     ?: el.content.toDoubleOrNull()?.let { putFloat(key, it.toFloat()) }
                     ?: Unit
-                el.intOrNull != null -> putInt(key, el.intOrNull!!)
+                el.intOrNull != null -> el.intOrNull?.let { putInt(key, it) }
                 // 超出 Int 范围的数字兜底 Long（fongmi 会截断为 int，这里更稳）
-                el.longOrNull != null -> putLong(key, el.longOrNull!!)
+                el.longOrNull != null -> el.longOrNull?.let { putLong(key, it) }
                 else -> Unit
             }
             // prefs 不会出现 JsonObject，忽略

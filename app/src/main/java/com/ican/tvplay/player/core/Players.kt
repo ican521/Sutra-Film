@@ -2263,17 +2263,19 @@ object Players {
                 if (spec.format == MimeTypes.VIDEO_MP4) {
                     retryCount++
                     val p = player ?: return false
-                    currentSpec = spec.copy(format = null)
+                    val retrySpec = spec.copy(format = null)
+                    currentSpec = retrySpec
                     Log.w(TAG, "container error, retry without mimeType (mp4) pos=${p.currentPosition}")
-                    return runCatching { startInternal(p, currentSpec!!, p.currentPosition) }
+                    return runCatching { startInternal(p, retrySpec, p.currentPosition) }
                         .onFailure { Log.e(TAG, "retry without mimeType fail", it); notifyError(describeError(it)) }
                         .isSuccess
                 }
                 retryCount++
                 Log.w(TAG, "container error, retry as m3u8")
-                currentSpec = spec.copy(format = MimeTypes.APPLICATION_M3U8)
+                val retrySpec = spec.copy(format = MimeTypes.APPLICATION_M3U8)
+                currentSpec = retrySpec
                 val p = player ?: return false
-                return runCatching { startInternal(p, currentSpec!!, p.currentPosition) }
+                return runCatching { startInternal(p, retrySpec, p.currentPosition) }
                     .onFailure { Log.e(TAG, "retry as m3u8 fail", it); notifyError(describeError(it)) }
                     .isSuccess
             }
@@ -2284,9 +2286,10 @@ object Players {
                 if (spec.format == null) return false
                 retryCount++
                 Log.w(TAG, "manifest error, retry without mimeType")
-                currentSpec = spec.copy(format = null)
+                val retrySpec = spec.copy(format = null)
+                currentSpec = retrySpec
                 val p = player ?: return false
-                return runCatching { startInternal(p, currentSpec!!, p.currentPosition) }
+                return runCatching { startInternal(p, retrySpec, p.currentPosition) }
                     .onFailure { Log.e(TAG, "retry without mimeType fail", it); notifyError(describeError(it)) }
                     .isSuccess
             }

@@ -315,12 +315,13 @@ object SegmentCache {
             playbackPending = false
             if (currentIndex != index) {
                 current?.close()
-                current = FileInputStream(chunk)
+                val stream = FileInputStream(chunk)
+                current = stream
                 currentIndex = index
                 currentSkip = (pos - index * CHUNK_BYTES).toInt()
                 var skipped = 0L
                 while (skipped < currentSkip) {
-                    val s = current!!.skip((currentSkip - skipped))
+                    val s = stream.skip((currentSkip - skipped))
                     if (s <= 0) break
                     skipped += s
                 }
@@ -331,7 +332,11 @@ object SegmentCache {
                 return -1
             }
             val want = minOf(len, available)
-            val read = current!!.read(b, off, want)
+            // current 在上一分支或更早的读取里已建立；为空的极端状态按断流处理，与上面一致
+            val read = current?.read(b, off, want) ?: run {
+                finished = true
+                return -1
+            }
             if (read > 0) pos += read else finished = true
             return read
         }

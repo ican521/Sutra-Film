@@ -831,10 +831,16 @@ fun PlayerScreen(
         // 小窗与详情区各转一个圈，对齐 fongmi VideoActivity 的 progress + progressLayout），
         // 再在播放页内补拉完整详情；拉取失败 → v=null 走错误页
         val metaEntry = Players.cachedVideo?.takeIf { it.video.id == videoId }
-        val needAsyncDetail = v != null && metaEntry?.site != null &&
-            v.playSources.isEmpty() && v.episodes.isEmpty()
-        if (needAsyncDetail) {
-            video = v
+        // 用局部不可变引用承载非空判断：Kotlin 无法从「needAsyncDetail 为 true」反向 smart cast
+        // 到 v/metaEntry，闭包里只能写 !!；改局部 val 后两者都能安全访问
+        val detailSite = metaEntry?.site
+        val detailKey = metaEntry?.siteKey.orEmpty()
+        val detailJar = metaEntry?.jarSpec.orEmpty()
+        val entryVideo = v
+        if (entryVideo != null && detailSite != null &&
+            entryVideo.playSources.isEmpty() && entryVideo.episodes.isEmpty()
+        ) {
+            video = entryVideo
             initialized = true
             var detailTimedOut = false
             val full = runCatching {
@@ -844,15 +850,21 @@ fun PlayerScreen(
                 // 调两次就会连关播放页和首页（直接回桌面）。fongmi 全流程只调一次详情。
                 val first = try {
                     kotlinx.coroutines.withTimeout(DETAIL_TIMEOUT_MS) {
-                        loadSiteDetail(metaEntry!!.site, metaEntry.siteKey, metaEntry.jarSpec, v!!.id)
+                        loadSiteDetail(detailSite, detailKey, detailJar, entryVideo.id)
                     }
                 } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
                     detailTimedOut = true
+                    // 慢站源（玩偶哥哥这类网盘 spider）15s 还没返回时给一条提示，
+                    // 否则用户只看到骨架一直转圈，以为点了没反应。
+                    // 这里直接弹不调 toastMsg：局部函数不能前向引用（它定义在本函数后面）
+                    android.widget.Toast.makeText(
+                        context, "站源较慢，仍在加载…", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
                     null
                 }
                 if (detailTimedOut) {
                     kotlinx.coroutines.withTimeout(DETAIL_SLOW_TIMEOUT_MS) {
-                        loadSiteDetail(metaEntry!!.site, metaEntry.siteKey, metaEntry.jarSpec, v!!.id)
+                        loadSiteDetail(detailSite, detailKey, detailJar, entryVideo.id)
                     }
                 } else {
                     first
@@ -861,17 +873,17 @@ fun PlayerScreen(
             v = if (full != null) {
                 val merged = full.copy(
                     // 详情标题为空时沿用卡片标题（爱刷这类源详情不给 vod_name）
-                    title = full.title.ifBlank { v.title },
+                    title = full.title.ifBlank { entryVideo.title },
                     // 封面同理：详情不吐 cover 时用入口封面补上（fongmi Vod.checkPic）
-                    cover = full.cover.ifBlank { v.cover.ifBlank { entryCover } },
-                    sourceName = v.sourceName.ifBlank {
+                    cover = full.cover.ifBlank { entryVideo.cover.ifBlank { entryCover } },
+                    sourceName = entryVideo.sourceName.ifBlank {
                         com.ican.tvplay.ui.components.siteShortName(
-                            metaEntry.site.name, metaEntry.siteKey,
+                            detailSite.name, detailKey,
                         )
                     },
                 )
                 // 缓存升级为完整详情：后续解析播放地址/失败自动换站源都读这份
-                Players.cacheVideo(merged, metaEntry.siteKey, metaEntry.site, metaEntry.jarSpec)
+                Players.cacheVideo(merged, detailKey, detailSite, detailJar)
                 merged
             } else {
                 null

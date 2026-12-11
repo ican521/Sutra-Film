@@ -240,13 +240,7 @@ fun FavoritesScreen(
                                             android.widget.Toast.LENGTH_SHORT,
                                         ).show()
                                     } else {
-                                        com.ican.tvplay.player.core.Players.cacheVideo(
-                                            prepared.video,
-                                            prepared.siteKey,
-                                            prepared.site,
-                                            prepared.jarSpec,
-                                        )
-                                        onPlay(prepared.video.id, 0, prepared.firstFlag, false)
+                                        playPrepared(prepared, onPlay)
                                     }
                                 }
                             }
@@ -589,13 +583,7 @@ fun HistoryScreen(
                                             android.widget.Toast.LENGTH_SHORT,
                                         ).show()
                                     } else {
-                                        com.ican.tvplay.player.core.Players.cacheVideo(
-                                            prepared.video,
-                                            prepared.siteKey,
-                                            prepared.site,
-                                            prepared.jarSpec,
-                                        )
-                                        onPlay(prepared.video.id, 0, prepared.firstFlag, false)
+                                        playPrepared(prepared, onPlay)
                                     }
                                 }
                             }
@@ -801,4 +789,21 @@ private fun HistoryCard(
             }
         }
     }
+}
+
+/**
+ * 收藏/历史卡片点击的公共收尾：把「按记录站源准备好的视频」交给播放页并跳转。
+ * 两处（收藏页 L23x / 历史页 L58x）原先各复制了一份 cacheVideo + onPlay，改一处容易漏另一处。
+ */
+private fun playPrepared(
+    prepared: com.ican.tvplay.ui.CollectionViewModel.PreparedFavoritePlay,
+    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
+) {
+    com.ican.tvplay.player.core.Players.cacheVideo(
+        prepared.video,
+        prepared.siteKey,
+        prepared.site,
+        prepared.jarSpec,
+    )
+    onPlay(prepared.video.id, 0, prepared.firstFlag, false)
 }
