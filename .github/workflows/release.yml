@@ -60,7 +60,7 @@ jobs:
           # 与 build.gradle.kts 的 versionName（LocalDate 本地日期）对齐，runner 默认 UTC 需要指定东八区
           TAG="$(TZ='Asia/Shanghai' date +%Y.%m.%d)"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "apk=鼠条影视 $TAG.apk" >> "$GITHUB_OUTPUT"
+          echo "apk=Sutra-Film-$TAG.apk" >> "$GITHUB_OUTPUT"
 
       - name: Build release
         run: |
@@ -70,7 +70,8 @@ jobs:
 
       - name: Rename APK
         run: |
-          # Gradle 默认产物名是 app-release.apk，上传前改成「鼠条影视 日期.apk」，与历史发布的命名保持一致
+          # Gradle 默认产物名是 app-release.apk，上传前改成 Sutra-Film-日期.apk，与历史发布保持一致
+          # （GitHub Release 附件不支持中文名，会被剥离，所以这里用英文项目名）
           cp app/build/outputs/apk/release/app-release.apk "${{ steps.ver.outputs.apk }}"
           ls -l "${{ steps.ver.outputs.apk }}"
 
