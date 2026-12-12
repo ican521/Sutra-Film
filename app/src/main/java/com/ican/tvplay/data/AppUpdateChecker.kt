@@ -1,5 +1,6 @@
 package com.ican.tvplay.data
 
+import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -23,6 +24,7 @@ data class AppUpdateInfo(
  */
 object AppUpdateChecker {
 
+    private const val TAG = "AppUpdate"
     private const val REPO = "https://github.com/ican521/Sutra-Film"
 
     private val client = OkHttpClient.Builder()
@@ -32,25 +34,31 @@ object AppUpdateChecker {
 
     /** 有更新返回新版本信息；已是最新或检测失败（静默）返回 null */
     suspend fun check(currentVersion: String): AppUpdateInfo? = withContext(Dispatchers.IO) {
+        Log.d(TAG, "check start, current=$currentVersion")
         runCatching {
             val request = Request.Builder()
                 .url("$REPO/releases/latest")
                 .header("User-Agent", "Sutra-Film-Android")
                 .build()
             client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
                 val finalUrl = response.request.url.toString()
+                Log.d(TAG, "http code=${response.code} finalUrl=$finalUrl")
+                if (!response.isSuccessful) return@withContext null
                 val tag = finalUrl.substringAfter("/releases/tag/", "")
                     .substringBefore('/')
                     .takeIf { it.isNotBlank() } ?: return@withContext null
                 val version = tag.removePrefix("v")
-                if (!isNewer(version, currentVersion)) return@withContext null
+                val newer = isNewer(version, currentVersion)
+                Log.d(TAG, "latest tag=$tag version=$version newer=$newer")
+                if (!newer) return@withContext null
                 AppUpdateInfo(
                     tag = tag,
                     version = version,
                     apkUrl = "$REPO/releases/download/$tag/Sutra-Film-$version.apk",
                 )
             }
+        }.onFailure {
+            Log.e(TAG, "check fail: ${it.javaClass.simpleName}: ${it.message}", it)
         }.getOrNull()
     }
 

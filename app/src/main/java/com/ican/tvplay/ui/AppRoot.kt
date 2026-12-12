@@ -88,6 +88,8 @@ fun AppRoot() {
     var showUpdatePopup by remember { androidx.compose.runtime.mutableStateOf(false) }
     // 启动检测到的应用新版本（只检测，下载交给浏览器）；null 表示无更新或尚未检测完
     var appUpdate by remember { androidx.compose.runtime.mutableStateOf<AppUpdateInfo?>(null) }
+    // 本机版本（编译日期，与线上最新 tag 比较）
+    val currentVersion = BuildConfig.VERSION_NAME
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
@@ -196,7 +198,7 @@ fun AppRoot() {
 
         // 每次启动检测应用更新（只访问 github.com 主站）：有更新才弹窗，失败静默不打扰
         LaunchedEffect(Unit) {
-            appUpdate = AppUpdateChecker.check(BuildConfig.VERSION_NAME)
+            appUpdate = AppUpdateChecker.check(currentVersion)
         }
 
         // 一级页面（首页/收藏/设置）放进 HorizontalPager，底栏指示器与页面滑动双向联动
@@ -460,7 +462,7 @@ fun AppRoot() {
                 show = appUpdate != null,
                 title = "发现新版本",
                 content = appUpdate?.let {
-                    "${it.tag} 已发布，当前版本 ${BuildConfig.VERSION_NAME}，是否更新？"
+                    "最新版本：${it.version}\n当前版本：$currentVersion"
                 } ?: "",
                 confirmText = "更新",
                 dismissText = "跳过",
