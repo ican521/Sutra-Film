@@ -1659,6 +1659,8 @@ fun PlayerScreen(
     // Surface 生命周期
     DisposableEffect(Unit) {
         // 监听 Activity 生命周期：切后台自动 pause（仅「全屏 + 已进 PiP」与后台续播模式除外），回前台 resume
+        // 是否从后台（完全不可见）回来：回前台据此决定要不要自动从进度重新解析
+        var cameBackFromBackground = false
         val activity = context as? android.app.Activity
         val lifecycle = (activity as? androidx.lifecycle.LifecycleOwner)?.lifecycle
         val lifecycleObserver = object : DefaultLifecycleObserver {
@@ -1676,9 +1678,22 @@ fun PlayerScreen(
                 val pipPlaying = activity?.isInPictureInPictureMode == true && Players.isFullscreen
                 if (!pipPlaying && backgroundMode != BACKGROUND_ON) {
                     Players.onPause()
+                    cameBackFromBackground = true
                 }
             }
-            override fun onResume(owner: LifecycleOwner) { Players.onResume() }
+            // 后台期间播放器的重试会耗尽恢复预算（httpRefreshCount / autoFallbackCount），
+            // 回前台就只剩错误页、无法续播。这里重置预算并从上次进度重新解析，
+            // 等价于错误页下拉刷新，用户不用手动操作
+            override fun onResume(owner: LifecycleOwner) {
+                Players.onResume()
+                if (!cameBackFromBackground) return
+                cameBackFromBackground = false
+                if (playerState.error != null) {
+                    httpRefreshCount = 0
+                    autoFallbackCount = 0
+                    onRefreshErrorPlayback()
+                }
+            }
         }
         lifecycle?.addObserver(lifecycleObserver)
 
