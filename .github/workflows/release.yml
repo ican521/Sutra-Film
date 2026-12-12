@@ -1,0 +1,78 @@
+name: Build Release APK
+
+# 手动触发：GitHub 仓库页 → Actions → Build Release APK → Run workflow
+# 构建完成后自动创建 Release 并附上 app-release.apk，不用本地编译再手动上传
+# 版本名与本地 assembleRelease 的 versionName 同规则：编译当天日期（东八区），如 2026.12.12
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # versionCode 由 git commit 总数决定，必须拉完整历史，否则会算出 1
+          fetch-depth: 0
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK platform 37
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" || true
+          sdkmanager --list_installed
+
+      - name: Restore keystore
+        run: |
+          mkdir -p app
+          echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+          ls -l app/release.keystore
+
+      - name: Write signing properties
+        run: |
+          touch local.properties
+          {
+            echo "RELEASE_STORE_PASSWORD=${{ secrets.RELEASE_STORE_PASSWORD }}"
+            echo "RELEASE_KEY_ALIAS=${{ secrets.RELEASE_KEY_ALIAS }}"
+            echo "RELEASE_KEY_PASSWORD=${{ secrets.RELEASE_KEY_PASSWORD }}"
+          } >> local.properties
+
+      - name: Build release
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: Compute tag
+        id: ver
+        run: |
+          # 与 build.gradle.kts 的 versionName（LocalDate 本地日期）对齐，runner 默认 UTC 需要指定东八区
+          TAG="$(TZ='Asia/Shanghai' date +%Y.%m.%d)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: ${{ steps.ver.outputs.tag }}
+          files: app/build/outputs/apk/release/app-release.apk
+          generate_release_notes: true
+          make_latest: true
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release
+          path: app/build/outputs/apk/release/app-release.apk
