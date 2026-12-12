@@ -22,8 +22,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 object ToastBlocker {
 
-    /** 命中即不显示的文案关键词（弹幕类杂音提示） */
-    private val BLOCK_KEYWORDS = listOf("弹幕加载失败", "弹幕服务")
+    /** 命中即不显示的文案关键词（弹幕类杂音提示 + 回桌面后后台重试失败的「请求异常」） */
+    private val BLOCK_KEYWORDS = listOf("弹幕加载失败", "弹幕服务", "请求异常")
 
     /** 进程内原始 INotificationManager（延迟解析，缓存复用） */
     private val original = AtomicReference<Any?>(null)
