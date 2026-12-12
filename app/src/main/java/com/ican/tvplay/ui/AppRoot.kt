@@ -1,5 +1,7 @@
 package com.ican.tvplay.ui
 
+import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -39,6 +41,9 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.ican.tvplay.BuildConfig
+import com.ican.tvplay.data.AppUpdateChecker
+import com.ican.tvplay.data.AppUpdateInfo
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.collection.FavoritesScreen
 import com.ican.tvplay.ui.collection.HistoryScreen
@@ -46,6 +51,7 @@ import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
+import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
@@ -80,6 +86,8 @@ fun AppRoot() {
         androidx.compose.runtime.mutableStateOf<List<FavoriteUpdateItem>>(emptyList())
     }
     var showUpdatePopup by remember { androidx.compose.runtime.mutableStateOf(false) }
+    // 启动检测到的应用新版本（只检测，下载交给浏览器）；null 表示无更新或尚未检测完
+    var appUpdate by remember { androidx.compose.runtime.mutableStateOf<AppUpdateInfo?>(null) }
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
@@ -184,6 +192,11 @@ fun AppRoot() {
                 updatesViewModel.markPopupShown()
             }
             // 后台检测只更新追番更新页的数据，与启动面板无关
+        }
+
+        // 每次启动检测应用更新（只访问 github.com 主站）：有更新才弹窗，失败静默不打扰
+        LaunchedEffect(Unit) {
+            appUpdate = AppUpdateChecker.check(BuildConfig.VERSION_NAME)
         }
 
         // 一级页面（首页/收藏/设置）放进 HorizontalPager，底栏指示器与页面滑动双向联动
@@ -440,6 +453,29 @@ fun AppRoot() {
                         }
                     }
                 },
+            )
+
+            // 应用更新提示：左「跳过」右「更新」，点更新跳浏览器直达 APK 下载地址
+            MiuixConfirmDialog(
+                show = appUpdate != null,
+                title = "发现新版本",
+                content = appUpdate?.let {
+                    "${it.tag} 已发布，当前版本 ${BuildConfig.VERSION_NAME}，是否更新？"
+                } ?: "",
+                confirmText = "更新",
+                dismissText = "跳过",
+                onConfirm = {
+                    val url = appUpdate?.apkUrl
+                    appUpdate = null
+                    if (url != null) {
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        } catch (e: Exception) {
+                            Toast.makeText(context, "未找到可用浏览器", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                },
+                onDismiss = { appUpdate = null },
             )
 
         }
