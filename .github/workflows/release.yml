@@ -75,16 +75,22 @@ jobs:
           ls -l "${{ steps.ver.outputs.apk }}"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: 鼠条影视 ${{ steps.ver.outputs.tag }}
-          files: ${{ steps.ver.outputs.apk }}
-          generate_release_notes: true
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 用 gh CLI 而不是 action-gh-release：后者按空格拆分 files 路径，
+          # 「鼠条影视 2026.12.12.apk」会被截成「2026.12.12.apk」
+          TAG="${{ steps.ver.outputs.tag }}"
+          APK="${{ steps.ver.outputs.apk }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" --title "鼠条影视 $TAG" --generate-notes --latest "$APK"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: app-release
-          path: ${{ steps.ver.outputs.apk }}
+          path: app/build/outputs/apk/release/app-release.apk
+
