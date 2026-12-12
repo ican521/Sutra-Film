@@ -55,7 +55,10 @@ jobs:
           } >> local.properties
 
       - name: Build release
-        run: ./gradlew :app:assembleRelease --no-daemon
+        run: |
+          # Windows 下检出的 gradlew 没有可执行位，Linux runner 上直接跑会 exit 126
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Compute tag
         id: ver
