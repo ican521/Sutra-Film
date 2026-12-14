@@ -39,6 +39,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -336,7 +338,7 @@ private fun HeroBackdrop(item: HeroItem, modifier: Modifier = Modifier) {
     }
 }
 
-/** 平板侧栏：剧集榜 5 行（名次 / 24dp 小海报 / 片名 + 类型 / 评分），照熊猫 `.m-hero-side` */
+/** 平板侧栏：5 行（名次 / 24dp 小海报 / 片名 + 类型 / 评分），照熊猫 `.m-hero-side` */
 @Composable
 private fun HeroSideBoard(
     board: RankBoard,
@@ -345,85 +347,102 @@ private fun HeroSideBoard(
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    // 侧栏底色：卡片底往白里提一点，和旁边的大横卡拉开层次（暗色下更明显，亮色下也不刺眼）
+    val panel = lerp(
+        MiuixTheme.colorScheme.surfaceContainerHigh,
+        Color.White,
+        if (MiuixTheme.colorScheme.surface.luminance() < 0.5f) 0.06f else 0.35f,
+    )
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(Spacing.corner))
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+            .background(panel)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
             text = board.title,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = onSurface,
             maxLines = 1,
         )
-        Spacer(Modifier.height(6.dp))
-        board.items.take(5).forEachIndexed { index, item ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 38.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onItemClick(item.title) }
-                    .padding(vertical = 3.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${index + 1}",
-                    modifier = Modifier.width(18.dp),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = heroRankColor(index, onSurface),
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-                Spacer(Modifier.width(8.dp))
-                Box(
+        // 标题与列表之间一条极细分割线：5 行排得满，没这条线容易糊成一片
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 7.dp, bottom = 3.dp)
+                .height(1.dp)
+                .background(onSurface.copy(alpha = 0.08f)),
+        )
+        // 5 行平均吃掉剩余高度：固定 260dp 的卡里不留底部大片空白
+        Column(modifier = Modifier.fillMaxSize()) {
+            board.items.take(5).forEachIndexed { index, item ->
+                Row(
                     modifier = Modifier
-                        .width(24.dp)
-                        .aspectRatio(5f / 7f)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(MiuixTheme.colorScheme.surface),
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .heightIn(min = 36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onItemClick(item.title) }
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PosterImage(
-                        title = item.title,
-                        cover = item.poster,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = item.title,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = onSurface,
+                        text = "${index + 1}",
+                        modifier = Modifier.width(20.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = heroRankColor(index, onSurface),
+                        textAlign = TextAlign.Center,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (item.sub.isNotBlank()) {
+                    Spacer(Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(24.dp)
+                            .aspectRatio(5f / 7f)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(MiuixTheme.colorScheme.surface),
+                    ) {
+                        PosterImage(
+                            title = item.title,
+                            cover = item.poster,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Spacer(Modifier.width(9.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = item.sub,
-                            fontSize = 10.5.sp,
-                            color = secondary,
+                            text = item.title,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (item.sub.isNotBlank()) {
+                            Text(
+                                text = item.sub,
+                                fontSize = 11.sp,
+                                color = secondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
-                }
-                if (item.score > 0) {
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = String.format(java.util.Locale.US, "%.1f", item.score),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = HeroGold,
-                        maxLines = 1,
-                    )
+                    if (item.score > 0) {
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = String.format(java.util.Locale.US, "%.1f", item.score),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = HeroGold,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }

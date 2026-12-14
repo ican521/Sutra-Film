@@ -242,10 +242,10 @@ fun HomeScreen(
     val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
     // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
     val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
-    // 平板横屏时 hero 右侧会占用一榜（优先剧集榜，与熊猫一致）：
-    // 这一榜要从下方三栏里剔掉，否则同一个榜在页面上出现两次
+    // 平板横屏时 hero 右侧会占用一榜（动漫榜；缺失时退到最后一个榜）：
+    // 这一榜要从下方榜单里剔掉，否则同一个榜在页面上出现两次
     val heroSideBoard = remember(rankBoards) {
-        rankBoards.firstOrNull { it.title == "剧集榜" } ?: rankBoards.firstOrNull()
+        rankBoards.firstOrNull { it.title == "动漫榜" } ?: rankBoards.lastOrNull()
     }
     val heroSideEnabled =
         heroShowsSideBoard(LocalWindowInfo.current.containerDpSize) && heroSideBoard != null
