@@ -120,6 +120,10 @@ data class VodItem(
     @SerialName("vod_remarks") val vodRemarks: String = "",
     @SerialName("vod_year") val vodYear: String = "",
     @SerialName("vod_area") val vodArea: String = "",
+    /** 导演（vod_director）：多数采集站会给，玩偶哥哥这类网盘站也带；不返回时为空 */
+    @SerialName("vod_director") val vodDirector: String = "",
+    /** 演员（vod_actor）：通常是用「,」分隔的一串名字 */
+    @SerialName("vod_actor") val vodActor: String = "",
     @SerialName("vod_content") val vodContent: String = "",
     @SerialName("vod_play_from") val vodPlayFrom: String = "",
     @SerialName("vod_play_url") val vodPlayUrl: String = "",

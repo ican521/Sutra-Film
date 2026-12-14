@@ -48,6 +48,8 @@ object VodParse {
             year = vodYear.toIntOrNull() ?: 0,
             rating = vodRemarks,
             region = vodArea,
+            director = vodDirector.trim(),
+            actor = vodActor.trim(),
             description = vodContent.trim(),
             tags = emptyList(),
             episodes = playSources.firstOrNull()?.episodes.orEmpty(),

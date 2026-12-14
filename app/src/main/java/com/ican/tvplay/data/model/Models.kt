@@ -113,4 +113,8 @@ data class Video(
     val cardStyleRatio: Float = 0f,
     /** 站源更新时间（vod_time，常形如「2026-12-02 18:00:00」）：详情页「更新：」行用，空 = 站源没给 */
     val updatedAt: String = "",
+    /** 导演（vod_director）：播放页信息行用，空 = 站源没给 */
+    val director: String = "",
+    /** 演员（vod_actor）：通常是用逗号分隔的一串名字，空 = 站源没给 */
+    val actor: String = "",
 )

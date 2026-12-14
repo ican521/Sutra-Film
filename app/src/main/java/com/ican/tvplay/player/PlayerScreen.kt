@@ -3405,13 +3405,29 @@ private fun VideoMetaSection(
                 .joinToString("/")
         }.takeIf { it.isNotEmpty() }
         val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
+        // 导演/演员：跟上面几行一样不带字段名，导演在前、演员在后，用「 · 」分隔。
+        // 演员名单通常用逗号/空格连着写，先拆开再用「/」串起来，长名单最多两行省略
+        fun nameList(raw: String): String = raw
+            .split(Regex("[、，,/／|]+|\\s{2,}"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "未知" }
+            .distinct()
+            .joinToString("/")
+            .takeIf { it.isNotEmpty() }
+            .orEmpty()
+        val directorText = nameList(v.director)
+        val actorText = nameList(v.actor)
+        val creditText = listOf(directorText, actorText)
+            .filter { it.isNotBlank() }
+            .joinToString(" · ")
+            .takeIf { it.isNotBlank() }
         val detailItems = buildList {
             if (v.year > 0) add(v.year.toString())
             regionText?.let { add(it) }
             categoryText?.let { add(it) }
         }
 
-        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty()) {
+        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty() || creditText != null) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
                 if (sourceText != null) {
                     Text(
@@ -3431,6 +3447,16 @@ private fun VideoMetaSection(
                 if (detailItems.isNotEmpty()) {
                     Text(
                         text = detailItems.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // 第四行：导演 · 演员（两项都为空时整行不显示）
+                if (creditText != null) {
+                    Text(
+                        text = creditText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         maxLines = 2,
@@ -5443,15 +5469,14 @@ private fun MiniLargeBtn(icon: ImageVector, desc: String, onClick: () -> Unit, i
     }
 }
 
-/** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：32dp 圆钮 + 20dp 白图标、30% 黑底，
- *  热区与标题行收藏钮（32dp）同级，观感沿用 [MiniLargeBtn] 的圆形半透明底 */
+/** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：32dp 热区 + 20dp 白图标，无背景底色，
+ *  热区与标题行收藏钮（32dp）同级，压在画面上只留纯图标 */
 @Composable
 private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .size(32.dp)
-            .tvCardEffect(onClick = onClick, shape = CircleShape, focusedScale = 1.10f, glow = false, pressEffect = false)
-            .background(Color(0x4D000000), CircleShape),
+            .tvCardEffect(onClick = onClick, shape = CircleShape, focusedScale = 1.10f, glow = false, pressEffect = false),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(20.dp))
