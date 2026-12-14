@@ -3861,7 +3861,8 @@ private fun QualityRow(
     }
 }
 
-/** 选集区块（fongmi: detail_episode）：标题+倒序/正序+展开；默认横向滚动，点展开弹出分页网格弹窗 */
+/** 选集区块（fongmi: detail_episode 的展开态）：标题 + 正序/倒序 + 常驻分页网格。
+ *  原「展开」弹窗的内容（顶部分页 Tab + 底部选集网格）整块内联到页面，不再折叠、不再弹窗。 */
 @Composable
 private fun EpisodeSection(
     lineEpisodes: List<Episode>,
@@ -3871,17 +3872,7 @@ private fun EpisodeSection(
     onEpisodeReselect: () -> Unit = {},
     horizontalPadding: Dp,
 ) {
-    var showEpisodeGrid by remember { mutableStateOf(false) }
     var reversedEp by remember { mutableStateOf(false) }
-    // userScrolled：仅用户在列表 / 网格弹窗里点出别的集才置 true；
-    // 进页、异步到位、倒序切换等自动定位一律零动画；声明在函数体顶部，供 Column 内 effect/chip 与块外弹窗 onSelect 共用
-    var userScrolled by remember { mutableStateOf(false) }
-    // 切换正序/倒序后要把选集行停在新顺序的最前面（倒序时最前就是正序的最后一集），
-    // 而不是自动滚到「当前正在播的那一集」；只改定位，不切集、不影响播放。
-    // 用只增不减的请求序号表达「这次要定位到第一项」：若用布尔量当 key、在 effect 里再复位，
-    // 复位本身就会重启 effect，第二次跑又滚回选中集（表现为倒序后第 1 集贴在最后）
-    var topAnchorNonce by remember { mutableIntStateOf(0) }
-    val handledTopNonce = remember { intArrayOf(0) }
 
     Column {
         Row(
@@ -3903,290 +3894,137 @@ private fun EpisodeSection(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                    ) {
-                        reversedEp = !reversedEp
-                        // 换序后回到新顺序的开头（倒序 = 正序最后一集），不跟随选中集
-                        topAnchorNonce++
-                        userScrolled = false
-                    },
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = "展开",
-                style = MaterialTheme.typography.bodySmall,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier.clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { showEpisodeGrid = true },
+                    ) { reversedEp = !reversedEp },
             )
         }
         Spacer(modifier = Modifier.height(Spacing.videoTitleContentGap))
 
-        val displayEps = if (reversedEp) lineEpisodes.asReversed() else lineEpisodes
-        // 选中集在显示序列中的位置（倒序时需换算）
-        val selectedDispIdx = if (reversedEp) lineEpisodes.size - 1 - episodeIndex else episodeIndex
-        // 进入页面定位：优先用初始滚动状态让列表首次布局直接落在当前集（贴左可见）——
-        // 布局前滚动即已就位，无动画、无瞬移闪现；异步补拉场景（进入时无数据）由下方
-        // 加载兜底 effect 在剧集加载完成后瞬移定位一次。
-        val initialDispIdx = if (reversedEp) lineEpisodes.size - 1 - episodeIndex else episodeIndex
-        val listState = rememberLazyListState(
-            initialFirstVisibleItemIndex = if (lineEpisodes.isNotEmpty() && initialDispIdx in 0 until lineEpisodes.size) {
-                initialDispIdx
-            } else 0,
-        )
-        // 用户点击平滑滚动时，让落定的 chip 与边缘留出半个列表间距（仅 animate 分支加，自动定位不加）
-        val paddingHalfPx = with(LocalDensity.current) { (Spacing.dialogItemGap / 2).toPx() }
-        LaunchedEffect(selectedDispIdx, lineEpisodes.size, topAnchorNonce) {
-            val animate = userScrolled
-            userScrolled = false
-            if (lineEpisodes.isEmpty()) return@LaunchedEffect
-            // 刚切正序/倒序：停在新顺序的第一项（倒序的第一项 = 正序的最后一集），
-            // 不跟随当前选中集（选中的那集仍保持高亮，只是不再被滚到视野里）
-            val anchorTop = topAnchorNonce != handledTopNonce[0]
-            handledTopNonce[0] = topAnchorNonce
-            if (anchorTop) {
-                snapshotFlow { listState.layoutInfo.totalItemsCount }.filter { it > 0 }.first()
-                listState.scrollToItem(0)
-                return@LaunchedEffect
-            }
-            if (selectedDispIdx !in 0 until lineEpisodes.size) return@LaunchedEffect
-            snapshotFlow { listState.layoutInfo.totalItemsCount }
-                .filter { it > selectedDispIdx }
-                .first()
-            if (!animate) {
-                // 进页 / 自动定位：无动画贴左，选中项落在列表第一位
-                listState.scrollToItem(selectedDispIdx)
-            } else {
-                val info = listState.layoutInfo
-                val viewportStart = info.viewportStartOffset
-                val viewportEnd = info.viewportEndOffset
-                val item = info.visibleItemsInfo.firstOrNull { it.index == selectedDispIdx }
-                when {
-                    item == null -> listState.animateScrollToItem(selectedDispIdx)
-                    item.offset < viewportStart ->
-                        listState.animateScrollBy((item.offset - viewportStart).toFloat() - paddingHalfPx)
-                    item.offset + item.size > viewportEnd ->
-                        listState.animateScrollBy((item.offset + item.size - viewportEnd).toFloat() + paddingHalfPx)
-                }
-            }
-        }
-        // 默认横向滚动（fongmi: adapter_episode_hori）；通栏横滑同 LineSection：列表天然占满
-        // 全宽，contentPadding 保证静止时首尾 chip 对齐全局基准线，滑动可贴到屏幕最边缘
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = horizontalPadding),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-        ) {
-            itemsIndexed(displayEps, key = { _, ep -> ep.index }, contentType = { _, _ -> "episode" }) { dispIdx, ep ->
-                val idx = if (reversedEp) lineEpisodes.size - 1 - dispIdx else dispIdx
-                EpisodeChip(
-                    title = ep.title,
-                    selected = idx == episodeIndex,
-                    // fongmi VideoActivity.onItemClick：点当前已选中的集 → 转全屏，不再选一遍
-                    onClick = {
-                        if (idx == episodeIndex) {
-                            onEpisodeReselect()
-                        } else {
-                            userScrolled = true
-                            onEpisodeSelect(idx)
-                        }
-                    },
-                    enforceMinHeight = false,
-                )
-            }
-        }
-    }
-
-    EpisodeGridDialog(
-        show = showEpisodeGrid,
-        episodes = lineEpisodes,
-        currentIndex = episodeIndex,
-        // 倒序仅作用于播放页选集行；"更多"弹窗始终正序显示
-        reversed = false,
-        onSelect = { idx ->
-            if (idx == episodeIndex) {
+        EpisodeGridInline(
+            episodes = lineEpisodes,
+            currentIndex = episodeIndex,
+            reversed = reversedEp,
+            horizontalPadding = horizontalPadding,
+            onSelect = { idx ->
                 // 同 chip：当前集再点一次 → 转全屏（fongmi shouldEnterFullscreen）
-                onEpisodeReselect()
-            } else {
-                userScrolled = true
-                onEpisodeSelect(idx)
-            }
-            showEpisodeGrid = false
-        },
-        onDismiss = { showEpisodeGrid = false },
-    )
+                if (idx == episodeIndex) onEpisodeReselect() else onEpisodeSelect(idx)
+            },
+        )
+    }
 }
 
-/** 选集「更多」分页网格弹窗（照搬 fongmi EpisodeGridDialog 框架 + MIUIX OverlayDialog 风格）：
- *  - 按「最长集名」的实际文字宽度动态计算列数 spanCount（1~5 列）：
- *    只要当前列宽放得下最长标题就多排一列，放不下才减列；不再用平均字符数估
- *  - 每页 itemCount = spanCount × 行数（按 2/3 窗口容器高再预留一整行推导，宁少一行不截断）
- *  - 顶部分页 Tab 显示每集范围（如 "1 - 10"），底部 HorizontalPager 切换页面
- *  - 打开自动跳转到当前播放集所在页 */
+/** 常驻选集网格（由原「展开」弹窗内联而来，排布规则沿用弹窗）：
+ *  - 列数按「最长集名实测宽度」动态计算（1~5 列）：列宽放得下最长标题就多排一列
+ *  - 行数固定 [INLINE_GRID_ROWS] 行/页，每页 itemCount = 列数 × 行数
+ *  - 多页时顶部 Tab 显示每页集号范围（如 "1 - 10"），底部 HorizontalPager 翻页
+ *  - 倒序只反转每页内部的集排列，分页本身始终正序 */
+private const val INLINE_GRID_ROWS = 4
+
 @Composable
-private fun EpisodeGridDialog(
-    show: Boolean,
+private fun EpisodeGridInline(
     episodes: List<Episode>,
     currentIndex: Int,
     reversed: Boolean,
+    horizontalPadding: Dp,
     onSelect: (Int) -> Unit,
-    onDismiss: () -> Unit,
 ) {
-    // 分页与 Tab 始终正序（"1-10"、"11-20"…）；倒序只反转每页内部的集排列
-    val displayEps = episodes
-
-    // 列数：量一遍最长标题在 chip 字号下的实际宽度，再按可用宽度尽量多排。
-    // 网盘源的长文件名（[1.70GB]S01E25.4KHDR60FPS.mp4）以前因平均长度 >=12 直接压成 1 列，
-    // 宽屏上明明能并排两三个，现在按测量结果决定。
     val textMeasurer = rememberTextMeasurer()
     val chipTextStyle = MaterialTheme.typography.labelMedium
     val density = LocalDensity.current
-    val maxTitleWidth = remember(displayEps, chipTextStyle, density) {
-        if (displayEps.isEmpty()) 0.dp else with(density) {
-            displayEps.maxOf { textMeasurer.measure(it.title, chipTextStyle).size.width }.toDp()
+    // 最长集名的实际文字宽度：网盘源的长文件名（[1.70GB]S01E25.4K.mp4）也按实测走
+    val maxTitleWidth = remember(episodes, chipTextStyle, density) {
+        if (episodes.isEmpty()) 0.dp else with(density) {
+            episodes.maxOf { textMeasurer.measure(it.title, chipTextStyle).size.width }.toDp()
         }
     }
-    // 弹窗可用宽度 = 窗口容器宽 − 左右 dialogContentMargin（与 OverlayDialog outsideMargin 同源）
-    val gridWidth = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.width -
-        Spacing.dialogContentMargin * 2
-    // 单个 chip 最小宽 = 文字宽 + 左右各 12dp 内边距 + 8dp 余量（选中加粗、字体渲染差异）
-    val minChipWidth = maxTitleWidth + 24.dp + 8.dp
-    val spanCount = run {
-        var span = 5
-        while (span > 1) {
-            val columnWidth = (gridWidth - Spacing.dialogItemGap * (span - 1)) / span
-            if (columnWidth >= minChipWidth) break
-            span--
-        }
-        span
-    }
-    // 一行放不下时：按「最长标题在列宽约束下的实际排版高度」反推需要几行，
-    // chip 高度 = 行高 × 行数 + 上下内边距（最多 3 行）。
-    // 不按设备型号、也不写死行数：任意宽度、系统字号缩放、分屏、横竖屏都按实测走。
     val oneLineTextHeight = remember(chipTextStyle, density) {
         with(density) { textMeasurer.measure("国", chipTextStyle).size.height.toDp() }
     }
-    val titleLines = if (minChipWidth <= gridWidth || oneLineTextHeight.value <= 0f) {
-        1
-    } else {
-        val textWidth = (gridWidth - 24.dp).coerceAtLeast(40.dp)
-        val wrappedHeight = with(density) {
-            val constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.roundToPx())
-            displayEps.maxOfOrNull {
-                textMeasurer.measure(it.title, chipTextStyle, constraints = constraints).size.height
-            }?.toDp() ?: 0.dp
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        // 网格可用宽度 = 页面宽 − 左右页面基准线（与线路 chip 同一基准）
+        val gridWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(80.dp)
+        // 单个 chip 最小宽 = 文字宽 + 左右各 12dp 内边距 + 8dp 余量（选中加粗、字体渲染差异）
+        val minChipWidth = maxTitleWidth + 24.dp + 8.dp
+        val spanCount = run {
+            var span = 5
+            while (span > 1) {
+                val columnWidth = (gridWidth - Spacing.dialogItemGap * (span - 1)) / span
+                if (columnWidth >= minChipWidth) break
+                span--
+            }
+            span
         }
-        kotlin.math.ceil(wrappedHeight.value / oneLineTextHeight.value)
-            .toInt()
-            .coerceIn(1, 3)
-    }
-    val chipHeight = if (titleLines > 1) {
-        (oneLineTextHeight * titleLines + 24.dp).coerceIn(Spacing.episodeChipHeight, 88.dp)
-    } else {
-        Spacing.episodeChipHeight
-    }
-    // 行数宁少勿截：反编译确认 miuix 硬限弹窗总高 = 2/3 × LocalWindowInfo.containerDpSize.height
-    // （窗口容器高，不含系统栏，与 screenHeightDp 不同源），此处用同一基准预留整行安全余量，
-    // 保证任意设备/横竖屏/视频下末行完整不截断。固定区 = 标题行28 + dialogTitleGap×4（上下留白+安全余量）+ Tab行44；
-    // 每行占高 = chip 高度（默认 48dp 单行 / 单列时 64dp 两行）+ 行距 8dp
-    val dialogFixedHeight = 28.dp + Spacing.dialogTitleGap * 4 + 44.dp
-    val dialogCapHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerDpSize.height * 2f / 3f
-    val rowPitch = chipHeight + Spacing.dialogItemGap
-    val rowsPerPage = ((dialogCapHeight - dialogFixedHeight - rowPitch).value / rowPitch.value).toInt().coerceIn(2, 10)
-    val itemCount = spanCount * rowsPerPage
-    // 空集（详情加载中）时 pageCount 至少为 1，避免 coerceIn(0, -1) 崩溃
-    val pageCount = ((displayEps.size + itemCount - 1) / itemCount).coerceAtLeast(1)
-
-    // 分页标题：始终正序 "1 - 10" / "11 - 20" ...
-    val pageTitles = (0 until pageCount).map { p ->
-        val start = p * itemCount + 1
-        val end = minOf((p + 1) * itemCount, displayEps.size)
-        "$start - $end"
-    }
-
-    // 当前播放集所在页（始终按正序分页计算）
-    val currentPage = if (displayEps.isNotEmpty()) {
-        (currentIndex / itemCount).coerceIn(0, pageCount - 1)
-    } else 0
-
-    val pagerState = rememberPagerState(initialPage = currentPage, pageCount = { pageCount })
-    // 顶部 Tab 行自绘为 LazyRow（不用 material3 ScrollableTabRow，避免其内部 edgePadding 几何不可控）：
-    // 打开弹窗时与 pager 同步瞬时定位到当前页，之后翻页再动画跟随
-    val tabListState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage)
-    val scope = rememberCoroutineScope()
-
-    // 每次弹窗打开时，强制跳回当前播放集所在页（不记忆上次浏览页）
-    LaunchedEffect(show) {
-        if (show) {
-            pagerState.scrollToPage(currentPage)
-            tabListState.scrollToItem(currentPage)
+        // 一行放不下时：按「最长标题在列宽约束下的实际排版高度」反推需要几行（最多 3 行）
+        val titleLines = if (minChipWidth <= gridWidth || oneLineTextHeight.value <= 0f) {
+            1
+        } else {
+            val textWidth = (gridWidth - 24.dp).coerceAtLeast(40.dp)
+            val wrappedHeight = with(density) {
+                val constraints = Constraints(maxWidth = textWidth.roundToPx())
+                episodes.maxOfOrNull {
+                    textMeasurer.measure(it.title, chipTextStyle, constraints = constraints).size.height
+                }?.toDp() ?: 0.dp
+            }
+            kotlin.math.ceil(wrappedHeight.value / oneLineTextHeight.value)
+                .toInt()
+                .coerceIn(1, 3)
         }
-    }
-    // 翻页后 Tab 行跟随：与播放页单行选集同款「智能滚动」——
-    // 目标 Tab 已完全可见则不动；仅露出一部分（左/右缘裁切）时才滚到刚好完整露出，
-    // 避免无论点哪个 Tab 都强制滚到第一位的突兀感。
-    LaunchedEffect(pagerState.currentPage) {
-        val target = pagerState.currentPage
-        snapshotFlow { tabListState.layoutInfo.totalItemsCount }
-            .filter { it > target }
-            .first()
-        val info = tabListState.layoutInfo
-        val viewportStart = info.viewportStartOffset
-        val viewportEnd = info.viewportEndOffset
-        val item = info.visibleItemsInfo.firstOrNull { it.index == target }
-        when {
-            item == null -> tabListState.animateScrollToItem(target)
-            item.offset < viewportStart ->
-                tabListState.animateScrollBy((item.offset - viewportStart).toFloat())
-            item.offset + item.size > viewportEnd ->
-                tabListState.animateScrollBy((item.offset + item.size - viewportEnd).toFloat())
-            else -> Unit // 已完全可见：不滚动
+        val chipHeight = if (titleLines > 1) {
+            (oneLineTextHeight * titleLines + 24.dp).coerceIn(Spacing.episodeChipHeight, 88.dp)
+        } else {
+            Spacing.episodeChipHeight
         }
-    }
 
-    OverlayDialog(
-        show = show,
-        // 标题改为内容区自绘；必须传 null 而不是空串——miuix 对 title 只做 null 判断，
-        // 传 "" 仍会渲染空标题行+12dp 间距，导致弹窗顶部出现大片死空间
-        title = null,
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-        // 渲染到 AppRoot 根宿主：弹窗+遮罩层级高于底栏
-        renderInRootScaffold = true,
-        // 强制「非大屏」：平板宽窗口下 miuix 会改为屏幕居中，与手机底部呼出不一致
-        largeScreen = false,
-        onDismissRequest = onDismiss,
-        // 占满当前状态下允许的最大宽度（去掉库默认 maxWidth 上限），
-        // 左右外边距 = 全局弹窗内容边距（固定 16dp，不分设备）
-        maxWidth = Dp.Infinity,
-        // 三边统一 16dp：左右 = 全局弹窗内容边距；底部 = max(16dp, 系统导航栏高度)，跨设备自适应
-        outsideMargin = DpSize(Spacing.dialogContentMargin, dialogBottomMargin()),
-        // 弹窗内部边距全部归零、由内容区自控：选集网格左右不再内缩，
-        // 滑动切页时网格内容直接绘制到弹窗最左/最右边缘；Tab 单独保留 dialogContentMargin 内缩
-        insideMargin = DpSize(0.dp, 0.dp),
-    ) {
+        val itemCount = spanCount * INLINE_GRID_ROWS
+        // 空集（详情加载中）时 pageCount 至少为 1，避免 coerceIn(0, -1) 崩溃
+        val pageCount = ((episodes.size + itemCount - 1) / itemCount).coerceAtLeast(1)
+        // 分页标题：始终正序 "1 - 10" / "11 - 20" ...
+        val pageTitles = (0 until pageCount).map { p ->
+            val start = p * itemCount + 1
+            val end = minOf((p + 1) * itemCount, episodes.size)
+            "$start - $end"
+        }
+        // 当前播放集所在页（始终按正序分页计算）
+        val currentPage = if (episodes.isNotEmpty()) {
+            (currentIndex / itemCount).coerceIn(0, pageCount - 1)
+        } else 0
+
+        val pagerState = rememberPagerState(initialPage = currentPage, pageCount = { pageCount })
+        val tabListState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage)
+        val scope = rememberCoroutineScope()
+
+        // 切集/换线路后当前页变化：pager 与 Tab 跟过去（无动画，避免抢用户正在做的翻页）
+        LaunchedEffect(currentPage) {
+            if (pagerState.currentPage != currentPage) pagerState.scrollToPage(currentPage)
+            if (tabListState.firstVisibleItemIndex != currentPage) tabListState.scrollToItem(currentPage)
+        }
+        // 翻页后 Tab 行跟随：与单选集行同款「智能滚动」——目标 Tab 已完整可见就不动，
+        // 仅被左右裁切时才滚到刚好完整露出
+        LaunchedEffect(pagerState.currentPage) {
+            val target = pagerState.currentPage
+            snapshotFlow { tabListState.layoutInfo.totalItemsCount }
+                .filter { it > target }
+                .first()
+            val info = tabListState.layoutInfo
+            val viewportStart = info.viewportStartOffset
+            val viewportEnd = info.viewportEndOffset
+            val item = info.visibleItemsInfo.firstOrNull { it.index == target }
+            when {
+                item == null -> tabListState.animateScrollToItem(target)
+                item.offset < viewportStart ->
+                    tabListState.animateScrollBy((item.offset - viewportStart).toFloat())
+                item.offset + item.size > viewportEnd ->
+                    tabListState.animateScrollBy((item.offset + item.size - viewportEnd).toFloat())
+                else -> Unit // 已完全可见：不滚动
+            }
+        }
+
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 自绘标题：字号/字重/居中与 miuix 原标题一致；距弹窗顶部统一 dialogTitleGap
-            Text(
-                text = "选集",
-                style = MaterialTheme.typography.titleLarge,
-                color = MiuixTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
             if (pageCount > 1) {
-                // 标题 ↔ Tab 间距统一 dialogTitleGap
-                Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-                // 自绘分页 Tab（LazyRow）：
-                // 几何对齐——内容左右内缩 dialogContentMargin（与选集网格 LazyVerticalGrid 的 horizontal padding 同源），
-                // 每个 Tab 盒内左右再内缩 16dp，故静止时首个 Tab 文字墨迹起点 = 16 + 16 = 32dp，
-                // 恰好落在第一个选集按钮左缘(16dp) + 圆角半径(Spacing.corner=16dp) 的圆角/直线相切点上；
-                // 16dp 内容内边距随滚动滑走，故滚动时 Tab 仍可贴到弹窗最左/最右边缘。
+                // 自绘分页 Tab（LazyRow）：内容左右内缩 pageHorizontal，滚动时可贴到屏幕边缘
                 LazyRow(
                     state = tabListState,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = Spacing.dialogContentMargin),
+                    contentPadding = PaddingValues(horizontal = horizontalPadding),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     itemsIndexed(pageTitles, key = { _, title -> title }, contentType = { _, _ -> "page_tab" }) { idx, title ->
@@ -4200,8 +4038,7 @@ private fun EpisodeGridDialog(
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            // 选中态与首页顶部 Tab 同款：字号不变、仅绘制层放大 + 颜色过渡，
-                            // 切换时缩放/变色各 100ms（切走反向缩回）；Tab 宽度不变，相邻 Tab 不位移
+                            // 选中态与首页顶部 Tab 同款：字号不变、仅绘制层放大 + 颜色过渡
                             val textScale by animateFloatAsState(
                                 targetValue = if (isSelected) GRID_TAB_SELECTED_SCALE else 1f,
                                 animationSpec = tween(GRID_TAB_TEXT_ANIM_MS),
@@ -4225,40 +4062,31 @@ private fun EpisodeGridDialog(
                         }
                     }
                 }
-                // Tab ↔ 网格间距统一 dialogTitleGap
-                Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-            } else {
-                // 无 Tab 栏（单页）时标题 ↔ 网格同样是 dialogTitleGap
-                Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
+                Spacer(modifier = Modifier.height(Spacing.titleContentGap))
             }
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    // 弹窗底部与末行选集的视觉间距对齐左右（dialogContentMargin=16dp）：
-                    // 网格页高内含 4dp 防裁余量（透明不可见），故此处补偿 4dp，视觉底部间距 = 16dp
-                    .padding(bottom = Spacing.dialogContentMargin - 4.dp),
-                // 页与页之间留出间隙（视觉上与 6dp 的 chip 间距区分开），滑动时能看到页与页不粘连
+                modifier = Modifier.fillMaxWidth(),
+                // 页与页之间留出间隙，滑动时能看到页与页不粘连
                 pageSpacing = Spacing.titleContentGap,
             ) { page ->
                 val start = page * itemCount
-                val rawPage = displayEps.subList(start, minOf(start + itemCount, displayEps.size))
+                val rawPage = episodes.subList(start, minOf(start + itemCount, episodes.size))
                 // 倒序只反转本页内部的集顺序（分页本身保持正序）
                 val pageEpisodes = if (reversed) rawPage.asReversed() else rawPage
-                // 页高 = rowsPerPage 行（chip 高度 + 行距 dialogItemGap）+ 4dp 视口余量：
-                // 行距换算像素非整数（2.75x 密度下 22px），LazyGrid 逐项像素取整会在末行底边
-                // 裁掉 1~2px 圆角；视口略高于内容即可完整渲染末行（网格背景透明，余量不可见）
-                val pageHeight = chipHeight * rowsPerPage +
-                    Spacing.dialogItemGap * (rowsPerPage - 1) + 4.dp
-                // 左右 dialogContentMargin 内缩放在「每一页内部」并随页滑动：静止时网格有正常边距；
-                // 滑动切页时 pager 视口为弹窗全宽，内容可以一直绘制到弹窗最左/最右边缘
+                // 页高固定为整页 4 行：末页不满也照常占高，翻页时下方内容不跳动；
+                // 多出的 4dp 是网格逐项像素取整的防裁余量（背景透明，不可见）
+                val pageHeight = chipHeight * INLINE_GRID_ROWS +
+                    Spacing.dialogItemGap * (INLINE_GRID_ROWS - 1) + 4.dp
                 LazyVerticalGrid(
                     columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(spanCount),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
                     verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+                    // 页高已定死、内容刚好吃满，网格自身不再滚动（滚动交给页面信息流）
+                    userScrollEnabled = false,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = Spacing.dialogContentMargin)
+                        .padding(horizontal = horizontalPadding)
                         .height(pageHeight),
                 ) {
                     itemsIndexed(pageEpisodes, key = { _, ep -> ep.index }, contentType = { _, _ -> "episode" }) { dispIdx, ep ->
@@ -4272,7 +4100,6 @@ private fun EpisodeGridDialog(
                             title = ep.title,
                             selected = realIdx == currentIndex,
                             onClick = { onSelect(realIdx) },
-                            // 行数按实测排版结果给：窄屏长文件名给 2~3 行，宽屏单行
                             maxLines = titleLines,
                             modifier = Modifier
                                 .fillMaxWidth()
