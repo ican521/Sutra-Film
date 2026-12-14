@@ -215,6 +215,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
+    /** 榜单条目点击：把片名交给跨站源搜索页（榜单是豆瓣元数据，片源要现搜） */
+    onRankTitleClick: (String) -> Unit = {},
     /** 历史按钮是否显示在首页顶栏：「历史按钮移到底栏」开启时为 false，搜索胶囊自动向右拓宽 */
     showHistoryButton: Boolean = true,
     /** 首页当前站源是否已加载完成（fongmi VodConfig.load 回调同语义）：未就绪时不出卡片、只显示加载态 */
@@ -235,6 +237,8 @@ fun HomeScreen(
     // 首屏缓存版本：首页「推荐」卡片晚到（启动先读磁盘、网络随后刷新）时，页面靠它重取一次
     val homeCacheVersion by viewModel.homeCacheVersion.collectAsStateWithLifecycle()
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
+    // 豆瓣三榜（剧集/电影/动漫）：异步拉取，空列表时首页不留空白
+    val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
     // 首页列数自定义（null = 默认自适应）：普通卡 / 宽卡，横屏与竖屏各自一套
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
     val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
@@ -917,6 +921,8 @@ fun HomeScreen(
                             refreshing = true
                             bypassCache = true
                             reloadToken++
+                            // 榜单与推荐流一起刷：force 绕过数据源的 10 分钟缓存
+                            viewModel.refreshRanks(force = true)
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -934,6 +940,21 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
                         verticalArrangement = Arrangement.spacedBy(Spacing.cardGapV),
                     ) {
+                        // 「推荐」页顶部插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与其他分类不显示。
+                        // 榜单数据拉不到时列表为空 → 整块不渲染，首页推荐照常
+                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID && rankBoards.isNotEmpty()) {
+                            item(
+                                key = "home_rank_boards",
+                                contentType = "rank_boards",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                HomeRankSection(
+                                    boards = rankBoards,
+                                    onItemClick = onRankTitleClick,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         gridItemsIndexed(
                             pageVideos.value,
                             // key 必须唯一：部分源首页推荐位的 vod_id 为空或重复，纯 id 做 key 会直接抛

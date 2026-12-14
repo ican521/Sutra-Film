@@ -202,12 +202,38 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         _animateCards.value = false
     }
 
+    // ===== 首页豆瓣三榜（剧集 / 电影 / 动漫）=====
+    // 站源自身没有「热门榜」排序，榜单是豆瓣片单（见 DoubanChartSource）；
+    // 拉不到就是空列表，界面上整块不渲染，绝不影响首页其余内容。
+    private val _rankBoards = MutableStateFlow<List<com.ican.tvplay.data.remote.RankBoard>>(emptyList())
+    val rankBoards: StateFlow<List<com.ican.tvplay.data.remote.RankBoard>> = _rankBoards.asStateFlow()
+
+    /** 榜单是否正在请求：同一时刻只发一轮，避免切 Tab/下拉刷新连环触发 */
+    private var rankLoading = false
+
+    /** 拉取榜单：[force] = true 时绕过数据源的 10 分钟缓存（下拉刷新用） */
+    fun refreshRanks(force: Boolean = false) {
+        if (rankLoading) return
+        rankLoading = true
+        viewModelScope.launch {
+            try {
+                com.ican.tvplay.data.remote.DoubanChartSource.fetch(force)?.let {
+                    _rankBoards.value = it
+                }
+            } finally {
+                rankLoading = false
+            }
+        }
+    }
+
     // ===== 分类首页数据缓存：只缓存真正访问过的分类，回切同一 Tab 直接命中，不再重复请求 =====
     // 必须声明在 init 之前：init 里的 collect 会同步 emit 一次，此时后面声明的字段还是 null
     private val categoryCache = mutableMapOf<String, List<Video>>()
     private val categoryCacheLock = Mutex()
 
     init {
+        // 首页一进来就拉榜单（异步，不阻塞推荐流）
+        refreshRanks()
         // 站源真正发生变化时：重新开启一次逐条渐显，并丢掉上一个站的已访问分类缓存
         viewModelScope.launch {
             var lastKey = ""

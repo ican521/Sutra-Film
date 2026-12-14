@@ -286,6 +286,10 @@ fun AppRoot() {
                                     }
                                 },
                                 onSearchClick = { navigator.push(Route.Search()) },
+                                // 豆瓣榜单条目：拿片名直接进跨站源搜索页（initialQuery 会自动开始搜索）
+                                onRankTitleClick = { title ->
+                                    if (title.isNotBlank()) pushCardRouteThrottled(Route.Search(title))
+                                },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onUrlPlayClick = { showUrlDialog = true },
                                 // 「历史按钮移到底栏」开启时首页顶部历史圆钮不渲染，搜索胶囊自动拓宽

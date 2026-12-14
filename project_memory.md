@@ -43,3 +43,13 @@
   `topEndBadge` = 右上、`tagLine` = 左下、`showRating` = 右上评分胶囊。首页竖卡左上放年份，
   跨站源搜索结果竖卡的站源胶囊也统一落在**左上角**（原来错放在右上，已改正）；右上角当前留空，
   搜索横卡（`SearchWideVideoCard`）的站源文字栏不变。不要再把站源胶囊挪回右上角。
+- **首页「豆瓣三榜」（`data/remote/DoubanChartSource.kt` + `ui/home/HomeRankSection.kt`）**：
+  榜单不是站源数据，站源没有「热门榜」排序能力，数据全部来自豆瓣片单接口
+  `m.douban.com/rexxar/api/v2/subject_collection/{tv_hot|movie_real_time_hotest|tv_animation}/items`
+  （照熊猫项目 `src/mobile/douban.ts`）。三条硬规则：
+  ① **失败必须静默降级** —— 单榜失败少显示一榜，全空则整块不渲染，绝不允许首页报错或留白；
+  ② 豆瓣图 CDN 无 Referer 直接 418，海报 URL 必须带 `@Referer=` + `@User-Agent=` 后缀（`withImageHeaders`）；
+  ③ 榜单条目只承载豆瓣元数据（`RankItem`），**不得塞进 `Video` 模型**，点击一律走
+  `Route.Search(片名)` 到跨站源搜索页现搜片源，不做「直达详情」。
+  布局口径：手机（窗口最小边 < 600dp）是「卡片 + 顶部胶囊 Tab 切三榜」，平板是「三栏并排」。
+
