@@ -439,11 +439,6 @@ fun SettingsScreen(
         item {
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
-                title = "作者",
-                summary = "说到搞机",
-                onClick = { openLink(context, "https://www.coolapk.com/u/22883319") },
-            )
-            ArrowPreference(
                 title = "GitHub项目地址",
                 summary = "https://github.com/ican521/Sutra-Film",
                 onClick = { openLink(context, "https://github.com/ican521/Sutra-Film") },
