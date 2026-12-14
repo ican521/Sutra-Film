@@ -2983,14 +2983,19 @@ private fun LandscapePlayLayout(
                         metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     )
                     // 简介：默认 3 行、点一下展开/收起；展开后按这里剩下的高度换算行数，
-                    // 仍然放不下就在末尾以「…」收尾（不会被父容器从中间硬裁半行）
-                    BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
+                    // 仍然放不下就在末尾以「…」收尾（绝不会被父容器从中间硬裁半行）
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clipToBounds(),
+                    ) {
                         val bodyStyle = MaterialTheme.typography.bodyMedium
                         val lineHeightDp = with(LocalDensity.current) {
                             val lh = bodyStyle.lineHeight.value
                             val sp = if (lh.isFinite() && lh > 0f) lh else bodyStyle.fontSize.value * 1.45f
                             (sp * fontScale).sp.toDp()
                         }
+                        // 能放几行：可用高度 ÷ 行高，向下取整（不取半行）
                         val fitLines = if (!maxHeight.value.isFinite() || maxHeight.value <= 0f ||
                             lineHeightDp.value <= 0.1f
                         ) {
@@ -3000,7 +3005,8 @@ private fun LandscapePlayLayout(
                         }
                         DescriptionSection(
                             v = current,
-                            collapsedLines = 3,
+                            // 收起行数也不能超过可视高度，否则第三行会被切掉一半
+                            collapsedLines = minOf(3, fitLines),
                             expandedMaxLines = fitLines,
                         )
                     }
@@ -4158,7 +4164,12 @@ private fun DescriptionSection(
         maxLines = if (expanded) (expandedMaxLines ?: Int.MAX_VALUE) else collapsedLines,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { overflows = it.hasVisualOverflow },
-        modifier = modifier.clickable(enabled = expanded || overflows) { expanded = !expanded },
+        // 点整段文字展开/收起，**不带任何按压特效**（indication = null）
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            enabled = expanded || overflows,
+        ) { expanded = !expanded },
     )
 }
 
