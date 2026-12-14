@@ -39,6 +39,8 @@ class TvPlayApplication : Application(), SingletonImageLoader.Factory {
         android.util.Log.d("Startup", "app onCreate begin")
         super.onCreate()
         container = AppContainer(this)
+        // 卡片「类型 / 评分」的豆瓣缓存：定位 files/douban-cache.json 并在后台读回内存（不联网）
+        com.ican.tvplay.data.remote.DoubanSubjectSource.init(this)
         // 屏蔽 spider jar 弹出的弹幕类杂音 Toast（如「弹幕加载失败」），只过滤不显示，不影响视频加载
         com.ican.tvplay.util.ToastBlocker.install()
         // 把当前配置地址同步进 jar 会读取的宿主库（databases/tv 的 Config 表），
