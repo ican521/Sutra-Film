@@ -2005,15 +2005,11 @@ private fun VideoCardItem(
     modifier: Modifier = Modifier,
     wide: Boolean = false,
 ) {
-    // 豆瓣类型 / 评分：卡片进入组合（真正可见）时才查一次，命中后这里自动重组换掉副标题
+    // 豆瓣评分角标：卡片进入组合（真正可见）时才查一次，命中后这里自动重组出右下角分数
     LaunchedEffect(video.title, video.year) {
         com.ican.tvplay.ui.common.DoubanCardTypes.request(video.title, video.year)
     }
     val douban = com.ican.tvplay.ui.common.DoubanCardTypes.matchOf(video.title, video.year)
-    val typeText = douban?.genres
-        ?.takeIf { it.isNotEmpty() }
-        ?.joinToString(" / ")
-        ?: homeCardFallbackSubtitle(video)
     val scoreText = douban?.score
         ?.takeIf { it > 0 }
         ?.let { String.format(java.util.Locale.US, "%.1f", it) }
@@ -2025,26 +2021,15 @@ private fun VideoCardItem(
         aspectRatio = if (wide) 4f / 3f else 5f / 7f,
         // 首页使用海报内标题样式：标题 + 副标题排在卡片下方（与熊猫TV 同一排布）
         titleOverlay = true,
-        // 右上角原有的站源备注胶囊去掉（改由右下角豆瓣评分角标承担）
+        // 右上角评分胶囊去掉：备注文字在标题下方那行
         showRating = false,
-        // 副标题显示类型（对齐熊猫TV）：豆瓣 genres 用「 / 」连接，过长时末尾省略
-        tagLine = typeText,
+        // 副标题恢复为站源备注（vod_remarks，如「更新至第15集」「HD」），空则不显示
+        tagLine = video.rating.ifBlank { null },
         // 右下角豆瓣评分（对齐熊猫TV：评分压封面右下角）
         scoreBadge = if (wide) null else scoreText,
         // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
         topStartBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
     )
-}
-
-/**
- * 豆瓣还没回来 / 查不到时的副标题兜底：
- * 用站源给的更新状态（「更新至第15集」「HD」这类真实备注）；
- * 纯数字是评分而不是类型，按主人反馈不再显示；两者都没有就整行不显示。
- */
-private fun homeCardFallbackSubtitle(video: Video): String? {
-    val remarks = video.rating.trim()
-    if (remarks.isEmpty() || remarks == "未知" || remarks.toDoubleOrNull() != null) return null
-    return remarks
 }
 
 /**
