@@ -3111,8 +3111,8 @@ private fun PreviewPlayerArea(
 ) {
     Box(
         modifier = modifier.pointerInput(locked) {
-            // 与全屏手势层同款判定：单击不等待双击超时、立即响应；
-            // 单击 = 显示/隐藏控制层（原行为不变），双击 = 进入全屏（替代原右下角全屏按钮）；
+            // 只保留单击判定：单击 = 显示/隐藏控制层，抬手即响应，不再等双击超时；
+            // 进全屏只走底栏右侧的展开钮（双击进全屏已移除）。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -3132,19 +3132,7 @@ private fun PreviewPlayerArea(
                     }
                 }
                 if (moved || consumedByChild) return@awaitEachGesture
-                val second = withTimeoutOrNull(viewConfiguration.doubleTapTimeoutMillis) {
-                    awaitFirstDown(requireUnconsumed = false)
-                }
-                if (second != null) {
-                    // 双击：等第二次抬起后进入全屏（锁定时不响应）
-                    while (true) {
-                        val e2 = awaitPointerEvent()
-                        if (e2.changes.all { !it.pressed }) break
-                    }
-                    if (!locked) onEnterFullscreen()
-                } else {
-                    if (playerState.error == null) onToggleControls()
-                }
+                if (playerState.error == null) onToggleControls()
             }
         },
     ) {
