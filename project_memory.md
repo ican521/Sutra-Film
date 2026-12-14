@@ -101,3 +101,7 @@
   附带留档（将来真要接豆瓣时用得上）：主通道 `rexxar/api/v2/search/movie?q=&count=30`，兜底 `movie.douban.com/j/subject_suggest`
   → `rexxar/api/v2/movie/{id}`；请求头必须 iPhone Safari UA + `Referer: https://m.douban.com/movie/`
   （缺 Referer 400、okhttp UA 403、python UA 418）；**禁止并发**，实测 12 路并发全部 403 且按 IP 封禁、75 秒未恢复。
+
+- **hero 右侧榜单（`HeroSideBoard`）的间距是「序号｜图文组」两段式**：序号列 20dp 宽 + 右侧 12dp，
+  海报 24dp 宽 + 右侧 8dp，行内**不留左右边距**（序号左缘与「动漫榜」标题落在同一条 16dp 线上），
+  头部「标题 10dp → 1px 分割线 → 6dp → 列表」。别再退回 8 / 9 / 4 那套等距，也不要再给行加水平 padding。

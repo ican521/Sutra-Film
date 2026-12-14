@@ -405,19 +405,17 @@ private fun HeroSideBoard(
                 .fillMaxSize()
                 .padding(Spacing.pageHorizontal),
         ) {
-            // 头部：标题 → 6dp → 1px 分割线 → 6dp → 列表。
-            // 线的位置由真实留白决定（之前用 heightIn + padding 画线，文字撑满内容区导致线还是贴着字底）
+            // 头部：标题 → 10dp → 1px 分割线 → 6dp → 列表。
+            // 上宽下紧：标题与线分开，线和第一行贴成一组（原来是 6/6 等距，标题上还垫 2dp）
             Text(
                 text = board.title,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
+                modifier = Modifier.fillMaxWidth(),
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = onSurface,
                 maxLines = 1,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -440,10 +438,11 @@ private fun HeroSideBoard(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { onItemClick(item.title) }
-                            .padding(horizontal = 4.dp),
+                            ) { onItemClick(item.title) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // 序号独占一列（20dp 宽 + 右侧 12dp）：与「海报＋文字」这个单元拉开，
+                        // 行内不再留 4dp 左右边距，序号左缘与上面的榜名单标题落在同一条线上
                         Text(
                             text = "${index + 1}",
                             modifier = Modifier.width(20.dp),
@@ -453,7 +452,7 @@ private fun HeroSideBoard(
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                         )
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(12.dp))
                         Box(
                             modifier = Modifier
                                 .width(24.dp)
@@ -467,7 +466,7 @@ private fun HeroSideBoard(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
-                        Spacer(Modifier.width(9.dp))
+                        Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.title,
