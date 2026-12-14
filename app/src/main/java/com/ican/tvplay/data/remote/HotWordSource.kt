@@ -37,7 +37,7 @@ private data class MaoyanMovie(val nm: String = "")
 
 /**
  * 搜索页热搜词来源：豆瓣在播热门剧集 + 豆瓣热门电影榜 + 猫眼正在热映混合。
- * 三类来源并行抓取，按 5 / 4 / 3 配额合并去重；某类失败时由其余来源补足 12 条。
+ * 三类来源并行抓取，按 13 / 10 / 7 配额合并去重；某类失败时由其余来源补足 30 条。
  * 结果编码为旧 360 榜单同构的缓存体（data[].title），先读缓存立即展示，刷新成功后回写。
  */
 object HotWordSource {
@@ -49,24 +49,24 @@ object HotWordSource {
     /** 剧集：热门 + 推荐序（当下在播为主） */
     private const val DOUBAN_TV_URL =
         "https://movie.douban.com/j/search_subjects?type=tv&tag=%E7%83%AD%E9%97%A8" +
-            "&sort=recommend&page_limit=12&page_start=0"
+            "&sort=recommend&page_limit=30&page_start=0"
 
     /** 电影：热门 + 排行序（知名度较高） */
     private const val DOUBAN_MOVIE_URL =
         "https://movie.douban.com/j/search_subjects?type=movie&tag=%E7%83%AD%E9%97%A8" +
-            "&sort=rank&page_limit=12&page_start=0"
+            "&sort=rank&page_limit=30&page_start=0"
 
     private const val DOUBAN_REFERER = "https://movie.douban.com/"
     private const val MAOYAN_URL = "https://m.maoyan.com/ajax/movieOnInfoList"
     private const val MAOYAN_REFERER = "https://m.maoyan.com/"
 
     /** 每次最多采纳的热搜词条数 */
-    const val LIMIT = 12
+    const val LIMIT = 30
 
-    /** 三类来源的初始配额 */
-    private const val TV_QUOTA = 5
-    private const val MOVIE_QUOTA = 4
-    private const val MAOYAN_QUOTA = 3
+    /** 三类来源的初始配额（保持 5:4:3 的比例放大到 30 条） */
+    private const val TV_QUOTA = 13
+    private const val MOVIE_QUOTA = 10
+    private const val MAOYAN_QUOTA = 7
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -128,7 +128,7 @@ object HotWordSource {
     }
 
     /**
-     * 先按配额合并（剧集 5 / 电影 4 / 猫眼 3），不足 12 条时依次用各来源剩余词补位；
+     * 先按配额合并（剧集 13 / 电影 10 / 猫眼 7），不足 30 条时依次用各来源剩余词补位；
      * 去重、去空后截断到 [LIMIT]。
      */
     private fun merge(tv: List<String>, movie: List<String>, maoyan: List<String>): List<String> {
