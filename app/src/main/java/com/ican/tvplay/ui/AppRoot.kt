@@ -63,7 +63,6 @@ import com.ican.tvplay.ui.search.SearchHomeScreen
 import com.ican.tvplay.ui.settings.ColorPaletteScreen
 import com.ican.tvplay.ui.settings.PlaybackSettingsScreen
 import com.ican.tvplay.ui.settings.SettingsScreen
-import com.ican.tvplay.ui.theme.DarkRootBackground
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
@@ -235,12 +234,9 @@ fun AppRoot() {
         // 视频铺满全屏/画中画时根底色也保持黑色：全屏下窗口底部最后约 1px 由根底色绘制，
         // 仅靠 pipTransition（进出过渡）覆盖不到稳态全屏，浅色主题会露出底部白色细线
         val videoPresent by Players.videoPresent.collectAsStateWithLifecycle()
-        val rootBackground = when {
-            pipTransition || videoPresent -> androidx.compose.ui.graphics.Color.Black
-            // 深色模式页面根底色 = 暗墨 #0E0D0B（实验项：对标熊猫TV 首页底衬；浅色模式沿用原 surface）
-            LocalDarkTheme.current -> DarkRootBackground
-            else -> MiuixTheme.colorScheme.surface
-        }
+        val rootBackground =
+            if (pipTransition || videoPresent) androidx.compose.ui.graphics.Color.Black
+            else MiuixTheme.colorScheme.surface
         val navCornerRadius = if (pipTransition) 0.dp else rememberNavSystemCornerRadius()
         Scaffold(
             containerColor = rootBackground,
