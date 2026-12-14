@@ -2648,8 +2648,6 @@ private fun PortraitPlayLayout(
             onToggleControls = onToggleControls,
             onBack = onBack,
             onTogglePlay = onTogglePlay,
-            onPrev = onPrev,
-            onNext = onNext,
             onEnterFullscreen = onEnterFullscreen,
             onSeekDragChange = onSeekDragChange,
         )
@@ -2940,8 +2938,6 @@ private fun LandscapePlayLayout(
             onToggleControls = onToggleControls,
             onBack = onBack,
             onTogglePlay = onTogglePlay,
-            onPrev = onPrev,
-            onNext = onNext,
             onEnterFullscreen = onEnterFullscreen,
             onSeekDragChange = onSeekDragChange,
         )
@@ -3110,8 +3106,6 @@ private fun PreviewPlayerArea(
     onToggleControls: () -> Unit,
     onBack: () -> Unit,
     onTogglePlay: () -> Unit,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
     onEnterFullscreen: () -> Unit,
     onSeekDragChange: (Boolean) -> Unit,
 ) {
@@ -3286,22 +3280,8 @@ private fun PreviewPlayerArea(
                     )
                 }
 
-                // 中部：上一集 / 播放暂停 / 下一集（fongmi: play 与两侧各 40dp 间距）
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(40.dp),
-                    modifier = Modifier.align(Alignment.Center),
-                ) {
-                    MiniLargeBtn(AppIcons.SkipPrev, "上集", onClick = { onPrev() })
-                    MiniLargeBtn(
-                        if (playerState.playing) AppIcons.Pause else AppIcons.Play,
-                        if (playerState.playing) "暂停" else "播放",
-                        onClick = { onTogglePlay() },
-                        isPrimary = true,
-                    )
-                    MiniLargeBtn(AppIcons.SkipNext, "下集", onClick = { onNext() })
-                }
-
+                // 中部不再有上集/播放暂停/下集：播放暂停缩为 32dp 钮移到片头左侧，
+                // 片尾右侧改为进全屏的展开钮（见底部进度条行）
                 // 底部：进度条（fongmi: PlayerSeekView 左右 16dp padding，容器 paddingBottom 8dp）
                 // 不挂底部渐变阴影：进度条行直接叠加在视频画面上
                 Row(
@@ -3311,7 +3291,21 @@ private fun PreviewPlayerArea(
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
                 ) {
+                    // 片头左侧：播放/暂停（32dp 圆钮 + 20dp 图标，与标题行收藏钮同级热区）
+                    MiniSmallBtn(
+                        icon = if (playerState.playing) AppIcons.Pause else AppIcons.Play,
+                        desc = if (playerState.playing) "暂停" else "播放",
+                        onClick = { onTogglePlay() },
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     PlayerProgressRow(onDragFractionChange = { onSeekDragChange(it != null) })
+                    Spacer(modifier = Modifier.width(8.dp))
+                    // 片尾右侧：展开（进全屏），原双击进全屏的手势保持不变
+                    MiniSmallBtn(
+                        icon = AppIcons.Fullscreen,
+                        desc = "全屏",
+                        onClick = { onEnterFullscreen() },
+                    )
                 }
             }
         }
@@ -3392,7 +3386,7 @@ private fun VideoMetaSection(
         // 第一行：站源单独一行（值未知/空白时整行不显示）
         val sourceText = sourceDisplay.trim().takeIf { it.isNotEmpty() && it != "未知" }
 
-        // 第二行：年份 · 地区 · 类型 · 更新备注，字段名一律不显示；放不下最多两行、再长省略。
+        // 第三行：年份 · 地区 · 类型，字段名一律不显示；放不下最多两行、再长省略。
         // 任何一项的值是「未知」（站源没给该字段时的兜底文案）就整项不显示，不留空档。
         // 类型：站源写法不统一——花卷类用「，」/「,」，玩偶哥哥用半角空格（「国产动漫 古装 动画 剧情 情」），
         // 所以顿号/逗号/斜杠/竖线/空白全当分隔符，拆完去重，项之间统一用「/」。
@@ -3415,14 +3409,21 @@ private fun VideoMetaSection(
             if (v.year > 0) add(v.year.toString())
             regionText?.let { add(it) }
             categoryText?.let { add(it) }
-            if (remark.isNotBlank()) add(remark)
         }
 
-        if (sourceText != null || detailItems.isNotEmpty()) {
+        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
                 if (sourceText != null) {
                     Text(
                         text = sourceText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                // 第二行：更新备注（更新至第X集 / 已完结）紧跟站源
+                if (remark.isNotBlank()) {
+                    Text(
+                        text = remark,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -5439,6 +5440,21 @@ private fun MiniLargeBtn(icon: ImageVector, desc: String, onClick: () -> Unit, i
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, desc, tint = Color.White, modifier = Modifier.size(iconSize))
+    }
+}
+
+/** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：32dp 圆钮 + 20dp 白图标、30% 黑底，
+ *  热区与标题行收藏钮（32dp）同级，观感沿用 [MiniLargeBtn] 的圆形半透明底 */
+@Composable
+private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .tvCardEffect(onClick = onClick, shape = CircleShape, focusedScale = 1.10f, glow = false, pressEffect = false)
+            .background(Color(0x4D000000), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(20.dp))
     }
 }
 
