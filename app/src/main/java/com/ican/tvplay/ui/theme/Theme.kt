@@ -173,9 +173,6 @@ fun appMiuixColors(themeColor: Int, isDark: Boolean): Colors {
                 onPrimaryVariant = BrandPrimaryOnColor,
                 primaryContainer = BrandPrimaryDefault,
                 onPrimaryContainer = BrandPrimaryOnColor,
-                // 深色模式页面底衬（首页/根 Scaffold 的 colorScheme.surface）= 暗墨 #131210（实验项，对标熊猫TV）；
-                // 板块/弹窗仍是 surfaceContainer #242424，层次靠这一档差异拉开
-                surface = DarkRootBackground,
                 surfaceContainer = DarkSurfaceVariant,
                 windowDimming = PopupScrim,
             )
@@ -203,8 +200,6 @@ fun appMiuixColors(themeColor: Int, isDark: Boolean): Colors {
             onPrimaryVariant = onSeed,
             primaryContainer = seed,
             onPrimaryContainer = onSeed,
-            // 同上：深色模式页面底衬固定暗墨 #131210，不随主题色板变化
-            surface = DarkRootBackground,
             surfaceContainer = DarkSurfaceVariant,
             windowDimming = PopupScrim,
         )

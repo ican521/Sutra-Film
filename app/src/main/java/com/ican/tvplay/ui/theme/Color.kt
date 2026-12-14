@@ -14,10 +14,6 @@ val BrandPrimaryDefault = Color(0xFF007AFF)
 
 // 深色主题（全局背景纯黑）
 val DarkBackground = Color(0xFF000000)
-/** 深色模式「页面根底色」（实验项，对标熊猫TV）：暖墨 #131210 —— 暗色里比纯黑亮一档、带极轻暖调，
- *  让 #242424 的板块/卡片能从底衬上浮起来；比熊猫TV 原值 #0E0D0B 再提一档，层次更清楚。
- *  只给页面底衬（`colorScheme.surface`）用，板块 / 弹窗 / 胶囊仍走 [DarkSurface] #242424。 */
-val DarkRootBackground = Color(0xFF131210)
 // 深色模式板块/弹窗统一容器色 rgb(36,36,36)（设置板块、各类 Dialog、关闭毛玻璃时的底栏胶囊均引用此色）
 val DarkSurface = Color(0xFF242424)
 // 深色模式次级容器色（搜索栏、圆钮、胶囊、开关槽等），与板块/弹窗容器色统一为 rgb(36,36,36)
