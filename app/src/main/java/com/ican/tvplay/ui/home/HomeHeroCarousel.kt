@@ -441,18 +441,18 @@ private fun HeroSideBoard(
                             ) { onItemClick(item.title) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // 序号独占一列（20dp 宽 + 右侧 12dp）：与「海报＋文字」这个单元拉开，
-                        // 行内不再留 4dp 左右边距，序号左缘与上面的榜名单标题落在同一条线上
+                        // 序号独占一列（14dp 宽 + 右侧 10dp）：数字本身才 7dp 宽，列宽再大就只剩白；
+                        // 行内不留左右边距，序号左缘与上面的榜名单标题落在同一条线上
                         Text(
                             text = "${index + 1}",
-                            modifier = Modifier.width(20.dp),
+                            modifier = Modifier.width(14.dp),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = heroRankColor(index, onSurface),
                             textAlign = TextAlign.Center,
                             maxLines = 1,
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Box(
                             modifier = Modifier
                                 .width(24.dp)

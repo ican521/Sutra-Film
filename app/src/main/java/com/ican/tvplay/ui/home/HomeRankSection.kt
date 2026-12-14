@@ -172,7 +172,7 @@ private fun PhoneRankRow(index: Int, item: RankItem, onItemClick: (String) -> Un
             modifier = Modifier.width(22.dp),
             fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
-            color = rankNumberColor(index, phone = true),
+            color = rankNumberColor(index),
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
@@ -269,7 +269,7 @@ private fun TabletRankRow(index: Int, item: RankItem, onItemClick: (String) -> U
             modifier = Modifier.width(32.dp),
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
-            color = rankNumberColor(index, phone = false),
+            color = rankNumberColor(index),
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
@@ -337,15 +337,14 @@ private fun RankScore(score: Double) {
     )
 }
 
-/** 名次配色：手机 1/2/3 = 金银铜；平板前 3 用主文字色、其余 32% */
+/** 名次配色：1/2/3 = 金银铜，其余 32% 白（手机与平板统一，与 hero 侧栏动漫榜一致） */
 @Composable
-private fun rankNumberColor(index: Int, phone: Boolean): Color {
+private fun rankNumberColor(index: Int): Color {
     val onSurface = MiuixTheme.colorScheme.onSurface
-    return when {
-        phone && index == 0 -> RankGold
-        phone && index == 1 -> RankSilver
-        phone && index == 2 -> RankBronze
-        !phone && index < 3 -> onSurface
+    return when (index) {
+        0 -> RankGold
+        1 -> RankSilver
+        2 -> RankBronze
         else -> onSurface.copy(alpha = 0.32f)
     }
 }
