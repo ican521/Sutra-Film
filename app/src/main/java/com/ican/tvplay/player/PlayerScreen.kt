@@ -2946,11 +2946,14 @@ private fun LandscapePlayLayout(
         Column(
             modifier = Modifier
                 .offset { IntOffset((playerLeft.value + playerWidth.value).roundToPx(), playerTop.value.roundToPx()) }
-                // 宽 = 视频右侧剩余宽度；高 = 视频上缘→屏幕底（动画值在布局阶段读取）。
-                // 定高 + 内部滚动：简介展开后不会溢出屏幕下缘
+                // 宽 = 视频右侧剩余宽度；高 = 视频高（动画值在布局阶段读取）。
+                // 关键：高度必须收在视频下缘以内。下方通栏从视频底边起、fillMaxWidth 且有不透明底色，
+                // 绘制顺序在本列之后——列若延伸到屏幕底，下半截会被通栏白底整块盖住，
+                // 既看不到文字也不触发省略号（表现为「文字到视频底就没了」）。
+                // 定高 + 内部滚动：简介展开后靠这一列滚动看完整
                 .layout { measurable, constraints ->
                     val w = (screenWidth - smallPlayerWidth - playerLeft.value).roundToPx()
-                    val h = (screenHeight - playerTop.value).roundToPx()
+                    val h = playerHeight.value.roundToPx()
                     val placeable = measurable.measure(
                         constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h),
                     )
