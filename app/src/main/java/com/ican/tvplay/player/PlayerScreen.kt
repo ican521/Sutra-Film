@@ -4269,7 +4269,13 @@ private fun DescriptionSection(v: Video, modifier: Modifier = Modifier) {
         maxLines = if (expanded) Int.MAX_VALUE else 2,
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { layout -> if (!expanded) truncated = layout.hasVisualOverflow },
-        modifier = modifier.clickable(enabled = expanded || truncated) { expanded = !expanded },
+        // 空的 interactionSource + indication = null：点按/长按都不画浅灰水波纹，
+        // 文字本身就是可点区域，展开/收起靠内容变化反馈
+        modifier = modifier.clickable(
+            interactionSource = remember { MutableInteractionSource() },
+            indication = null,
+            enabled = expanded || truncated,
+        ) { expanded = !expanded },
     )
 }
 
