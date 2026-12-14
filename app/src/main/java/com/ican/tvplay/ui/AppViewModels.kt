@@ -226,14 +226,40 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         }
     }
 
+    // ===== 首页顶部 hero 轮播（剧集热榜前 3 + 最新电影前 2，横图从豆瓣补）=====
+    // 与榜单同源同套路（见 DoubanHeroSource）：拉不到就是空列表，界面画空海报占位，位置不跳。
+    private val _heroItems =
+        MutableStateFlow<List<com.ican.tvplay.data.remote.HeroItem>>(emptyList())
+    val heroItems: StateFlow<List<com.ican.tvplay.data.remote.HeroItem>> = _heroItems.asStateFlow()
+
+    /** hero 是否正在请求：同一时刻只发一轮 */
+    private var heroLoading = false
+
+    /** 拉取 hero：[force] = true 时绕过列表的 10 分钟缓存（下拉刷新用） */
+    fun refreshHero(force: Boolean = false) {
+        if (heroLoading) return
+        heroLoading = true
+        viewModelScope.launch {
+            try {
+                // 失败（null）时保留上一次的内容，避免已经有图了还被一次弱网刷成空
+                com.ican.tvplay.data.remote.DoubanHeroSource.fetch(force)?.let {
+                    _heroItems.value = it
+                }
+            } finally {
+                heroLoading = false
+            }
+        }
+    }
+
     // ===== 分类首页数据缓存：只缓存真正访问过的分类，回切同一 Tab 直接命中，不再重复请求 =====
     // 必须声明在 init 之前：init 里的 collect 会同步 emit 一次，此时后面声明的字段还是 null
     private val categoryCache = mutableMapOf<String, List<Video>>()
     private val categoryCacheLock = Mutex()
 
     init {
-        // 首页一进来就拉榜单（异步，不阻塞推荐流）
+        // 首页一进来就拉榜单与顶部轮播（异步，不阻塞推荐流）
         refreshRanks()
+        refreshHero()
         // 站源真正发生变化时：重新开启一次逐条渐显，并丢掉上一个站的已访问分类缓存
         viewModelScope.launch {
             var lastKey = ""

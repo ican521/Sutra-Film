@@ -239,6 +239,8 @@ fun HomeScreen(
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
     // 豆瓣三榜（剧集/电影/动漫）：异步拉取，空列表时首页不留空白
     val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
+    // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
+    val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
     // 首页列数自定义（null = 默认自适应）：普通卡 / 宽卡，横屏与竖屏各自一套
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
     val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
@@ -921,8 +923,9 @@ fun HomeScreen(
                             refreshing = true
                             bypassCache = true
                             reloadToken++
-                            // 榜单与推荐流一起刷：force 绕过数据源的 10 分钟缓存
+                            // 榜单与顶部轮播一起刷：force 绕过数据源的 10 分钟缓存
                             viewModel.refreshRanks(force = true)
+                            viewModel.refreshHero(force = true)
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -940,6 +943,24 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
                         verticalArrangement = Arrangement.spacedBy(Spacing.cardGapV),
                     ) {
+                        // 「推荐」页顶部大横卡（hero 轮播）：整块占满一行。
+                        // 数据没到 / 没网时仍占位显示空海报，列表位置不跳；其他分类与目录页不显示
+                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID) {
+                            item(
+                                key = "home_hero",
+                                contentType = "hero",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                HomeHeroCarousel(
+                                    items = heroItems,
+                                    sideBoard = rankBoards.firstOrNull { it.title == "剧集榜" }
+                                        ?: rankBoards.firstOrNull(),
+                                    onItemClick = onRankTitleClick,
+                                    onSideItemClick = onRankTitleClick,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         // 「推荐」页顶部插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与其他分类不显示。
                         // 榜单数据拉不到时列表为空 → 整块不渲染，首页推荐照常
                         if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID && rankBoards.isNotEmpty()) {
