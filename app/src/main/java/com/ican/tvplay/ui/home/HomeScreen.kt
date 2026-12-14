@@ -1996,7 +1996,7 @@ private fun VideoCardItem(
         showRating = false,
         tagLine = video.rating.ifBlank { null },
         // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
-        yearBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
+        topStartBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
     )
 }
 

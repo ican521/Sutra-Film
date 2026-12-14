@@ -257,6 +257,7 @@ fun MultiSourceSearchResults(
                                         onClick = onClick,
                                         width = null,
                                         showRating = false,
+                                        // 站源胶囊统一落在海报左上角（右上角留空，不再占位）
                                         topStartBadge = badge,
                                         tagLine = tags,
                                         // 与首页同款海报内标题样式：标题 + 标签文字压在底部渐变压暗上
