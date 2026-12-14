@@ -73,7 +73,8 @@ import top.yukonga.miuix.kmp.utils.pressable
  * @param showRating 是否显示右上角评分胶囊（跨站源搜索结果不显示）
  * @param topStartBadge 海报左上角胶囊文字（首页竖卡传年份、跨站源搜索结果传站源名）；null 不显示
  * @param topEndBadge 海报右上角胶囊文字；null 不显示（与 showRating 同一角位，不要同时传）
- * @param tagLine 海报左下角标签文字（跨站源搜索结果传更新状态/备注）；null 不显示
+ * @param tagLine 副标题文字：titleOverlay 样式下是「类型」（如「动作 / 动画 / 奇幻」），
+ *                旧样式里是海报左下角标签（跨站源搜索结果传更新状态/备注）；null 不显示
  */
 @Composable
 fun VideoCard(

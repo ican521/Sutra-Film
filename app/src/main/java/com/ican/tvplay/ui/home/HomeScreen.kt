@@ -1990,11 +1990,12 @@ private fun VideoCardItem(
         modifier = modifier,
         // 横版宽卡：样式完全沿用普通海报卡，只把 5:7 变成 4:3（等于「旋转 90 度」）
         aspectRatio = if (wide) 4f / 3f else 5f / 7f,
-        // 首页使用海报内标题样式：标题 + 副标题压在海报底部 easeOut 渐变压暗上
+        // 首页使用海报内标题样式：标题 + 副标题排在卡片下方（与熊猫TV 同一排布）
         titleOverlay = true,
-        // 右上角评分胶囊去掉，原「更新至高清」这类文字改到标题下方的副标题行
+        // 右上角评分胶囊去掉
         showRating = false,
-        tagLine = video.rating.ifBlank { null },
+        // 副标题显示类型（对齐熊猫TV）：站源各种分隔符统一成「 / 」，过长时末尾省略
+        tagLine = com.ican.tvplay.util.videoTypeText(video.categoryName),
         // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
         topStartBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
     )
