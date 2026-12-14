@@ -3861,8 +3861,9 @@ private fun QualityRow(
     }
 }
 
-/** 选集区块（fongmi: detail_episode 的展开态）：标题 + 正序/倒序 + 常驻分页网格。
- *  原「展开」弹窗的内容（顶部分页 Tab + 底部选集网格）整块内联到页面，不再折叠、不再弹窗。 */
+/** 选集区块（fongmi: detail_episode 的展开态）：标题 + 常驻分页网格。
+ *  原「展开」弹窗的内容（顶部分页 Tab + 底部选集网格）整块内联到页面，不再折叠、不再弹窗。
+ *  正序/倒序开关已移除：集始终按站源顺序正序排列。 */
 @Composable
 private fun EpisodeSection(
     lineEpisodes: List<Episode>,
@@ -3872,8 +3873,6 @@ private fun EpisodeSection(
     onEpisodeReselect: () -> Unit = {},
     horizontalPadding: Dp,
 ) {
-    var reversedEp by remember { mutableStateOf(false) }
-
     Column {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
@@ -3885,24 +3884,12 @@ private fun EpisodeSection(
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onBackground,
             )
-            Text(
-                text = if (reversedEp) "倒序" else "正序",
-                style = MaterialTheme.typography.bodySmall,
-                color = MiuixTheme.colorScheme.primary,
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { reversedEp = !reversedEp },
-            )
         }
         Spacer(modifier = Modifier.height(Spacing.videoTitleContentGap))
 
         EpisodeGridInline(
             episodes = lineEpisodes,
             currentIndex = episodeIndex,
-            reversed = reversedEp,
             horizontalPadding = horizontalPadding,
             onSelect = { idx ->
                 // 同 chip：当前集再点一次 → 转全屏（fongmi shouldEnterFullscreen）
@@ -3916,14 +3903,13 @@ private fun EpisodeSection(
  *  - 列数按「最长集名实测宽度」动态计算（1~5 列）：列宽放得下最长标题就多排一列
  *  - 行数固定 [INLINE_GRID_ROWS] 行/页，每页 itemCount = 列数 × 行数
  *  - 多页时顶部 Tab 显示每页集号范围（如 "1 - 10"），底部 HorizontalPager 翻页
- *  - 倒序只反转每页内部的集排列，分页本身始终正序 */
+ *  - 集始终按站源顺序正序排列，分页与页内顺序一致 */
 private const val INLINE_GRID_ROWS = 4
 
 @Composable
 private fun EpisodeGridInline(
     episodes: List<Episode>,
     currentIndex: Int,
-    reversed: Boolean,
     horizontalPadding: Dp,
     onSelect: (Int) -> Unit,
 ) {
@@ -4071,9 +4057,7 @@ private fun EpisodeGridInline(
                 pageSpacing = Spacing.titleContentGap,
             ) { page ->
                 val start = page * itemCount
-                val rawPage = episodes.subList(start, minOf(start + itemCount, episodes.size))
-                // 倒序只反转本页内部的集顺序（分页本身保持正序）
-                val pageEpisodes = if (reversed) rawPage.asReversed() else rawPage
+                val pageEpisodes = episodes.subList(start, minOf(start + itemCount, episodes.size))
                 // 页高固定为整页 4 行：末页不满也照常占高，翻页时下方内容不跳动；
                 // 多出的 4dp 是网格逐项像素取整的防裁余量（背景透明，不可见）
                 val pageHeight = chipHeight * INLINE_GRID_ROWS +
@@ -4091,16 +4075,14 @@ private fun EpisodeGridInline(
                 ) {
                     itemsIndexed(pageEpisodes, key = { _, ep -> ep.index }, contentType = { _, _ -> "episode" }) { dispIdx, ep ->
                         // 倒序时本页内部反转：dispIdx 0 对应页内最后一集
-                        val realIdx = if (reversed) {
-                            start + rawPage.size - 1 - dispIdx
-                        } else {
-                            start + dispIdx
-                        }
+                        val realIdx = start + dispIdx
                         EpisodeChip(
                             title = ep.title,
                             selected = realIdx == currentIndex,
                             onClick = { onSelect(realIdx) },
                             maxLines = titleLines,
+                            // 网格里标题折成多行时居中（默认 Start 会让折行后的文字贴左边）
+                            textAlign = TextAlign.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(chipHeight),
@@ -4955,6 +4937,8 @@ private fun EpisodeChip(
     fontSize: TextUnit? = null,
     // 行数：选集网格单列时给 2 行，长文件名不裁后半段；其他场景保持单行
     maxLines: Int = 1,
+    // 文本对齐：选集网格里长标题折行时居中（默认 Start 会让折行文字贴左边）；其他场景保持左对齐
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     val darkMode = LocalDarkTheme.current
@@ -4991,6 +4975,9 @@ private fun EpisodeChip(
             fontWeight = if (selected) FontWeight.SemiBold else null,
             maxLines = maxLines,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            // 居中时必须让文本区吃满 chip 宽度，否则折行后的文字块只有最宽一行的宽度
+            textAlign = textAlign,
+            modifier = if (textAlign == TextAlign.Center) Modifier.fillMaxWidth() else Modifier,
         )
     }
 }
