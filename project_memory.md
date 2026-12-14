@@ -55,7 +55,9 @@
   手机那张卡的容器底色照熊猫 `.m-hero-side`（与 hero 侧栏同一配方，别再改回 miuix `Card`）：
   `clip(16dp)` + `surfaceContainer` 底 + 顶部 3%(暗)/2%(亮) 纸色渐变到 45% + `border(1dp, onSurface 8%)`。
   **两处都不加阴影**（浅色下 16dp 软阴影会在米色底上糊灰晕）。平板三榜整体套一个「1px 描边 + 16dp 圆角
-  + 16dp 内边距」的框，不加底色/阴影；侧栏内边距也是 16dp，标题下那条 1px 分割线上下各留 4dp 保持居中。
+  + 16dp 内边距」的框，不加底色/阴影；侧栏内边距也是 16dp，标题下那条 1px 分割线用「标题 → 6dp → 线 →
+  6dp → 列表」的显式留白画（**不要**再用 `heightIn + padding + drawBehind`：文字会撑满内容区，线仍贴着字底）。
+  侧栏暗色底 = `lerp(surfaceContainer #242424, White, 0.055)` ≈ `#2F2F2F`（页面底是纯黑，原色显闷）。
 - **首页顶部大横卡（hero 轮播，`data/remote/DoubanHeroSource.kt` + `ui/home/HomeHeroCarousel.kt`）**：
   数据全部豆瓣，**不从站源取图**：`tv_hot` 前 3 + `movie_latest` 前 2（电影用「最新」而非榜单页的
   `movie_real_time_hotest`，与熊猫 hero 一致）；横图另取 `movie/{id}/photos?count=8`，筛「宽 ≥ 600、

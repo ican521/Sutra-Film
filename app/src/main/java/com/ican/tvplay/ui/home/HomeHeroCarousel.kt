@@ -43,6 +43,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
@@ -396,13 +397,19 @@ private fun HeroSideBoard(
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(Spacing.corner)
     // 底色照熊猫 `.m-hero-side`：卡片底色 + 顶部一层纸色渐变（45% 处收干）+ 1px 描边。
+    // 暗色下页面底是纯黑，`surfaceContainer`(#242424) 压在上面偏闷，提亮一档到 #2C2C2C 附近
     // **不加阴影**：浅色模式下 16dp 软阴影会在米色底上糊出一圈灰晕
+    val base = if (dark) {
+        lerp(MiuixTheme.colorScheme.surfaceContainer, Color.White, 0.055f)
+    } else {
+        MiuixTheme.colorScheme.surfaceContainer
+    }
     val sheen = if (dark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.02f)
     val leaderColor = onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer)
+            .background(base)
             .background(
                 Brush.verticalGradient(
                     0.00f to sheen,
@@ -416,37 +423,30 @@ private fun HeroSideBoard(
                 .fillMaxSize()
                 .padding(Spacing.pageHorizontal),
         ) {
-            // 头部：最小 24dp，下边距 4dp，底部一条极细分割线（熊猫 .m-hero-side__head）。
-            // 线上下各留 4dp（列表顶部 4dp 由下面的 Column 负责），让它在「标题底 → 列表顶」中间
+            // 头部：标题 → 6dp → 1px 分割线 → 6dp → 列表。
+            // 线的位置由真实留白决定（之前用 heightIn + padding 画线，文字撑满内容区导致线还是贴着字底）
+            Text(
+                text = board.title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurface,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(6.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 24.dp)
-                    .padding(bottom = 4.dp)
-                    .drawBehind {
-                        val y = size.height - 0.5.dp.toPx()
-                        drawLine(
-                            color = leaderColor,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                    },
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = board.title,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onSurface,
-                    maxLines = 1,
-                )
-            }
+                    .height(1.dp)
+                    .background(leaderColor),
+            )
+            Spacer(Modifier.height(6.dp))
             // 5 行平均吃掉剩余高度：固定 260dp 的卡里不留底部大片空白
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = 4.dp),
+                    .fillMaxSize(),
             ) {
                 board.items.take(5).forEachIndexed { index, item ->
                     Row(
