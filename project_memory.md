@@ -69,7 +69,9 @@
     且要拖过半页才吸附，手感等于「滑不动」；
   ③ 现行做法：pager 固定 `userScrollEnabled = false` 只负责定位动画，**在卡片最上层（最后一个子节点）
      叠一个 `fillMaxSize()` 手势层**统一接管点击与横滑（`awaitEachGesture`，超 touchSlop 判横向并 `consume()`，
-     松手时 |dx| > 40dp 才 `animateScrollToPage` 翻一张，否则当点击）；日志 tag 是 `HeroGesture`。
+     松手时 |dx| > 40dp 才 `animateScrollToPage` 翻一张，否则当点击）；日志 tag 是 `HeroGesture`；
+  ④ **位移必须用 `positionChangeIgnoreConsumed()`**：`positionChange()` 在事件被别的节点消费后返回 0，
+     会让「滑动」累积不到位移、最后被当成点击（这条是最难找的坑，前两版都栽在这里）。
 
 
 - **卡片副标题就是站源备注 `vod_remarks`**（「更新至第15集」/「HD」这类），空则整行不显示；

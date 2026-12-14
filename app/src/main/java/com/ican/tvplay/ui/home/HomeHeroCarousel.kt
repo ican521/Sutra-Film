@@ -47,7 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -297,6 +297,7 @@ private fun HeroPager(
                             var dy = 0f
                             var horizontal = false
                             var lost = false
+                            var consumedByOther = false
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id }
@@ -305,22 +306,30 @@ private fun HeroPager(
                                     break
                                 }
                                 if (!change.pressed) break
-                                dx += change.positionChange().x
-                                dy += change.positionChange().y
+                                // 关键：位移必须用 IgnoreConsumed 版本。普通 positionChange() 在被
+                                // 别的节点消费后返回 0，会导致「滑了半天 dx 还是 0」→ 当成点击。
+                                if (change.isConsumed) consumedByOther = true
+                                dx += change.positionChangeIgnoreConsumed().x
+                                dy += change.positionChangeIgnoreConsumed().y
                                 if (!horizontal && abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
                                     horizontal = true
-                                    Log.d(HERO_TAG, "horizontal start dx=$dx")
+                                    Log.d(HERO_TAG, "horizontal start dx=$dx consumedByOther=$consumedByOther")
                                 }
                                 if (horizontal) change.consume()
                             }
                             pressed = false
-                            Log.d(HERO_TAG, "up dx=$dx dy=$dy horizontal=$horizontal lost=$lost")
+                            Log.d(
+                                HERO_TAG,
+                                "up dx=$dx dy=$dy horizontal=$horizontal lost=$lost consumedByOther=$consumedByOther",
+                            )
+                            // 有过拖动就绝不当点击（哪怕没到翻页阈值），避免「一滑就进搜索」
+                            val dragged = abs(dx) > viewConfiguration.touchSlop || abs(dy) > viewConfiguration.touchSlop
                             if (horizontal && abs(dx) > 40.dp.toPx()) {
                                 val step = if (dx < 0) 1 else -1
                                 val target = (pagerState.currentPage + step + items.size) % items.size
                                 Log.d(HERO_TAG, "switch -> page $target")
                                 scope.launch { pagerState.animateScrollToPage(target) }
-                            } else if (!horizontal && !lost) {
+                            } else if (!dragged && !lost) {
                                 onItemClick(items[pagerState.currentPage.coerceIn(0, items.lastIndex)].title)
                             }
                         }
