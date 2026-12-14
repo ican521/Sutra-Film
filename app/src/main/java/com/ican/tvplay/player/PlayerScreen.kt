@@ -3405,29 +3405,27 @@ private fun VideoMetaSection(
                 .joinToString("/")
         }.takeIf { it.isNotEmpty() }
         val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
-        // 导演/演员：跟上面几行一样不带字段名，导演在前、演员在后，用「 · 」分隔。
-        // 演员名单通常用逗号/空格连着写，先拆开再用「/」串起来，长名单最多两行省略
+        // 导演/演员：各占一行、带字段名——「导演：张三」「演员：李四/王五」。
+        // 站源没给（或给的是「未知/无」）时整行不显示；演员名单只显示一行，超出末尾省略
         fun nameList(raw: String): String = raw
             .split(Regex("[、，,/／|]+|\\s{2,}"))
             .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "未知" }
+            .filter { it.isNotEmpty() && it != "未知" && it != "无" }
             .distinct()
             .joinToString("/")
             .takeIf { it.isNotEmpty() }
             .orEmpty()
         val directorText = nameList(v.director)
         val actorText = nameList(v.actor)
-        val creditText = listOf(directorText, actorText)
-            .filter { it.isNotBlank() }
-            .joinToString(" · ")
-            .takeIf { it.isNotBlank() }
         val detailItems = buildList {
             if (v.year > 0) add(v.year.toString())
             regionText?.let { add(it) }
             categoryText?.let { add(it) }
         }
 
-        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty() || creditText != null) {
+        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty() ||
+            directorText.isNotBlank() || actorText.isNotBlank()
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
                 if (sourceText != null) {
                     Text(
@@ -3453,13 +3451,23 @@ private fun VideoMetaSection(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                // 第四行：导演 · 演员（两项都为空时整行不显示）
-                if (creditText != null) {
+                // 导演：一行，站源没给就整行不显示
+                if (directorText.isNotBlank()) {
                     Text(
-                        text = creditText,
+                        text = "导演：$directorText",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        maxLines = 2,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                // 演员：一行，名字再多也只显示一行，末尾省略
+                if (actorText.isNotBlank()) {
+                    Text(
+                        text = "演员：$actorText",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
