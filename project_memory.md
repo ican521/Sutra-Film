@@ -63,6 +63,10 @@
   ② 横图失败**不**用首字色块兜底（hero 上彩色大字块比空着更难看），直接留空；
   ③ 自动切换由进度条驱动（`withFrameNanos` 累加），按住/滑动时进度与切页一起暂停，不引入独立计时器；
   ④ 点卡片只回调片名 → `Route.Search(片名)`，与榜单同一条路径，不做豆瓣详情页。
+  第五条（手势，踩过两次坑）：外层一级 `HorizontalPager` 本身 `userScrollEnabled = false`，不会抢手势，
+  所以卡内横滑**直接用 pager 自带拖动**（`userScrollEnabled = items.size > 1`），只叠一层 `alpha` 淡入淡出，
+  **不要**再用 `graphicsLayer { translationX = offset * width }` 把位移抵消掉——抵消后拖动零视觉反馈、
+  且 pager 要拖过半页才吸附，手感等于「滑不动」。也不要自写 `pointerInput` 阈值翻页（实测不触发）。
 
 
 - **卡片副标题就是站源备注 `vod_remarks`**（「更新至第15集」/「HD」这类），空则整行不显示；
