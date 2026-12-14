@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
@@ -65,6 +66,18 @@ private val HeroTabletHeight = 260.dp
 
 /** 侧栏宽度：熊猫 `clamp(240px, 25vw, 300px)` 取 260 */
 private val HeroSideWidth = 260.dp
+
+/**
+ * 是否启用 hero 右侧的榜单侧栏：熊猫的门槛是「≥901px 宽 + 横屏」，
+ * 我们再加一条「窗口最小边 ≥ 600dp」（即非手机，与播放页 `isPhone` 同口径）。
+ *
+ * 这个判定同时给 [HomeHeroCarousel] 和首页下方榜单用：侧栏占用了一榜，
+ * 下方三栏就要把它剔掉，避免同一个榜在页面上出现两次。
+ */
+fun heroShowsSideBoard(container: DpSize): Boolean =
+    minOf(container.width, container.height) >= 600.dp &&
+        container.width >= 901.dp &&
+        container.width > container.height
 
 /**
  * 首页顶部大横卡（hero 轮播），样式与参数照熊猫项目 `Hero`：
@@ -88,10 +101,7 @@ fun HomeHeroCarousel(
 ) {
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
-    // 熊猫的侧栏门槛：>=901px 且横屏；我们同时要求窗口最小边 >= 600dp（非手机）
-    val showSide = !phone &&
-        container.width >= 901.dp &&
-        container.width > container.height &&
+    val showSide = heroShowsSideBoard(container) &&
         sideBoard != null &&
         sideBoard.items.isNotEmpty()
 

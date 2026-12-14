@@ -95,6 +95,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -241,6 +242,15 @@ fun HomeScreen(
     val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
     // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
     val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
+    // 平板横屏时 hero 右侧会占用一榜（优先剧集榜，与熊猫一致）：
+    // 这一榜要从下方三栏里剔掉，否则同一个榜在页面上出现两次
+    val heroSideBoard = remember(rankBoards) {
+        rankBoards.firstOrNull { it.title == "剧集榜" } ?: rankBoards.firstOrNull()
+    }
+    val heroSideEnabled =
+        heroShowsSideBoard(LocalWindowInfo.current.containerDpSize) && heroSideBoard != null
+    val pageRankBoards =
+        if (heroSideEnabled) rankBoards.filterNot { it === heroSideBoard } else rankBoards
     // 首页列数自定义（null = 默认自适应）：普通卡 / 宽卡，横屏与竖屏各自一套
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
     val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
@@ -953,24 +963,24 @@ fun HomeScreen(
                             ) {
                                 HomeHeroCarousel(
                                     items = heroItems,
-                                    sideBoard = rankBoards.firstOrNull { it.title == "剧集榜" }
-                                        ?: rankBoards.firstOrNull(),
+                                    sideBoard = if (heroSideEnabled) heroSideBoard else null,
                                     onItemClick = onRankTitleClick,
                                     onSideItemClick = onRankTitleClick,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
-                        // 「推荐」页顶部插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与其他分类不显示。
+                        // 「推荐」页插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与其他分类不显示。
+                        // 平板横屏时被 hero 侧栏占用的一榜已从 pageRankBoards 里剔除；
                         // 榜单数据拉不到时列表为空 → 整块不渲染，首页推荐照常
-                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID && rankBoards.isNotEmpty()) {
+                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID && pageRankBoards.isNotEmpty()) {
                             item(
                                 key = "home_rank_boards",
                                 contentType = "rank_boards",
                                 span = { GridItemSpan(maxLineSpan) },
                             ) {
                                 HomeRankSection(
-                                    boards = rankBoards,
+                                    boards = pageRankBoards,
                                     onItemClick = onRankTitleClick,
                                     modifier = Modifier.fillMaxWidth(),
                                 )
