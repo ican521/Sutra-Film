@@ -5,6 +5,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -43,6 +46,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -54,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
 import com.ican.tvplay.data.remote.HeroItem
 import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.ui.components.PosterImage
@@ -159,6 +165,7 @@ private fun HeroPager(
         var pressed by remember { mutableStateOf(false) }
         var progress by remember { mutableFloatStateOf(0f) }
         val interaction = remember { MutableInteractionSource() }
+        val scope = rememberCoroutineScope()
 
         LaunchedEffect(interaction) {
             interaction.interactions.collect { event ->
@@ -174,12 +181,47 @@ private fun HeroPager(
                 .fillMaxSize()
                 .clickable(interactionSource = interaction, indication = null) {
                     onItemClick(items[pagerState.currentPage.coerceIn(0, items.lastIndex)].title)
+                }
+                // 横向手势优先给卡片：手指在卡内横滑时把位移消费掉，外层一级页面（首页/收藏/历史/设置）
+                // 的翻页就收不到这串手势；位移超过 40dp 才翻一张卡（照熊猫的阈值，不跟手）。
+                .pointerInput(items.size) {
+                    if (items.size <= 1) return@pointerInput
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var dx = 0f
+                        var dy = 0f
+                        var horizontal = false
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                dx += change.positionChange().x
+                                dy += change.positionChange().y
+                                if (!horizontal &&
+                                    abs(dx) > viewConfiguration.touchSlop &&
+                                    abs(dx) > abs(dy)
+                                ) {
+                                    horizontal = true
+                                }
+                                if (horizontal) change.consume()
+                            }
+                        } finally {
+                            pressed = false
+                        }
+                        if (horizontal && abs(dx) > 40.dp.toPx()) {
+                            val step = if (dx < 0) 1 else -1
+                            val target = (pagerState.currentPage + step + items.size) % items.size
+                            scope.launch { pagerState.animateScrollToPage(target) }
+                        }
+                    }
                 },
         ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = items.size > 1,
+                // 拖动交给上面的手势处理（横向优先），pager 只负责动画定位
+                userScrollEnabled = false,
                 beyondViewportPageCount = 1,
                 key = { items[it].id },
             ) { page ->
