@@ -63,10 +63,13 @@
   ② 横图失败**不**用首字色块兜底（hero 上彩色大字块比空着更难看），直接留空；
   ③ 自动切换由进度条驱动（`withFrameNanos` 累加），按住/滑动时进度与切页一起暂停，不引入独立计时器；
   ④ 点卡片只回调片名 → `Route.Search(片名)`，与榜单同一条路径，不做豆瓣详情页。
-  第五条（手势，踩过两次坑）：外层一级 `HorizontalPager` 本身 `userScrollEnabled = false`，不会抢手势，
-  所以卡内横滑**直接用 pager 自带拖动**（`userScrollEnabled = items.size > 1`），只叠一层 `alpha` 淡入淡出，
-  **不要**再用 `graphicsLayer { translationX = offset * width }` 把位移抵消掉——抵消后拖动零视觉反馈、
-  且 pager 要拖过半页才吸附，手感等于「滑不动」。也不要自写 `pointerInput` 阈值翻页（实测不触发）。
+  第五条（手势，踩过三次坑，按最后这条来）：
+  ① 外层一级 `HorizontalPager` 与首页分类 pager 都是 `userScrollEnabled = false`，**不会抢卡内横滑**；
+  ② **不要**开 pager 自带拖动再配 `graphicsLayer { translationX = offset * width }` 抵消位移——拖动零视觉反馈、
+    且要拖过半页才吸附，手感等于「滑不动」；
+  ③ 现行做法：pager 固定 `userScrollEnabled = false` 只负责定位动画，**在卡片最上层（最后一个子节点）
+     叠一个 `fillMaxSize()` 手势层**统一接管点击与横滑（`awaitEachGesture`，超 touchSlop 判横向并 `consume()`，
+     松手时 |dx| > 40dp 才 `animateScrollToPage` 翻一张，否则当点击）；日志 tag 是 `HeroGesture`。
 
 
 - **卡片副标题就是站源备注 `vod_remarks`**（「更新至第15集」/「HD」这类），空则整行不显示；

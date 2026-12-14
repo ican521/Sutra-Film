@@ -1,12 +1,14 @@
 package com.ican.tvplay.ui.home
 
+import android.util.Log
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +32,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -43,6 +46,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -60,10 +65,14 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** hero 自动切换停留时长：7 秒（熊猫 `--hero-interval`） */
 private const val HERO_INTERVAL_MS = 7_000f
+
+/** 手势日志 tag（排查卡内横滑时用 `adb logcat -s HeroGesture`） */
+private const val HERO_TAG = "HeroGesture"
 
 /** hero 卡高度（平板）：熊猫 `clamp(180px, 30vh, 280px)` 的中值 */
 private val HeroTabletHeight = 260.dp
@@ -158,30 +167,17 @@ private fun HeroPager(
         val pagerState = rememberPagerState(pageCount = { items.size })
         var pressed by remember { mutableStateOf(false) }
         var progress by remember { mutableFloatStateOf(0f) }
-        val interaction = remember { MutableInteractionSource() }
-
-        LaunchedEffect(interaction) {
-            interaction.interactions.collect { event ->
-                when (event) {
-                    is PressInteraction.Press -> pressed = true
-                    is PressInteraction.Release, is PressInteraction.Cancel -> pressed = false
-                }
-            }
-        }
+        val scope = rememberCoroutineScope()
 
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clickable(interactionSource = interaction, indication = null) {
-                    onItemClick(items[pagerState.currentPage.coerceIn(0, items.lastIndex)].title)
-                },
+            modifier = Modifier.fillMaxSize(),
         ) {
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
-                // 横滑交给 pager 自己（外层一级页面已关掉滑动，不会抢手势）；
-                // 只额外叠一层透明度，让切换看起来是「滑动 + 淡入淡出」
-                userScrollEnabled = items.size > 1,
+                // 拖动由最上层的手势层统一接管（见文件末尾的 GestureLayer），pager 只负责动画定位，
+                // 这样切不切由 40dp 阈值决定，不用拖过半页才吸附
+                userScrollEnabled = false,
                 beyondViewportPageCount = 1,
                 key = { items[it].id },
             ) { page ->
@@ -286,6 +282,50 @@ private fun HeroPager(
                     }
                 }
             }
+
+            // 手势层：放在最上层（最后一个子节点），点击 / 横滑都只走这里，避免和 pager、
+            // 外层一级页面抢事件。横滑松手时超过 40dp 才翻一张（照熊猫，不跟手）。
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(items.size) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            Log.d(HERO_TAG, "down ${down.position} items=${items.size}")
+                            pressed = true
+                            var dx = 0f
+                            var dy = 0f
+                            var horizontal = false
+                            var lost = false
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    lost = true
+                                    break
+                                }
+                                if (!change.pressed) break
+                                dx += change.positionChange().x
+                                dy += change.positionChange().y
+                                if (!horizontal && abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
+                                    horizontal = true
+                                    Log.d(HERO_TAG, "horizontal start dx=$dx")
+                                }
+                                if (horizontal) change.consume()
+                            }
+                            pressed = false
+                            Log.d(HERO_TAG, "up dx=$dx dy=$dy horizontal=$horizontal lost=$lost")
+                            if (horizontal && abs(dx) > 40.dp.toPx()) {
+                                val step = if (dx < 0) 1 else -1
+                                val target = (pagerState.currentPage + step + items.size) % items.size
+                                Log.d(HERO_TAG, "switch -> page $target")
+                                scope.launch { pagerState.animateScrollToPage(target) }
+                            } else if (!horizontal && !lost) {
+                                onItemClick(items[pagerState.currentPage.coerceIn(0, items.lastIndex)].title)
+                            }
+                        }
+                    },
+            )
         }
 
         // 7 秒进度驱动自动切页：进度跑完才翻页，按住/拖动时进度与切换一起停
