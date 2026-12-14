@@ -103,149 +103,155 @@ fun VideoCard(
     // 字 = onSurface（InputField 输入文字的实际取色，深色下即白色）
     val bandColor = MiuixTheme.colorScheme.surfaceContainerHigh
     val bandTextColor = MiuixTheme.colorScheme.onSurface
-    Card(
-        modifier = modifier
-            .then(if (width != null) Modifier.width(width) else Modifier)
-            .aspectRatio(aspectRatio)
-            // 按压下沉放在最外层：整卡连同内容一起缩到 0.96（默认 0.94，这里调轻一档试手感）
-            .pressable(
-                interactionSource = null,
-                indication = SinkFeedback(sinkAmount = 0.96f),
-                delay = null,
-            )
-            // 不铺投影：轮廓靠页面底色（#EDEDED）与纯白卡片的亮度反差撑出来，
-            // 按压下沉时也不会出现投影原位残留的一圈灰
-            // 按压蒙层固定浅色模式同款浅黑(#15161D)：深色模式不再出现浅白按压块，两套模式完全一致
-            // shape 用 SquircleShape 连续曲率角，与 Card 自带 squircleSurface 轮廓一致
-            .tvCardEffect(
-                onClick = onClick,
-                shape = SquircleShape(corner),
-                glow = false,
-                pressColor = LightOnSurface,
-            ),
-        cornerRadius = corner,
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(color = cardColor),
+    // 外层：卡片（海报）+ 卡片外部底部的标题行。宽度统一由外层控制，卡内只负责 5:7 海报比例
+    Column(
+        modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 海报区：占满「整卡高度 - 标题行」，卡片仍是 7:10 整体比例
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                PosterImage(
-                    title = video.title,
-                    cover = video.cover,
-                    modifier = Modifier.fillMaxSize(),
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(aspectRatio)
+                // 按压下沉放在最外层：整卡连同内容一起缩到 0.96（默认 0.94，这里调轻一档试手感）
+                .pressable(
+                    interactionSource = null,
+                    indication = SinkFeedback(sinkAmount = 0.96f),
+                    delay = null,
                 )
-
-                // 左上角：年份胶囊（首页竖卡用；横版 4:3 宽卡不传，保持原样）
-                if (yearBadge != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(Spacing.posterOverlayMargin)
-                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                    ) {
-                        Text(
-                            text = yearBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                // 右上角：站源/来源胶囊（跨站源搜索结果用；搜索卡片 showRating=false，不会与评分胶囊冲突）
-                if (topStartBadge != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(Spacing.posterOverlayMargin)
-                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                    ) {
-                        Text(
-                            text = topStartBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // 左下角：状态/备注标签胶囊（跨站源搜索结果用；海报内标题样式下改为标题下方的纯文字，不画胶囊）
-                if (!titleOverlay && tagLine != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(Spacing.posterOverlayMargin)
-                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                    ) {
-                        Text(
-                            text = tagLine,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // 右上角：评分胶囊
-                if (showRating) {
-                    Text(
-                        text = video.rating,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(Spacing.posterOverlayMargin)
-                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                    )
-                }
-
-                // 海报内标题样式：标题 / 副标题贴卡底
-                // 实验（临时）：底部 easeOut 压暗渐变整层去掉，只留文字贴底，待主人看效果后再决定恢复或改写
-                if (titleOverlay) {
-                    // Box(
-                    //     modifier = Modifier
-                    //         .fillMaxSize()
-                    //         .background(posterCaptionScrim(span = if (aspectRatio > 1f) 0.5f else 0.4f)),
-                    // )
-                    PosterCaption(
-                        title = video.title,
-                        subtitle = tagLine,
-                        modifier = Modifier.align(Alignment.BottomStart),
-                    )
-                }
-            }
-
-            if (!titleOverlay) {
-                // 旧样式：卡片底部标题行，底 = surfaceContainerHigh（搜索胶囊同款），字 = onSurface，
-                // 固定高度、单行、放不下结尾省略
+                // 不铺投影：轮廓靠页面底色（#EDEDED）与纯白卡片的亮度反差撑出来，
+                // 按压下沉时也不会出现投影原位残留的一圈灰
+                // 按压蒙层固定浅色模式同款浅黑(#15161D)：深色模式不再出现浅白按压块，两套模式完全一致
+                // shape 用 SquircleShape 连续曲率角，与 Card 自带 squircleSurface 轮廓一致
+                .tvCardEffect(
+                    onClick = onClick,
+                    shape = SquircleShape(corner),
+                    glow = false,
+                    pressColor = LightOnSurface,
+                ),
+            cornerRadius = corner,
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(color = cardColor),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 海报区：占满「整卡高度 - 标题行」，卡片仍是 7:10 整体比例
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(Spacing.posterTitleBandHeight)
-                        .background(bandColor)
-                        .padding(horizontal = Spacing.posterTitlePaddingH),
-                    contentAlignment = Alignment.CenterStart,
+                        .weight(1f),
                 ) {
-                    Text(
-                        text = video.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = bandTextColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    PosterImage(
+                        title = video.title,
+                        cover = video.cover,
+                        modifier = Modifier.fillMaxSize(),
                     )
+
+                    // 左上角：年份胶囊（首页竖卡用；横版 4:3 宽卡不传，保持原样）
+                    if (yearBadge != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(Spacing.posterOverlayMargin)
+                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                        ) {
+                            Text(
+                                text = yearBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    // 右上角：站源/来源胶囊（跨站源搜索结果用；搜索卡片 showRating=false，不会与评分胶囊冲突）
+                    if (topStartBadge != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(Spacing.posterOverlayMargin)
+                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                        ) {
+                            Text(
+                                text = topStartBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // 左下角：状态/备注标签胶囊（跨站源搜索结果用；海报内标题样式下改为标题下方的纯文字，不画胶囊）
+                    if (!titleOverlay && tagLine != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(Spacing.posterOverlayMargin)
+                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                        ) {
+                            Text(
+                                text = tagLine,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // 右上角：评分胶囊
+                    if (showRating) {
+                        Text(
+                            text = video.rating,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(Spacing.posterOverlayMargin)
+                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                        )
+                    }
+
+                }
+
+                if (!titleOverlay) {
+                    // 旧样式：卡片底部标题行，底 = surfaceContainerHigh（搜索胶囊同款），字 = onSurface，
+                    // 固定高度、单行、放不下结尾省略
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(Spacing.posterTitleBandHeight)
+                            .background(bandColor)
+                            .padding(horizontal = Spacing.posterTitlePaddingH),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = video.title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = bandTextColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
+        }
+
+        // 海报内标题样式（实验）：标题 + 小标签不再压在海报上，改为卡片外部下方一行
+        // 卡内不再有压暗层（posterCaptionScrim 已从本卡片移除，收藏/历史页仍各自保留）
+        // 文字色改用主题前景色：卡外是页面底色，白字在浅色模式下会看不见
+        if (titleOverlay) {
+            PosterCaption(
+                title = video.title,
+                subtitle = tagLine,
+                titleColor = MiuixTheme.colorScheme.onSurface,
+                subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                horizontalPadding = 0.dp,
+                topPadding = Spacing.posterTitleVisualGap,
+                bottomPadding = 0.dp,
+            )
         }
     }
 }
@@ -270,29 +276,39 @@ internal fun posterCaptionScrim(span: Float = 0.4f): Brush {
 }
 
 /**
- * 海报内标题（标题 + 可选副标题），贴在海报左下角：
- * 左右 12dp、底 10dp；标题 15sp / Medium / 白色，副标题 12sp / [PosterCaptionText]，上距 4dp。
+ * 标题 + 可选副标题，默认贴在海报左下角（卡内样式）：
+ * 左右 12dp、底 10dp；标题 15sp / Medium，副标题 12sp，上距 4dp。
  * 首页 / 收藏 / 历史 / 跨站源搜索共用 —— 样式改动只需改这一处。
+ *
+ * 移到卡片外部时会传 [titleColor] / [subtitleColor] 与外部内边距：卡外是页面底色，
+ * 卡内那套白色文字在浅色模式下会看不见，必须换成主题前景色。
  */
 @Composable
 fun PosterCaption(
     title: String,
     subtitle: String?,
     modifier: Modifier = Modifier,
+    /** 标题色：卡内默认白色（压在压暗层上）；卡外传 onSurface */
+    titleColor: Color = Color.White,
+    /** 副标题色：卡内默认 [PosterCaptionText]；卡外传 onSurfaceVariantSummary */
+    subtitleColor: Color = PosterCaptionText,
+    horizontalPadding: Dp = Spacing.posterCaptionPadding,
+    topPadding: Dp = Spacing.posterCaptionPadding,
+    bottomPadding: Dp = Spacing.posterCaptionPaddingBottom,
 ) {
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                start = Spacing.posterCaptionPadding,
-                end = Spacing.posterCaptionPadding,
-                top = Spacing.posterCaptionPadding,
-                bottom = Spacing.posterCaptionPaddingBottom,
+                start = horizontalPadding,
+                end = horizontalPadding,
+                top = topPadding,
+                bottom = bottomPadding,
             ),
     ) {
         Text(
             text = title,
-            color = Color.White,
+            color = titleColor,
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -301,7 +317,7 @@ fun PosterCaption(
         if (subtitle != null) {
             Text(
                 text = subtitle,
-                color = PosterCaptionText,
+                color = subtitleColor,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
