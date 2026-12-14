@@ -215,6 +215,8 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
+    /** 历史按钮是否显示在首页顶栏：「历史按钮移到底栏」开启时为 false，搜索胶囊自动向右拓宽 */
+    showHistoryButton: Boolean = true,
     /** 首页当前站源是否已加载完成（fongmi VodConfig.load 回调同语义）：未就绪时不出卡片、只显示加载态 */
     siteReady: Boolean = true,
 ) {
@@ -1197,6 +1199,7 @@ fun HomeScreen(
                                             onHistoryClick = onHistoryClick,
                                             onUrlPlayClick = onUrlPlayClick,
                                             onMenuClick = { showQuickMenu = true },
+                                            showHistory = showHistoryButton,
                                         )
                                     }
                                 }
@@ -1702,6 +1705,8 @@ private fun HomeTopBar(
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
     onMenuClick: () -> Unit,
+    /** 历史圆钮是否显示：「历史按钮移到底栏」开启时不渲染，搜索胶囊 weight(1f) 自动占满剩余宽度 */
+    showHistory: Boolean = true,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1768,26 +1773,28 @@ private fun HomeTopBar(
             )
         }
 
-        // 历史按钮：圆形底不渐隐，仅图标按 contentAlpha 渐隐
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(Spacing.circleButton)
-                .pressable(
-                    interactionSource = null,
-                    indication = SinkFeedback(),
-                    delay = null,
+        // 历史按钮：圆形底不渐隐，仅图标按 contentAlpha 渐隐；移到底栏开关开启时不渲染
+        if (showHistory) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(Spacing.circleButton)
+                    .pressable(
+                        interactionSource = null,
+                        indication = SinkFeedback(),
+                        delay = null,
+                    )
+                    .tvCardEffect(onClick = onHistoryClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
+                    .clip(CircleShape)
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            ) {
+                Icon(
+                    imageVector = AppIcons.History,
+                    contentDescription = "历史",
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    modifier = Modifier.size(22.dp),
                 )
-                .tvCardEffect(onClick = onHistoryClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-        ) {
-            Icon(
-                imageVector = AppIcons.History,
-                contentDescription = "历史",
-                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(22.dp),
-            )
+            }
         }
     }
 }

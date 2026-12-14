@@ -47,6 +47,7 @@ import com.ican.tvplay.data.AppUpdateInfo
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.collection.FavoritesScreen
 import com.ican.tvplay.ui.collection.HistoryScreen
+import com.ican.tvplay.ui.collection.RecordsScreen
 import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
@@ -55,8 +56,8 @@ import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
+import com.ican.tvplay.ui.nav.bottomDestinations
 import com.ican.tvplay.ui.nav.rememberNavigator
-import com.ican.tvplay.ui.nav.topDestinations
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.search.SearchHomeScreen
 import com.ican.tvplay.ui.settings.ColorPaletteScreen
@@ -92,6 +93,9 @@ fun AppRoot() {
     val currentVersion = BuildConfig.VERSION_NAME
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
+    // 底栏入口自定义：「历史按钮移到底栏」/「合并收藏和历史为记录」
+    val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
+    val mergeRecords by appViewModel.mergeRecords.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
     val configReady by appViewModel.configReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -201,8 +205,12 @@ fun AppRoot() {
             appUpdate = AppUpdateChecker.check(currentVersion)
         }
 
-        // 一级页面（首页/收藏/设置）放进 HorizontalPager，底栏指示器与页面滑动双向联动
-        val pagerState = rememberPagerState(pageCount = { topDestinations.size })
+        // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动；
+        // 分页列表由底栏入口自定义开关决定（默认 首页/收藏/设置，可加 历史/记录）
+        val bottomPages = remember(bottomBarHistory, mergeRecords) {
+            bottomDestinations(bottomBarHistory, mergeRecords)
+        }
+        val pagerState = rememberPagerState(pageCount = { bottomPages.size })
         val mainPagerState = rememberMainPagerState(pagerState)
         val haptic = LocalHapticFeedback.current
 
@@ -214,6 +222,20 @@ fun AppRoot() {
         val currentPage = pagerState.currentPage
         LaunchedEffect(currentPage) {
             mainPagerState.syncPage()
+        }
+
+        // 底栏入口变化（设置页开关切换 / 恢复备份重载）后，把当前页对齐到新列表中的「设置」：
+        // 开关只在设置页里改，切换瞬间正停留在设置页；首次组合跳过，避免启动时误跳页
+        var pagesRemapFirstRun by remember { androidx.compose.runtime.mutableStateOf(true) }
+        LaunchedEffect(bottomPages) {
+            if (pagesRemapFirstRun) {
+                pagesRemapFirstRun = false
+                return@LaunchedEffect
+            }
+            val settingsIndex = bottomPages.indexOfFirst { it.route == "settings" }
+            if (settingsIndex >= 0 && pagerState.currentPage != settingsIndex) {
+                mainPagerState.animateToPage(settingsIndex)
+            }
         }
 
         // miuix 根 Scaffold（照搬 KernelSU MainActivity）：内部提供根级弹窗状态列表与默认弹窗宿主，
@@ -260,8 +282,8 @@ fun AppRoot() {
                         // 三个一级页面常驻组合：切 Tab 回来时不重建页面，不重播卡片动画、不重新加载
                         beyondViewportPageCount = 2,
                     ) { page ->
-                        when (page) {
-                            0 -> HomeScreen(
+                        when (bottomPages[page].route) {
+                            "home" -> HomeScreen(
                                 // 卡片点击对齐 OK猫 GridFragment：有 id 直接进详情/播放页（当前站源），
                                 // 只有 id 为空或 msearch: 前缀（源站没有真实条目）才退回聚合搜索兜底。
                                 // 目录卡（folder/cover）在 HomeScreen 内已被拦下钻进子目录，不会到这里
@@ -277,11 +299,13 @@ fun AppRoot() {
                                 onSearchClick = { navigator.push(Route.Search()) },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onUrlPlayClick = { showUrlDialog = true },
+                                // 「历史按钮移到底栏」开启时首页顶部历史圆钮不渲染，搜索胶囊自动拓宽
+                                showHistoryButton = !bottomBarHistory,
                                 // 对齐 fongmi：站源未就绪时首页只显示加载态，不出可点卡片
                                 siteReady = configReady,
                             )
 
-                            1 -> FavoritesScreen(
+                            "favorites" -> FavoritesScreen(
                                 onPlay = { videoId, episodeIndex, flag, preInit ->
                                     // 收藏记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
                                     if (guardConfig()) {
@@ -292,7 +316,28 @@ fun AppRoot() {
                                 onBack = { mainPagerState.animateToPage(0) },
                             )
 
-                            2 -> SettingsScreen(
+                            "history" -> HistoryScreen(
+                                onPlay = { videoId, episodeIndex, flag, preInit ->
+                                    // 历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                    if (guardConfig()) {
+                                        openPlayer(videoId, episodeIndex, flag, preInit)
+                                    }
+                                },
+                                // 底栏 Tab 页无顶栏返回钮；返回键走根级 BackHandler 回首页 Tab
+                                showBack = false,
+                            )
+
+                            "records" -> RecordsScreen(
+                                onPlay = { videoId, episodeIndex, flag, preInit ->
+                                    // 收藏/历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                    if (guardConfig()) {
+                                        openPlayer(videoId, episodeIndex, flag, preInit)
+                                    }
+                                },
+                                onUpdatesClick = { pushCardRouteThrottled(Route.Updates) },
+                            )
+
+                            "settings" -> SettingsScreen(
                                 onColorPaletteClick = { navigator.push(Route.ColorPalette) },
                                 onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
                                 onBack = { mainPagerState.animateToPage(0) },
@@ -378,9 +423,9 @@ fun AppRoot() {
                         }
                         mainPagerState.animateToPage(index)
                     },
-                    tabsCount = topDestinations.size,
+                    tabsCount = bottomPages.size,
                 ) { activateTab ->
-                    topDestinations.forEachIndexed { index, destination ->
+                    bottomPages.forEachIndexed { index, destination ->
                         FloatingBottomBarItem(
                             selected = mainPagerState.selectedPage == index,
                             onClick = { activateTab(index) },

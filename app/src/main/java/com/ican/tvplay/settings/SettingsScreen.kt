@@ -55,6 +55,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.BuildConfig
 import com.ican.tvplay.data.HomeLayoutSize
@@ -89,6 +90,9 @@ fun SettingsScreen(
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
     val favoriteUpdatePeriod by viewModel.favoriteUpdatePeriod.collectAsStateWithLifecycle()
     val favoriteUpdatePopupMode by viewModel.favoriteUpdatePopupMode.collectAsStateWithLifecycle()
+    // 底栏入口自定义：历史按钮移到底栏 / 合并收藏和历史为记录
+    val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
+    val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
     // 首页列数自定义（null = 默认自动）：横屏 / 竖屏各自一套
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
@@ -314,6 +318,27 @@ fun SettingsScreen(
                     )
                 },
             )
+        }
+        }
+
+        item {
+        // 底栏入口自定义：历史按钮移到底栏（首页顶部历史圆钮移除、搜索栏自动拓宽）；
+        // 合并入口仅在上一项开启时出现（关闭后开关保留存储值但不再生效）
+        Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "历史按钮移到底栏",
+                summary = "首页顶部历史按钮移到底栏，搜索栏自动拓宽",
+                checked = bottomBarHistory,
+                onCheckedChange = { viewModel.setBottomBarHistory(it) },
+            )
+            if (bottomBarHistory) {
+                SwitchPreference(
+                    title = "合并收藏和历史为记录",
+                    summary = "底栏收藏与历史合并为一个「记录」入口，页内顶部切换",
+                    checked = mergeRecords,
+                    onCheckedChange = { viewModel.setMergeRecords(it) },
+                )
+            }
         }
         }
 

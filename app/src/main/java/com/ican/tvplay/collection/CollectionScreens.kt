@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -76,6 +77,7 @@ import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.pageHorizontalPadding
+import com.ican.tvplay.ui.components.SegmentedTabs
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
 import com.ican.tvplay.ui.theme.LightOnSurface
@@ -95,30 +97,6 @@ fun FavoritesScreen(
     onUpdatesClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    val viewModel = appViewModel { CollectionViewModel(this) }
-    val updatesViewModel = appViewModel { com.ican.tvplay.ui.UpdatesViewModel(this) }
-    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
-    // 追番入口只关心「攒着未看」的总数（今日/往日更新已合并为一个板块）
-    val updates by updatesViewModel.allUpdates.collectAsStateWithLifecycle()
-    val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
-    // 普通卡片列数跟随设置（横屏/竖屏各一份），与首页共用同一份偏好
-    val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
-    val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-
-    // 编辑模式：长按卡片进入（卡片显示叉号）；编辑模式内再长按 → 清空全部确认弹窗；返回键退出
-    var editMode by remember { mutableStateOf(false) }
-    // 清空确认弹窗
-    var showConfirm by remember { mutableStateOf(false) }
-    // 下拉刷新：触发一轮收藏封面自愈（失效海报换新地址，修好一条写库一条、Room Flow 自动刷卡片），
-    // 同时把海报重载代数 +1 让全部海报绕开缓存重新走加载链（图床风控假图靠 PosterImage 重试恢复）
-    var refreshing by remember { mutableStateOf(false) }
-    var posterEpoch by remember { mutableIntStateOf(0) }
-
-    // 编辑模式下按返回 = 取消编辑（不退出页面）；清空弹窗打开时返回由弹窗自行消费
-    BackHandler(enabled = editMode && !showConfirm) { editMode = false }
-
     // 固定居中大标题顶栏（不透明 surface 底色）
     val barColor = MiuixTheme.colorScheme.surface
 
@@ -146,13 +124,55 @@ fun FavoritesScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box {
+        FavoritesContent(
+            topPadding = innerPadding.calculateTopPadding(),
+            onPlay = onPlay,
+            onUpdatesClick = onUpdatesClick,
+        )
+    }
+}
+
+/**
+ * 收藏页内容（顶栏以下部分，含编辑模式/下拉刷新/清空弹窗）：
+ * 记录页「收藏」Tab 复用；[topPadding] 为内容区顶部留白（记录页 Tab 下方传 0.dp）。
+ */
+@Composable
+private fun FavoritesContent(
+    topPadding: Dp,
+    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInitialized: Boolean) -> Unit,
+    onUpdatesClick: () -> Unit,
+) {
+    val viewModel = appViewModel { CollectionViewModel(this) }
+    val updatesViewModel = appViewModel { com.ican.tvplay.ui.UpdatesViewModel(this) }
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    // 追番入口只关心「攒着未看」的总数（今日/往日更新已合并为一个板块）
+    val updates by updatesViewModel.allUpdates.collectAsStateWithLifecycle()
+    val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
+    // 普通卡片列数跟随设置（横屏/竖屏各一份），与首页共用同一份偏好
+    val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
+    val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+
+    // 编辑模式：长按卡片进入（卡片显示叉号）；编辑模式内再长按 → 清空全部确认弹窗；返回键退出
+    var editMode by remember { mutableStateOf(false) }
+    // 清空确认弹窗
+    var showConfirm by remember { mutableStateOf(false) }
+    // 下拉刷新：触发一轮收藏封面自愈（失效海报换新地址，修好一条写库一条、Room Flow 自动刷卡片），
+    // 同时把海报重载代数 +1 让全部海报绕开缓存重新走加载链（图床风控假图靠 PosterImage 重试恢复）
+    var refreshing by remember { mutableStateOf(false) }
+    var posterEpoch by remember { mutableIntStateOf(0) }
+
+    // 编辑模式下按返回 = 取消编辑（不退出页面）；清空弹窗打开时返回由弹窗自行消费
+    BackHandler(enabled = editMode && !showConfirm) { editMode = false }
+
+    Box {
             if (favorites.isEmpty()) {
                 // 空收藏时「追番更新」入口仍常驻（否则入口会随空态一起消失）
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding())
+                        .padding(top = topPadding)
                         .padding(horizontal = pageHorizontalPadding()),
                 ) {
                     UpdatesEntry(
@@ -194,7 +214,7 @@ fun FavoritesScreen(
                     modifier = Modifier.fillMaxSize(),
                     // 与首页一致：Miuix 的 contentPadding 只用于把指示器整体下移（不改变内容布局），
                     // 传顶栏高度让「圆 + 小点」落在「我的收藏」顶栏下沿，不会被顶栏盖住
-                    contentPadding = PaddingValues(top = innerPadding.calculateTopPadding()),
+                    contentPadding = PaddingValues(top = topPadding),
                     refreshTexts = listOf("下拉刷新", "松开刷新", "正在修复封面", "刷新完成"),
                 ) {
                 LazyVerticalGrid(
@@ -210,7 +230,7 @@ fun FavoritesScreen(
                     contentPadding = PaddingValues(
                         start = pageHorizontalPadding(),
                         end = pageHorizontalPadding(),
-                        top = innerPadding.calculateTopPadding(),
+                        top = topPadding,
                         bottom = Spacing.bottomBarInset,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
@@ -265,7 +285,6 @@ fun FavoritesScreen(
                 }
             }
         }
-    }
 
     // 清空全部确认弹窗（KernelSU 同款 miuix WindowDialog）
     MiuixConfirmDialog(
@@ -442,6 +461,58 @@ private const val HISTORY_CARD_SHOW_PROGRESS = true
 fun HistoryScreen(
     onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
     onBack: () -> Unit = {},
+    /** 是否显示顶栏返回钮：作为底栏 Tab 页时传 false（系统返回键由根级 BackHandler 回首页 Tab） */
+    showBack: Boolean = true,
+) {
+    // 固定居中大标题顶栏（不透明 surface 底色）
+    val barColor = MiuixTheme.colorScheme.surface
+
+    Scaffold(
+        containerColor = MiuixTheme.colorScheme.surface,
+        topBar = {
+            Box {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(barColor)
+                        .padding(WindowInsets.statusBars.asPaddingValues())
+                        .height(Spacing.centeredTopBarHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (showBack) {
+                        Box(modifier = Modifier.align(Alignment.CenterStart).padding(start = pageHorizontalPadding())) {
+                            // 返回箭头不画圆形底色，尺寸/图标与其他页返回键一致（48dp 按钮 + 20dp 图标）
+                            MiuixBackButton(onClick = onBack, showBackground = false)
+                        }
+                    }
+                    Text(
+                        text = "播放历史",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        },
+        contentWindowInsets = WindowInsets.systemBars
+            .add(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal),
+    ) { innerPadding ->
+        HistoryContent(
+            topPadding = innerPadding.calculateTopPadding(),
+            onPlay = onPlay,
+        )
+    }
+}
+
+/**
+ * 历史页内容（顶栏以下部分，含编辑模式/错峰渐显/清空弹窗）：
+ * 记录页「历史」Tab 复用；[topPadding] 为内容区顶部留白（记录页 Tab 下方传 0.dp）。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun HistoryContent(
+    topPadding: Dp,
+    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val histories by viewModel.histories.collectAsStateWithLifecycle()
@@ -481,38 +552,7 @@ fun HistoryScreen(
     // 非编辑模式不拦截，保持原有返回上一页行为
     BackHandler(enabled = editMode && !showConfirm) { editMode = false }
 
-    // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
-
-    Scaffold(
-        containerColor = MiuixTheme.colorScheme.surface,
-        topBar = {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(barColor)
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .height(Spacing.centeredTopBarHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(modifier = Modifier.align(Alignment.CenterStart).padding(start = pageHorizontalPadding())) {
-                        // 返回箭头不画圆形底色，尺寸/图标与其他页返回键一致（48dp 按钮 + 20dp 图标）
-                        MiuixBackButton(onClick = onBack, showBackground = false)
-                    }
-                    Text(
-                        text = "播放历史",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                }
-            }
-        },
-        contentWindowInsets = WindowInsets.systemBars
-            .add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
-    ) { innerPadding ->
-        Box {
+    Box {
             if (histories.isEmpty()) {
                 EmptyState(text = "还没有观看记录")
             } else {
@@ -530,7 +570,7 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(
                         start = pageHorizontalPadding(),
                         end = pageHorizontalPadding(),
-                        top = innerPadding.calculateTopPadding(),
+                        top = topPadding,
                         bottom = Spacing.bottomBarInset,
                     ),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
@@ -607,7 +647,6 @@ fun HistoryScreen(
                 }
             }
         }
-    }
 
     // 清空全部确认弹窗（与收藏页同款，KernelSU miuix WindowDialog）
     MiuixConfirmDialog(
@@ -806,4 +845,78 @@ private fun playPrepared(
         prepared.jarSpec,
     )
     onPlay(prepared.video.id, 0, prepared.firstFlag, false)
+}
+
+/**
+ * 记录页：收藏 + 历史合并入口（底栏入口自定义「合并收藏和历史为记录」开启时挂到底栏）。
+ * 固定居中大标题顶栏（与收藏/设置页同款，无返回钮），顶栏下方 SegmentedTabs
+ * 切换「收藏 / 历史」（默认收藏），两个板块复用 [FavoritesContent] / [HistoryContent]。
+ */
+@Composable
+fun RecordsScreen(
+    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
+    onUpdatesClick: () -> Unit = {},
+) {
+    // 0 = 收藏（默认）/ 1 = 历史
+    var tab by remember { mutableIntStateOf(0) }
+    // 固定居中大标题顶栏（不透明 surface 底色）
+    val barColor = MiuixTheme.colorScheme.surface
+
+    Scaffold(
+        containerColor = MiuixTheme.colorScheme.surface,
+        topBar = {
+            Box {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(barColor)
+                        .padding(WindowInsets.statusBars.asPaddingValues())
+                        .height(Spacing.centeredTopBarHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "记录",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    )
+                }
+            }
+        },
+        contentWindowInsets = WindowInsets.systemBars
+            .add(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal),
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = innerPadding.calculateTopPadding()),
+        ) {
+            // 收藏 / 历史切换 Tab：左右对齐页面内容，上下留板块间距（标题↔内容同档 12dp）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = pageHorizontalPadding())
+                    .padding(top = Spacing.titleContentGap, bottom = Spacing.titleContentGap),
+            ) {
+                SegmentedTabs(
+                    labels = listOf("收藏", "历史"),
+                    selectedIndex = tab,
+                    onSelect = { tab = it },
+                )
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                when (tab) {
+                    0 -> FavoritesContent(
+                        topPadding = 0.dp,
+                        onPlay = onPlay,
+                        onUpdatesClick = onUpdatesClick,
+                    )
+                    else -> HistoryContent(
+                        topPadding = 0.dp,
+                        onPlay = onPlay,
+                    )
+                }
+            }
+        }
+    }
 }

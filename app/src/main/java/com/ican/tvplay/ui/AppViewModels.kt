@@ -53,6 +53,9 @@ class AppViewModel(container: AppContainer) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
     val themeColor: StateFlow<Int> = settings.themeColor
+    /** 「历史按钮移到底栏」/「合并收藏和历史为记录」（底栏入口自定义） */
+    val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
+    val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
     val configReady: StateFlow<Boolean> = videoRepository.currentSite
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -716,6 +719,9 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val configUrlHistory: StateFlow<List<String>> = settings.configUrlHistory
     val favoriteUpdatePeriod: StateFlow<Int> = settings.favoriteUpdatePeriod
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
+    /** 「历史按钮移到底栏」/「合并收藏和历史为记录」（底栏入口自定义） */
+    val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
+    val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
 
     /** 当前站源名；未加载成功时为「未配置」 */
     val siteName: StateFlow<String> = videoRepository.currentSite
@@ -749,6 +755,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setPlayerBuffer(tier: Int) = settings.setPlayerBuffer(tier)
     fun setFavoriteUpdatePeriod(period: Int) = settings.setFavoriteUpdatePeriod(period)
     fun setFavoriteUpdatePopupMode(mode: Int) = settings.setFavoriteUpdatePopupMode(mode)
+    fun setBottomBarHistory(enabled: Boolean) = settings.setBottomBarHistory(enabled)
+    fun setMergeRecords(enabled: Boolean) = settings.setMergeRecords(enabled)
 
     /**
      * 保存配置 URL 后立即加载（对标 fongmi：确认即加载，不再只提示「已保存」）。

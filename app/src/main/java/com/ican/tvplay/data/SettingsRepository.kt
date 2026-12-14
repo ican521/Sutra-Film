@@ -74,6 +74,24 @@ class SettingsRepository(context: Context) {
         _themeColor.value = color
     }
 
+    /** 「历史按钮移到底栏」：开启后首页顶部历史圆钮移到底栏，搜索胶囊自动拓宽 */
+    private val _bottomBarHistory = MutableStateFlow(prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false))
+    val bottomBarHistory: StateFlow<Boolean> = _bottomBarHistory.asStateFlow()
+
+    fun setBottomBarHistory(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BOTTOM_BAR_HISTORY, enabled).apply()
+        _bottomBarHistory.value = enabled
+    }
+
+    /** 「合并收藏和历史为记录」：仅在 [bottomBarHistory] 开启时生效 */
+    private val _mergeRecords = MutableStateFlow(prefs.getBoolean(KEY_MERGE_RECORDS, false))
+    val mergeRecords: StateFlow<Boolean> = _mergeRecords.asStateFlow()
+
+    fun setMergeRecords(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_MERGE_RECORDS, enabled).apply()
+        _mergeRecords.value = enabled
+    }
+
     /** 首页网格布局大小（默认中） */
     private val _homeLayoutSize = MutableStateFlow(
         runCatching {
@@ -706,6 +724,8 @@ class SettingsRepository(context: Context) {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
+        _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
+        _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
                 prefs.getString(KEY_HOME_LAYOUT_SIZE, null) ?: HomeLayoutSize.MEDIUM.name,
@@ -766,6 +786,8 @@ class SettingsRepository(context: Context) {
 
         const val KEY_THEME = "theme_mode"
         const val KEY_THEME_COLOR = "theme_color"
+        const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
+        const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"
