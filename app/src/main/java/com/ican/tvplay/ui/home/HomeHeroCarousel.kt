@@ -1,6 +1,5 @@
 package com.ican.tvplay.ui.home
 
-import android.util.Log
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -22,8 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -31,9 +28,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -46,7 +43,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -69,14 +65,10 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** hero 自动切换停留时长：7 秒（熊猫 `--hero-interval`） */
 private const val HERO_INTERVAL_MS = 7_000f
-
-/** 手势日志 tag（排查卡内横滑时用 `adb logcat -s HeroGesture`） */
-private const val HERO_TAG = "HeroGesture"
 
 /** hero 卡高度（平板）：熊猫 `clamp(180px, 30vh, 280px)` 的中值 */
 private val HeroTabletHeight = 260.dp
@@ -101,8 +93,9 @@ fun heroShowsSideBoard(container: DpSize): Boolean =
  *
  * - **手机**：16:9 卡（左右由首页页面边距决定），底部压渐变 + 左下标题/副标题 + 右下 5 根进度条；
  * - **平板**：卡高 260dp；宽度 ≥ 901dp 且横屏时，左侧轮播 + 右侧 260dp 剧集榜侧栏，竖屏只留整宽轮播；
- * - 每 7 秒自动切一张，**由进度条驱动**（不是独立计时器），按住或正在滑动时进度与切换一起暂停；
- * - 翻页是淡入淡出（熊猫用 opacity 交叉）：pager 只负责拖动，位移被抵消掉，只留透明度；
+ * - 每 7 秒自动切一张，**由进度条驱动**（不是独立计时器），按住时进度与切换一起暂停；
+ * - 切换是索引 + `Crossfade` 交叉淡入（熊猫用 opacity 交叉）：不走滚动，所以 1↔最后一张
+ *   不会「扫过」中间那几张；
  * - 没有数据时仍占住这块位置，画「空海报」（纯底色，无文字、无进度条），列表不跳。
  *
  * 数据全部来自豆瓣（见 [com.ican.tvplay.data.remote.DoubanHeroSource]），
@@ -178,33 +171,25 @@ private fun HeroPager(
         // 空海报占位：只有底色，不画任何文字/进度条（数据没到或没网时保持位置不跳）
         if (items.isEmpty()) return@Box
 
-        val pagerState = rememberPagerState(pageCount = { items.size })
+        // 当前展示的索引：唯一的切换入口（手势、自动轮播都只改它）。
+        // 画面用 Crossfade 交叉淡入，所以 1↔最后一张 也不会「滚过」中间那几张
+        var currentIndex by remember(items.size) { mutableIntStateOf(0) }
         var pressed by remember { mutableStateOf(false) }
         var progress by remember { mutableFloatStateOf(0f) }
-        val scope = rememberCoroutineScope()
 
         Box(
             modifier = Modifier.fillMaxSize(),
         ) {
-            HorizontalPager(
-                state = pagerState,
+            Crossfade(
+                targetState = currentIndex,
                 modifier = Modifier.fillMaxSize(),
-                // 拖动由最上层的手势层统一接管（见文件末尾的 GestureLayer），pager 只负责动画定位，
-                // 这样切不切由 40dp 阈值决定，不用拖过半页才吸附
-                userScrollEnabled = false,
-                beyondViewportPageCount = 1,
-                key = { items[it].id },
-            ) { page ->
-                val offset = pagerState.currentPage - page + pagerState.currentPageOffsetFraction
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = (1f - abs(offset)).coerceIn(0f, 1f)
-                        },
-                ) {
-                    HeroBackdrop(item = items[page], modifier = Modifier.fillMaxSize())
-                }
+                animationSpec = tween(180),
+                label = "heroBackdrop",
+            ) { index ->
+                HeroBackdrop(
+                    item = items[index.coerceIn(0, items.lastIndex)],
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
 
             // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
@@ -222,7 +207,7 @@ private fun HeroPager(
             )
 
             val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
-            val current = items[pagerState.currentPage.coerceIn(0, items.lastIndex)]
+            val current = items[currentIndex.coerceIn(0, items.lastIndex)]
 
             // 文案：手机左右/底 14dp，平板 22/18dp
             Crossfade(
@@ -267,7 +252,7 @@ private fun HeroPager(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, _ ->
-                    val active = index == pagerState.currentPage
+                    val active = index == currentIndex
                     Box(
                         modifier = Modifier.width(24.dp).height(20.dp),
                         contentAlignment = Alignment.Center,
@@ -297,21 +282,19 @@ private fun HeroPager(
                 }
             }
 
-            // 手势层：放在最上层（最后一个子节点），点击 / 横滑都只走这里，避免和 pager、
-            // 外层一级页面抢事件。横滑松手时超过 40dp 才翻一张（照熊猫，不跟手）。
+            // 手势层：放在最上层（最后一个子节点），点击 / 横滑都只走这里。
+            // 横滑松手时超过 40dp 才翻一张（照熊猫，不跟手），切换只改 currentIndex
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(items.size) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            Log.d(HERO_TAG, "down ${down.position} items=${items.size}")
                             pressed = true
                             var dx = 0f
                             var dy = 0f
                             var horizontal = false
                             var lost = false
-                            var consumedByOther = false
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val change = event.changes.firstOrNull { it.id == down.id }
@@ -320,52 +303,45 @@ private fun HeroPager(
                                     break
                                 }
                                 if (!change.pressed) break
-                                // 关键：位移必须用 IgnoreConsumed 版本。普通 positionChange() 在被
-                                // 别的节点消费后返回 0，会导致「滑了半天 dx 还是 0」→ 当成点击。
-                                if (change.isConsumed) consumedByOther = true
+                                // 位移必须用 IgnoreConsumed 版本：普通 positionChange() 被别的节点
+                                // 消费后会返回 0，会导致「滑了半天 dx 还是 0」→ 被当成点击
                                 dx += change.positionChangeIgnoreConsumed().x
                                 dy += change.positionChangeIgnoreConsumed().y
                                 if (!horizontal && abs(dx) > viewConfiguration.touchSlop && abs(dx) > abs(dy)) {
                                     horizontal = true
-                                    Log.d(HERO_TAG, "horizontal start dx=$dx consumedByOther=$consumedByOther")
                                 }
                                 if (horizontal) change.consume()
                             }
                             pressed = false
-                            Log.d(
-                                HERO_TAG,
-                                "up dx=$dx dy=$dy horizontal=$horizontal lost=$lost consumedByOther=$consumedByOther",
-                            )
                             // 有过拖动就绝不当点击（哪怕没到翻页阈值），避免「一滑就进搜索」
-                            val dragged = abs(dx) > viewConfiguration.touchSlop || abs(dy) > viewConfiguration.touchSlop
+                            val dragged = abs(dx) > viewConfiguration.touchSlop ||
+                                abs(dy) > viewConfiguration.touchSlop
                             if (horizontal && abs(dx) > 40.dp.toPx()) {
                                 val step = if (dx < 0) 1 else -1
-                                val target = (pagerState.currentPage + step + items.size) % items.size
-                                Log.d(HERO_TAG, "switch -> page $target")
-                                scope.launch { pagerState.animateScrollToPage(target) }
+                                currentIndex = (currentIndex + step + items.size) % items.size
                             } else if (!dragged && !lost) {
-                                onItemClick(items[pagerState.currentPage.coerceIn(0, items.lastIndex)].title)
+                                onItemClick(items[currentIndex.coerceIn(0, items.lastIndex)].title)
                             }
                         }
                     },
             )
         }
 
-        // 7 秒进度驱动自动切页：进度跑完才翻页，按住/拖动时进度与切换一起停
+        // 7 秒进度驱动自动切页：进度跑完才翻页，按住时进度与切换一起停
         LaunchedEffect(items.size) {
             if (items.size <= 1) return@LaunchedEffect
             var elapsed = 0f
             var lastFrame = 0L
-            var page = pagerState.currentPage
+            var index = currentIndex
             while (true) {
                 withFrameNanos { now ->
-                    if (pagerState.currentPage != page) {
-                        page = pagerState.currentPage
+                    if (currentIndex != index) {
+                        index = currentIndex
                         elapsed = 0f
                     }
                     val delta = if (lastFrame == 0L) 0f else (now - lastFrame) / 1_000_000f
                     lastFrame = now
-                    if (!pressed && !pagerState.isScrollInProgress) {
+                    if (!pressed) {
                         elapsed = (elapsed + delta / HERO_INTERVAL_MS).coerceAtMost(1f)
                     }
                     progress = elapsed
@@ -373,7 +349,7 @@ private fun HeroPager(
                 if (elapsed >= 1f) {
                     elapsed = 0f
                     progress = 0f
-                    pagerState.animateScrollToPage((page + 1) % items.size)
+                    currentIndex = (currentIndex + 1) % items.size
                     lastFrame = 0L
                 }
             }

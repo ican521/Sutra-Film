@@ -61,15 +61,18 @@
   下方显示剧集榜 + 电影榜）、进度条 4dp 高 + 24dp 间距、文案手机 14dp / 平板 22·18dp。
   四条硬规则：① **没有数据也必须占位**（空海报纯底色，不画文字与进度条，列表不跳）；
   ② 横图失败**不**用首字色块兜底（hero 上彩色大字块比空着更难看），直接留空；
-  ③ 自动切换由进度条驱动（`withFrameNanos` 累加），按住/滑动时进度与切页一起暂停，不引入独立计时器；
+  ③ 自动切换由进度条驱动（`withFrameNanos` 累加），按住时进度与切页一起暂停，不引入独立计时器；
   ④ 点卡片只回调片名 → `Route.Search(片名)`，与榜单同一条路径，不做豆瓣详情页。
+  第六条（画面与切换，别再用 pager）：hero 画面**不再由 `HorizontalPager` 承载**，改成
+  `currentIndex`（唯一切换入口）+ 整卡 `Crossfade(180ms)`。原因是 `animateScrollToPage` 是「滚动到目标页」，
+  1↔最后一张会**逐页扫过中间那几张**（用户看到「先闪倒数第二张再到最后一张」，自动轮播回第 1 张时倒着扫）。
+  现在手势、自动轮播都只改 `currentIndex`（循环取模），永远是纯交叉淡入；进度条/文案/点击标题都读它。
   第五条（手势，踩过三次坑，按最后这条来）：
   ① 外层一级 `HorizontalPager` 与首页分类 pager 都是 `userScrollEnabled = false`，**不会抢卡内横滑**；
   ② **不要**开 pager 自带拖动再配 `graphicsLayer { translationX = offset * width }` 抵消位移——拖动零视觉反馈、
     且要拖过半页才吸附，手感等于「滑不动」；
-  ③ 现行做法：pager 固定 `userScrollEnabled = false` 只负责定位动画，**在卡片最上层（最后一个子节点）
-     叠一个 `fillMaxSize()` 手势层**统一接管点击与横滑（`awaitEachGesture`，超 touchSlop 判横向并 `consume()`，
-     松手时 |dx| > 40dp 才 `animateScrollToPage` 翻一张，否则当点击）；日志 tag 是 `HeroGesture`；
+  ③ 现行做法：**在卡片最上层（最后一个子节点）叠一个 `fillMaxSize()` 手势层**统一接管点击与横滑
+     （`awaitEachGesture`，超 touchSlop 判横向并 `consume()`，松手时 |dx| > 40dp 才切到上/下一张，否则当点击）；
   ④ **位移必须用 `positionChangeIgnoreConsumed()`**：`positionChange()` 在事件被别的节点消费后返回 0，
      会让「滑动」累积不到位移、最后被当成点击（这条是最难找的坑，前两版都栽在这里）；
   ⑤ 首页分类「横滑切 Tab」来自 miuix `pagerGestureOverride(..., CrossAxisInterceptor)`
