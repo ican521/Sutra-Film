@@ -52,6 +52,9 @@
   ③ 榜单条目只承载豆瓣元数据（`RankItem`），**不得塞进 `Video` 模型**，点击一律走
   `Route.Search(片名)` 到跨站源搜索页现搜片源，不做「直达详情」。
   布局口径：手机（窗口最小边 < 600dp）是「卡片 + 顶部胶囊 Tab 切三榜」，平板是「三栏并排」。
+  手机那张卡的容器底色照熊猫 `.m-hero-side`（与 hero 侧栏同一配方，别再改回 miuix `Card`）：
+  `shadow(16dp)` + `clip(16dp)` + `surfaceContainer` 底 + 顶部 3%(暗)/2%(亮) 纸色渐变到 45% +
+  `border(1dp, onSurface 8%)`。
 - **首页顶部大横卡（hero 轮播，`data/remote/DoubanHeroSource.kt` + `ui/home/HomeHeroCarousel.kt`）**：
   数据全部豆瓣，**不从站源取图**：`tv_hot` 前 3 + `movie_latest` 前 2（电影用「最新」而非榜单页的
   `movie_real_time_hotest`，与熊猫 hero 一致）；横图另取 `movie/{id}/photos?count=8`，筛「宽 ≥ 600、
