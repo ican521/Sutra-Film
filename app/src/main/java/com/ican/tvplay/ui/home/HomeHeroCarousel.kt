@@ -27,6 +27,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -49,6 +51,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -111,6 +115,9 @@ fun HomeHeroCarousel(
     onItemClick: (String) -> Unit,
     onSideItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    // 卡片（含右侧榜单侧栏）在窗口里的矩形，交给首页根节点的「手势闸门」判断按下点是否落在卡内；
+    // 卡片离开组合时回调 null
+    onBoundsChanged: (Rect?) -> Unit = {},
 ) {
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
@@ -118,9 +125,15 @@ fun HomeHeroCarousel(
         sideBoard != null &&
         sideBoard.items.isNotEmpty()
 
+    DisposableEffect(Unit) {
+        onDispose { onBoundsChanged(null) }
+    }
+
     if (showSide) {
         Row(
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) },
             horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
         ) {
             HeroPager(
@@ -144,7 +157,8 @@ fun HomeHeroCarousel(
             onItemClick = onItemClick,
             modifier = modifier
                 .fillMaxWidth()
-                .then(if (phone) Modifier.aspectRatio(16f / 9f) else Modifier.height(HeroTabletHeight)),
+                .then(if (phone) Modifier.aspectRatio(16f / 9f) else Modifier.height(HeroTabletHeight))
+                .onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) },
         )
     }
 }

@@ -71,7 +71,15 @@
      叠一个 `fillMaxSize()` 手势层**统一接管点击与横滑（`awaitEachGesture`，超 touchSlop 判横向并 `consume()`，
      松手时 |dx| > 40dp 才 `animateScrollToPage` 翻一张，否则当点击）；日志 tag 是 `HeroGesture`；
   ④ **位移必须用 `positionChangeIgnoreConsumed()`**：`positionChange()` 在事件被别的节点消费后返回 0，
-     会让「滑动」累积不到位移、最后被当成点击（这条是最难找的坑，前两版都栽在这里）。
+     会让「滑动」累积不到位移、最后被当成点击（这条是最难找的坑，前两版都栽在这里）；
+  ⑤ 首页分类「横滑切 Tab」来自 miuix `pagerGestureOverride(..., CrossAxisInterceptor)`
+     （README 里 `HomeScreen` 上那一行），它在 `PointerEventPass.Initial` 里消费横向位移、**且内部有
+     `if (change.isConsumed) break`**。所以卡内横滑优先级靠「页面根节点的手势闸门」实现：根 Box 上
+     `onGloballyPositioned` 换算窗口坐标 + `pointerInput` 在 Initial 阶段判断 down 是否落在 hero 矩形
+     （`heroWindowRect`，由 `HomeHeroCarousel(onBoundsChanged=…)` 上报）内，是则横向超 touchSlop 后 consume
+     （miuix 让步、不切 Tab），竖向先到阈值则退出让列表滚动。**不要**为了卡内横滑去删那行 override，
+     否则 Tab 横滑会一起消失。
+
 
 
 - **卡片副标题就是站源备注 `vod_remarks`**（「更新至第15集」/「HD」这类），空则整行不显示；
