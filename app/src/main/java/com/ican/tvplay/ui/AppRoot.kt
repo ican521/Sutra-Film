@@ -47,7 +47,6 @@ import com.ican.tvplay.data.AppUpdateInfo
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.collection.FavoritesScreen
 import com.ican.tvplay.ui.collection.HistoryScreen
-import com.ican.tvplay.ui.collection.RecordsScreen
 import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
@@ -94,9 +93,8 @@ fun AppRoot() {
     val currentVersion = BuildConfig.VERSION_NAME
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
-    // 底栏入口自定义：「历史按钮移到底栏」/「合并收藏和历史为记录」
+    // 底栏入口自定义：「历史按钮移到底栏」
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
-    val mergeRecords by appViewModel.mergeRecords.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
     val configReady by appViewModel.configReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -207,11 +205,11 @@ fun AppRoot() {
         }
 
         // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动。
-        // 页序固定不重排（首页0/收藏1/历史2/记录3/设置4，见 mainPagerPages），底栏入口开关
+        // 页序固定不重排（首页0/收藏1/历史2/设置3，见 mainPagerPages），「历史按钮移到底栏」开关
         // 只改「可见 Tab 列表」（Tab 下标 ↔ 页码映射见 bottomTabs）：开关切换不改页码含义，
         // 也就没有「同下标内容互换」「指示器初值越界」「滚动请求竞态」等联动问题
-        val tabPages = remember(bottomBarHistory, mergeRecords) {
-            bottomTabs(bottomBarHistory, mergeRecords)
+        val tabPages = remember(bottomBarHistory) {
+            bottomTabs(bottomBarHistory)
         }
         val pagerState = rememberPagerState(pageCount = { mainPagerPages.size })
         val mainPagerState = rememberMainPagerState(pagerState)
@@ -268,9 +266,9 @@ fun AppRoot() {
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
                         userScrollEnabled = false,
-                        // 五个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
+                        // 四个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
                         // 切 Tab 回来时不重建页面、不重播卡片动画；页序固定后任意 Tab 跳转
-                        //（如 设置页→收藏页相隔 3 页）也不会在滚动途中临时组合卡帧
+                        //（如 设置页→收藏页相隔 2 页）也不会在滚动途中临时组合卡帧
                         beyondViewportPageCount = 4,
                     ) { page ->
                         when (mainPagerPages[page].route) {
@@ -316,16 +314,6 @@ fun AppRoot() {
                                 },
                                 // 底栏 Tab 页无顶栏返回钮；返回键走根级 BackHandler 回首页 Tab
                                 showBack = false,
-                            )
-
-                            "records" -> RecordsScreen(
-                                onPlay = { videoId, episodeIndex, flag, preInit ->
-                                    // 收藏/历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                                    if (guardConfig()) {
-                                        openPlayer(videoId, episodeIndex, flag, preInit)
-                                    }
-                                },
-                                onUpdatesClick = { pushCardRouteThrottled(Route.Updates) },
                             )
 
                             "settings" -> SettingsScreen(

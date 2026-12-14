@@ -68,42 +68,6 @@ object AppIcons {
             "M12 8v5l4.28 2.54.72-1.21-3.5-2.08V8z",
     )
 
-    /** 记录（合并收藏+历史）图标：开口圆弧时钟，缺口在右上，无箭头（2dp 圆头描边） */
-    val Records: ImageVector = ImageVector.Builder(
-        name = "records",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        // 描边画笔：ImageVector 的 stroke 是 Brush，线宽/圆头走独立参数
-        val paint = SolidColor(Color.Black)
-        // 圆弧：从右上缺口沿顺时针绕一整圈到顶部
-        addPath(
-            pathData = addPathNodes("M20.9 10.4A9 9 0 1 1 12 3"),
-            fill = null,
-            stroke = paint,
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round,
-        )
-        // 时针分针：指向约 4 点钟方向
-        addPath(
-            pathData = addPathNodes("M12 12V7.5"),
-            fill = null,
-            stroke = paint,
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-        )
-        addPath(
-            pathData = addPathNodes("M12 12l3.9 2.25"),
-            fill = null,
-            stroke = paint,
-            strokeLineWidth = 2f,
-            strokeLineCap = StrokeCap.Round,
-        )
-    }.build()
-
     val Settings: ImageVector = vector(
         "settings",
         "M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61" +

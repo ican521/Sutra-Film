@@ -83,15 +83,6 @@ class SettingsRepository(context: Context) {
         _bottomBarHistory.value = enabled
     }
 
-    /** 「合并收藏和历史为记录」：仅在 [bottomBarHistory] 开启时生效 */
-    private val _mergeRecords = MutableStateFlow(prefs.getBoolean(KEY_MERGE_RECORDS, false))
-    val mergeRecords: StateFlow<Boolean> = _mergeRecords.asStateFlow()
-
-    fun setMergeRecords(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_MERGE_RECORDS, enabled).apply()
-        _mergeRecords.value = enabled
-    }
-
     /** 首页网格布局大小（默认中） */
     private val _homeLayoutSize = MutableStateFlow(
         runCatching {
@@ -725,7 +716,6 @@ class SettingsRepository(context: Context) {
         }.getOrDefault(ThemeMode.SYSTEM)
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
-        _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
                 prefs.getString(KEY_HOME_LAYOUT_SIZE, null) ?: HomeLayoutSize.MEDIUM.name,
@@ -787,7 +777,6 @@ class SettingsRepository(context: Context) {
         const val KEY_THEME = "theme_mode"
         const val KEY_THEME_COLOR = "theme_color"
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
-        const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"

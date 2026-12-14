@@ -71,7 +71,11 @@ class DampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
-    val modifier: Modifier = Modifier.pointerInput(pressFeedbackEnabled) {
+    // pointerInput 必须以实例自身为 key：底栏 Tab 数变化（底栏入口自定义开关）会重建
+    // DampedDragAnimation 实例，若只按 pressFeedbackEnabled 作 key，手势回调会永远绑定
+    // 首个实例——指示器绘制读新实例的 value、手势却写旧实例，表现为切开关后指示器
+    // 卡死不跟手、点按拖动全部失灵。以 this 为 key 让手势块随实例重建重新绑定。
+    val modifier: Modifier = Modifier.pointerInput(pressFeedbackEnabled, this) {
         inspectDragGestures(
             onDragStart = { down ->
                 onDragStarted(down.position)

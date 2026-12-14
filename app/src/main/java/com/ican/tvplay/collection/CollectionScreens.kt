@@ -77,7 +77,6 @@ import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.pageHorizontalPadding
-import com.ican.tvplay.ui.components.SegmentedTabs
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
 import com.ican.tvplay.ui.theme.LightOnSurface
@@ -845,78 +844,4 @@ private fun playPrepared(
         prepared.jarSpec,
     )
     onPlay(prepared.video.id, 0, prepared.firstFlag, false)
-}
-
-/**
- * 记录页：收藏 + 历史合并入口（底栏入口自定义「合并收藏和历史为记录」开启时挂到底栏）。
- * 固定居中大标题顶栏（与收藏/设置页同款，无返回钮），顶栏下方 SegmentedTabs
- * 切换「收藏 / 历史」（默认收藏），两个板块复用 [FavoritesContent] / [HistoryContent]。
- */
-@Composable
-fun RecordsScreen(
-    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
-    onUpdatesClick: () -> Unit = {},
-) {
-    // 0 = 收藏（默认）/ 1 = 历史
-    var tab by remember { mutableIntStateOf(0) }
-    // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
-
-    Scaffold(
-        containerColor = MiuixTheme.colorScheme.surface,
-        topBar = {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(barColor)
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .height(Spacing.centeredTopBarHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "记录",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                }
-            }
-        },
-        contentWindowInsets = WindowInsets.systemBars
-            .add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = innerPadding.calculateTopPadding()),
-        ) {
-            // 收藏 / 历史切换 Tab：左右对齐页面内容，上下留板块间距（标题↔内容同档 12dp）
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = pageHorizontalPadding())
-                    .padding(top = Spacing.titleContentGap, bottom = Spacing.titleContentGap),
-            ) {
-                SegmentedTabs(
-                    labels = listOf("收藏", "历史"),
-                    selectedIndex = tab,
-                    onSelect = { tab = it },
-                )
-            }
-            Box(modifier = Modifier.weight(1f)) {
-                when (tab) {
-                    0 -> FavoritesContent(
-                        topPadding = 0.dp,
-                        onPlay = onPlay,
-                        onUpdatesClick = onUpdatesClick,
-                    )
-                    else -> HistoryContent(
-                        topPadding = 0.dp,
-                        onPlay = onPlay,
-                    )
-                }
-            }
-        }
-    }
 }
