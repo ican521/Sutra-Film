@@ -3320,8 +3320,8 @@ private fun PreviewPlayerArea(
 
 /**
  * 影片基础信息区块（竖屏信息流 / 横屏右侧信息列共用）：
- * 标题+收藏，下方紧跟一行 站源 · 年份 · 地区 · 类型 · 更新至第X集。
- * 所有字段名（站源/年份/地区/类型）都不显示，只留值，用「 · 」串联。
+ * 标题+收藏，下方两行——第一行只有站源；第二行 年份 · 地区 · 类型 · 更新至第X集。
+ * 所有字段名（站源/年份/地区/类型）都不显示，只留值；类型多项之间用「/」。
  */
 @Composable
 private fun VideoMetaSection(
@@ -3389,28 +3389,45 @@ private fun VideoMetaSection(
             }
             .ifBlank { lineFlag.substringBefore("|") }
 
-        // 一行式详情：站源排第一，后面依次 年份/地区/类型/更新备注，字段名一律不显示。
-        // 放不下按「 · 」自然折行，最多两行，再长末尾省略。
+        // 第一行：站源单独一行（值未知/空白时整行不显示）
+        val sourceText = sourceDisplay.trim().takeIf { it.isNotEmpty() && it != "未知" }
+
+        // 第二行：年份 · 地区 · 类型 · 更新备注，字段名一律不显示；放不下最多两行、再长省略。
         // 任何一项的值是「未知」（站源没给该字段时的兜底文案）就整项不显示，不留空档
-        val metaItems = buildList {
-            fun addIfKnown(value: String) {
-                val text = value.trim()
-                if (text.isNotEmpty() && text != "未知") add(text)
-            }
-            addIfKnown(sourceDisplay)
+        // 类型：站源常给「动漫、古装、剧情」，项之间统一换成「/」
+        val categoryText = v.categoryName
+            .split(Regex("[、，,、/／|]+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "未知" }
+            .joinToString("/")
+            .takeIf { it.isNotEmpty() }
+        val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
+        val detailItems = buildList {
             if (v.year > 0) add(v.year.toString())
-            addIfKnown(v.region)
-            addIfKnown(v.categoryName)
-            addIfKnown(remark)
+            regionText?.let { add(it) }
+            categoryText?.let { add(it) }
+            if (remark.isNotBlank()) add(remark)
         }
-        if (metaItems.isNotEmpty()) {
-            Text(
-                text = metaItems.joinToString(" · "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+
+        if (sourceText != null || detailItems.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
+                if (sourceText != null) {
+                    Text(
+                        text = sourceText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    )
+                }
+                if (detailItems.isNotEmpty()) {
+                    Text(
+                        text = detailItems.joinToString(" · "),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }
