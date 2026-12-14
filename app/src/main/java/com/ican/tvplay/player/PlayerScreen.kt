@@ -2754,7 +2754,7 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
-        // 标题+收藏 / 更新备注 / 站源 / 年份·地区·类型（标题↔信息行的次间距在组件内部）
+        // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
         VideoMetaSection(
             v = v,
             lineFlag = lineFlag,
@@ -2762,7 +2762,14 @@ private fun DetailInfoColumn(
             metaTopPadding = Spacing.videoTitleToMetaGap,
         )
 
-        // 类型信息块 → 线路：统一走板块主间距（选项→下一个标题 16dp）
+        // 简介紧跟信息行下方（无「简介」标题，默认 2 行、点击展开/收起）
+        Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
+        DescriptionSection(
+            v = v,
+            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+        )
+
+        // 简介 → 线路：统一走板块主间距（选项→下一个标题 16dp）
         Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
 
         // 线路（标题↔chips 的次间距在组件内部）
@@ -2794,14 +2801,6 @@ private fun DetailInfoColumn(
             onEpisodeSelect = onEpisodeSelect,
             onEpisodeReselect = onEpisodeReselect,
             horizontalPadding = pageHorizontalPadding(),
-        )
-
-        Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
-
-        // 简介（标题↔正文的次间距在组件内部）
-        DescriptionSection(
-            v = v,
-            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
         )
 
         Spacer(modifier = Modifier.height(60.dp))
@@ -2951,15 +2950,20 @@ private fun LandscapePlayLayout(
         Column(
             modifier = Modifier
                 .offset { IntOffset((playerLeft.value + playerWidth.value).roundToPx(), playerTop.value.roundToPx()) }
-                // 宽度 = 视频右侧剩余宽度（动画值在布局阶段读取，等价 width()）
+                // 宽 = 视频右侧剩余宽度；高 = 视频上缘→屏幕底（动画值在布局阶段读取）。
+                // 定高 + 内部滚动：简介展开后不会溢出屏幕下缘
                 .layout { measurable, constraints ->
                     val w = (screenWidth - smallPlayerWidth - playerLeft.value).roundToPx()
-                    val placeable = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-                    layout(w, placeable.height) { placeable.place(0, 0) }
+                    val h = (screenHeight - playerTop.value).roundToPx()
+                    val placeable = measurable.measure(
+                        constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h),
+                    )
+                    layout(w, h) { placeable.place(0, 0) }
                 }
                 // 浅色模式下全屏缩回小窗时，根 Box 残留黑底会透出到信息列，
                 // 此处显式覆盖主题背景，确保缩回后恢复浅色
                 .background(MiuixTheme.colorScheme.surface)
+                .verticalScroll(rememberScrollState())
                 // 顶部不再额外留 12dp：标题文字顶部与小窗顶部对齐（横屏右侧信息列与小窗同锚 playerTop）
                 .padding(
                     start = com.ican.tvplay.ui.theme.Spacing.sectionSpacing,
@@ -2968,13 +2972,20 @@ private fun LandscapePlayLayout(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (current != null) {
-                // 横屏：标题顶部对齐小窗顶（信息列 top=0），仅补回标题→信息行的呼吸感
-                VideoMetaSection(
-                    v = current,
-                    lineFlag = lineFlag,
-                    itemSpacing = 8.dp,
-                    metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
-                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(
+                        com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
+                    ),
+                ) {
+                    // 横屏：标题顶部对齐小窗顶（信息列 top=0），仅补回标题→信息行的呼吸感
+                    VideoMetaSection(
+                        v = current,
+                        lineFlag = lineFlag,
+                        metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
+                    )
+                    // 简介紧跟一行式信息详情下方（默认 2 行、点击展开/收起）
+                    DescriptionSection(v = current)
+                }
             }
         }
 
@@ -3018,7 +3029,6 @@ private fun LandscapePlayLayout(
                     onEpisodeReselect = onEnterFullscreen,
                     horizontalPadding = pageHorizontal,
                 )
-                DescriptionSection(v = current, modifier = Modifier.padding(horizontal = pageHorizontal))
 
                 Spacer(modifier = Modifier.height(60.dp))
             }
@@ -3310,14 +3320,14 @@ private fun PreviewPlayerArea(
 
 /**
  * 影片基础信息区块（竖屏信息流 / 横屏右侧信息列共用）：
- * 标题+收藏 / 更新备注 / 站源 / 年份·地区·类型
+ * 标题+收藏，下方紧跟一行 站源 · 年份 · 地区 · 类型 · 更新至第X集。
+ * 所有字段名（站源/年份/地区/类型）都不显示，只留值，用「 · 」串联。
  */
 @Composable
 private fun VideoMetaSection(
     v: Video,
     lineFlag: String,
     modifier: Modifier = Modifier,
-    itemSpacing: Dp = 8.dp,
     // 标题行 → 下方信息行的间距：竖屏补 8dp（收藏钮缩 32dp 后需恢复呼吸感）；
     // 横屏 0（横屏标题顶部需与小窗顶对齐，仅标题下方要呼吸感，由 metaTopPadding 提供）
     metaTopPadding: Dp = 0.dp,
@@ -3346,84 +3356,56 @@ private fun VideoMetaSection(
             Spacer(modifier = Modifier.height(metaTopPadding))
         }
 
-        // 更新备注/站源/年份/地区/类型：信息行之间保持行内密度 itemSpacing
-        Column(verticalArrangement = Arrangement.spacedBy(itemSpacing)) {
-            // 更新备注（fongmi: remark）：完结与否跟站源备注（vod_remarks = v.rating）走，
-            // 站源说完结就显示「已完结」；否则显示「更新至第 X 集」，
-            // X 用所有线路集标题解析出的最大集号，与追番页同口径
-            val allEpisodeLines = if (v.playSources.isNotEmpty()) {
-                v.playSources.map { it.episodes }
-            } else {
-                listOf(v.episodes)
-            }
-            val siteRemark = v.rating.trim()
-            val finishedBySite = siteRemark.contains("完结") ||
-                siteRemark.contains("全集") ||
-                FinishedRemarkRegex.containsMatchIn(siteRemark)
-            val latestEpisodeNo = com.ican.tvplay.data.EpisodeNumber.latest(v)
-            val remark = when {
-                finishedBySite -> "已完结"
-                latestEpisodeNo <= 0 -> ""
-                // 站源没给备注时，退回「最后一集标题含完结」
-                allEpisodeLines.any { line -> line.lastOrNull()?.title?.contains("完结") == true } ->
-                    "已完结"
-                else -> "更新至第${latestEpisodeNo}集"
-            }
-            if (remark.isNotBlank()) {
-                Text(
-                    text = remark,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        // 更新备注（fongmi: remark）：完结与否跟站源备注（vod_remarks = v.rating）走，
+        // 站源说完结就显示「已完结」；否则显示「更新至第 X 集」，
+        // X 用所有线路集标题解析出的最大集号，与追番页同口径
+        val allEpisodeLines = if (v.playSources.isNotEmpty()) {
+            v.playSources.map { it.episodes }
+        } else {
+            listOf(v.episodes)
+        }
+        val siteRemark = v.rating.trim()
+        val finishedBySite = siteRemark.contains("完结") ||
+            siteRemark.contains("全集") ||
+            FinishedRemarkRegex.containsMatchIn(siteRemark)
+        val latestEpisodeNo = com.ican.tvplay.data.EpisodeNumber.latest(v)
+        val remark = when {
+            finishedBySite -> "已完结"
+            latestEpisodeNo <= 0 -> ""
+            // 站源没给备注时，退回「最后一集标题含完结」
+            allEpisodeLines.any { line -> line.lastOrNull()?.title?.contains("完结") == true } ->
+                "已完结"
+            else -> "更新至第${latestEpisodeNo}集"
+        }
+
+        // 站源（fongmi: site）
+        // 兜底顺序：detail 自带的站源名 → 本次播放缓存的站点名 → 线路名。
+        // 爱刷这类详情返回不带站点信息的源，只能靠后两级，否则会显示成线路名「刷刷刷」
+        val sourceDisplay = v.sourceName
+            .ifBlank {
+                com.ican.tvplay.ui.components.siteShortName(
+                    Players.cachedVideo?.site?.name.orEmpty(),
                 )
             }
+            .ifBlank { lineFlag.substringBefore("|") }
 
-            // 站源（fongmi: site）
-            // 兜底顺序：detail 自带的站源名 → 本次播放缓存的站点名 → 线路名。
-            // 爱刷这类详情返回不带站点信息的源，只能靠后两级，否则会显示成线路名「刷刷刷」
-            val sourceDisplay = v.sourceName
-                .ifBlank {
-                    com.ican.tvplay.ui.components.siteShortName(
-                        Players.cachedVideo?.site?.name.orEmpty(),
-                    )
-                }
-                .ifBlank { lineFlag.substringBefore("|") }
+        // 一行式详情：站源排第一，后面依次 年份/地区/类型/更新备注，字段名一律不显示。
+        // 放不下按「 · 」自然折行，最多两行，再长末尾省略
+        val metaItems = buildList {
+            if (sourceDisplay.isNotBlank()) add(sourceDisplay)
+            if (v.year > 0) add(v.year.toString())
+            if (v.region.isNotBlank()) add(v.region)
+            if (v.categoryName.isNotBlank()) add(v.categoryName)
+            if (remark.isNotBlank()) add(remark)
+        }
+        if (metaItems.isNotEmpty()) {
             Text(
-                text = "站源：$sourceDisplay",
+                text = metaItems.joinToString(" · "),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-
-            // 年份/地区/类型各占一行（fongmi: other）
-            if (v.year > 0) {
-                Text(
-                    text = "年份：${v.year}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (v.region.isNotBlank()) {
-                Text(
-                    text = "地区：${v.region}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            if (v.categoryName.isNotBlank()) {
-                Text(
-                    text = "类型：${v.categoryName}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
-            // 更新时间（fongmi: vod_time）：站源常给「2026-12-02 18:00:00」，只显示到日期；没有就不占行
-            val updatedDate = v.updatedAt.substringBefore(' ').substringBefore('T').trim()
-            if (updatedDate.isNotBlank()) {
-                Text(
-                    text = "更新：$updatedDate",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
-            }
         }
     }
 }
@@ -4267,23 +4249,23 @@ private fun Activity?.restoreDefaultOrientation() {
     (this as? PlayerHost)?.restoreDefaultOrientation()
 }
 
-/** 简介区块：直接全部显示，不折叠、不可点击 */
+/** 简介正文：不显示「简介」标题，默认 2 行，点击在「展开全部 / 收起两行」之间切换 */
 @Composable
 private fun DescriptionSection(v: Video, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
-        Text(
-            text = "简介",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onBackground,
-        )
-        Spacer(modifier = Modifier.height(Spacing.videoTitleContentGap))
-        Text(
-            text = cleanDescription(v.description).ifBlank { "暂无简介" },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
+    val text = cleanDescription(v.description).ifBlank { "暂无简介" }
+    // 换片重进时回到收起态
+    var expanded by remember(v.id) { mutableStateOf(false) }
+    // 只有真被 2 行截断（或已展开）才让文字可点，短简介点了不该有反馈
+    var truncated by remember(v.id) { mutableStateOf(false) }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        maxLines = if (expanded) Int.MAX_VALUE else 2,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { layout -> if (!expanded) truncated = layout.hasVisualOverflow },
+        modifier = modifier.clickable(enabled = expanded || truncated) { expanded = !expanded },
+    )
 }
 
 // ========== 全屏布局 ==========
