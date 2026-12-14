@@ -34,8 +34,9 @@ val mainPagerPages = listOf(
 
 /**
  * 底栏 Tab 的可见页码序列（Tab 下标 → pager 页码），由「历史按钮移到底栏」开关决定：
- * - [historyInBar] 开启 → 首页 / 历史 / 收藏 / 设置
+ * - [historyInBar] 开启 → 首页 / 收藏 / 历史 / 设置（与固定页序完全一致，单调递增，
+ *   任意两个 Tab 互切时页面的滑动方向都与 Tab 方向一致，不会出现反向滑入）
  * - 关闭 → 首页 / 收藏 / 设置
  */
 fun bottomTabs(historyInBar: Boolean): List<Int> =
-    if (historyInBar) listOf(0, 2, 1, 3) else listOf(0, 1, 3)
+    if (historyInBar) listOf(0, 1, 2, 3) else listOf(0, 1, 3)
