@@ -33,7 +33,12 @@ object DoubanCardTypes {
     fun request(title: String, year: Int) {
         if (title.isBlank()) return
         val key = DoubanSubjectSource.keyOf(title, year)
-        if (matches.containsKey(key) || DoubanSubjectSource.cached(title, year) != null) return
+        if (matches.containsKey(key)) return
+        // 磁盘缓存已经有结果：直接放进可观察 Map（否则冷启动时首帧读到 null、之后没有重组机会）
+        DoubanSubjectSource.cached(title, year)?.let {
+            matches[key] = it
+            return
+        }
         synchronized(lock) { if (!inFlight.add(key)) return }
         scope.launch {
             try {
