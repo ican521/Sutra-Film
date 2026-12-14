@@ -3390,13 +3390,18 @@ private fun VideoMetaSection(
             .ifBlank { lineFlag.substringBefore("|") }
 
         // 一行式详情：站源排第一，后面依次 年份/地区/类型/更新备注，字段名一律不显示。
-        // 放不下按「 · 」自然折行，最多两行，再长末尾省略
+        // 放不下按「 · 」自然折行，最多两行，再长末尾省略。
+        // 任何一项的值是「未知」（站源没给该字段时的兜底文案）就整项不显示，不留空档
         val metaItems = buildList {
-            if (sourceDisplay.isNotBlank()) add(sourceDisplay)
+            fun addIfKnown(value: String) {
+                val text = value.trim()
+                if (text.isNotEmpty() && text != "未知") add(text)
+            }
+            addIfKnown(sourceDisplay)
             if (v.year > 0) add(v.year.toString())
-            if (v.region.isNotBlank()) add(v.region)
-            if (v.categoryName.isNotBlank()) add(v.categoryName)
-            if (remark.isNotBlank()) add(remark)
+            addIfKnown(v.region)
+            addIfKnown(v.categoryName)
+            addIfKnown(remark)
         }
         if (metaItems.isNotEmpty()) {
             Text(
