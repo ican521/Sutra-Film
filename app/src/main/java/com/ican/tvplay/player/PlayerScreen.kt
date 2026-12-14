@@ -2959,7 +2959,8 @@ private fun LandscapePlayLayout(
                 // 浅色模式下全屏缩回小窗时，根 Box 残留黑底会透出到信息列，
                 // 此处显式覆盖主题背景，确保缩回后恢复浅色
                 .background(MiuixTheme.colorScheme.surface)
-                .verticalScroll(rememberScrollState())
+                // 不定高滚动：简介折叠 3 行、展开按剩余高度算行数（超出仍以「…」收尾），
+                // 内容永远装得下，所以整列不再需要 verticalScroll
                 // 顶部不再额外留 12dp：标题文字顶部与小窗顶部对齐（横屏右侧信息列与小窗同锚 playerTop）
                 .padding(
                     start = com.ican.tvplay.ui.theme.Spacing.sectionSpacing,
@@ -2969,6 +2970,8 @@ private fun LandscapePlayLayout(
         ) {
             if (current != null) {
                 Column(
+                    // 占满列高：下面简介用 weight 取剩余高度，才能算出「展开后还能放几行」
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(
                         com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     ),
@@ -2979,8 +2982,28 @@ private fun LandscapePlayLayout(
                         lineFlag = lineFlag,
                         metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     )
-                    // 简介紧跟一行式信息详情下方（默认 2 行、点击展开/收起）
-                    DescriptionSection(v = current)
+                    // 简介：默认 3 行、点一下展开/收起；展开后按这里剩下的高度换算行数，
+                    // 仍然放不下就在末尾以「…」收尾（不会被父容器从中间硬裁半行）
+                    BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
+                        val bodyStyle = MaterialTheme.typography.bodyMedium
+                        val lineHeightDp = with(LocalDensity.current) {
+                            val lh = bodyStyle.lineHeight.value
+                            val sp = if (lh.isFinite() && lh > 0f) lh else bodyStyle.fontSize.value * 1.45f
+                            (sp * fontScale).sp.toDp()
+                        }
+                        val fitLines = if (!maxHeight.value.isFinite() || maxHeight.value <= 0f ||
+                            lineHeightDp.value <= 0.1f
+                        ) {
+                            Int.MAX_VALUE
+                        } else {
+                            (maxHeight.value / lineHeightDp.value).toInt().coerceAtLeast(1)
+                        }
+                        DescriptionSection(
+                            v = current,
+                            collapsedLines = 3,
+                            expandedMaxLines = fitLines,
+                        )
+                    }
                 }
             }
         }
@@ -4110,14 +4133,32 @@ private fun Activity?.restoreDefaultOrientation() {
     (this as? PlayerHost)?.restoreDefaultOrientation()
 }
 
-/** 简介正文：不显示「简介」标题，也不折叠——整段直接铺开，不可点击 */
+/**
+ * 简介正文：不显示「简介」标题。默认折叠 [collapsedLines] 行、末尾带「…」，
+ * 点一下整段展开、再点收起；文字本身没超出折叠行数时点击不做任何事（也就没有 ripple）。
+ *
+ * [expandedMaxLines]：展开后允许的行数上限。平板横屏右列高度有限，调用方按剩余高度换算
+ * 行数传进来，仍然放不下时以「…」收尾，而不是被父容器从中间硬裁掉半行；
+ * 竖屏/手机端传 null 表示不限（整列可滚动，能看完）。
+ */
 @Composable
-private fun DescriptionSection(v: Video, modifier: Modifier = Modifier) {
+private fun DescriptionSection(
+    v: Video,
+    modifier: Modifier = Modifier,
+    collapsedLines: Int = 3,
+    expandedMaxLines: Int? = null,
+) {
+    var expanded by remember(v.id) { mutableStateOf(false) }
+    // 收起态是否真的溢出：没溢出的短简介不接管点击
+    var overflows by remember(v.id) { mutableStateOf(false) }
     Text(
         text = cleanDescription(v.description).ifBlank { "暂无简介" },
         style = MaterialTheme.typography.bodyMedium,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = modifier,
+        maxLines = if (expanded) (expandedMaxLines ?: Int.MAX_VALUE) else collapsedLines,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { overflows = it.hasVisualOverflow },
+        modifier = modifier.clickable(enabled = expanded || overflows) { expanded = !expanded },
     )
 }
 
