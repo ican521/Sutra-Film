@@ -79,8 +79,8 @@ object DoubanChartSource {
         BoardSpec("动漫榜", "tv_animation"),
     )
 
-    /** 每个榜请求条数（界面显示 5 条） */
-    private const val COUNT = 6
+    /** 每个榜请求条数：界面固定显示 5 条（照熊猫 `slice(0,5)`），不多取第 6 条 */
+    private const val COUNT = 5
 
     /** 缓存有效期：10 分钟 */
     private const val TTL_MS = 10 * 60_000L
