@@ -225,7 +225,11 @@ fun AppRoot() {
         }
 
         // 底栏入口变化（设置页开关切换 / 恢复备份重载）后，把当前页对齐到新列表中的「设置」：
-        // 开关只在设置页里改，切换瞬间正停留在设置页；首次组合跳过，避免启动时误跳页
+        // 开关只在设置页里改，切换瞬间正停留在设置页；首次组合跳过，避免启动时误跳页。
+        // 注意不能用 animateScrollToPage：页数刚变化时 pager 布局还是旧的（仍按旧页数测量），
+        // 滚动会按旧布局钳位、滚不到新下标（表现为底栏切不动、设置页点不进去）；
+        // requestScrollToPage 把滚动推迟到下一次 remeasure（拿到新页数布局后）再应用，无竞态。
+        // 应用后 currentPage 变化由上方 LaunchedEffect(currentPage)→syncPage 同步底栏指示器
         var pagesRemapFirstRun by remember { androidx.compose.runtime.mutableStateOf(true) }
         LaunchedEffect(bottomPages) {
             if (pagesRemapFirstRun) {
@@ -234,7 +238,7 @@ fun AppRoot() {
             }
             val settingsIndex = bottomPages.indexOfFirst { it.route == "settings" }
             if (settingsIndex >= 0 && pagerState.currentPage != settingsIndex) {
-                mainPagerState.animateToPage(settingsIndex)
+                pagerState.requestScrollToPage(settingsIndex)
             }
         }
 
