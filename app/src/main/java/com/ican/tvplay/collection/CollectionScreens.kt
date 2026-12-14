@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.displayCutout
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,7 +66,6 @@ import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.pressable
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
-import com.ican.tvplay.ui.components.posterCaptionScrim
 import com.ican.tvplay.data.EpisodeNumber
 import com.ican.tvplay.data.local.FavoriteEntity
 import com.ican.tvplay.data.local.HistoryEntity
@@ -326,8 +324,8 @@ private fun UpdatesEntry(
     }
 }
 
-/** 收藏卡片：与首页 [VideoCard] 海报内标题样式完全同款（整卡 5:7、海报铺满整卡、
- *  标题 + 副标题压在底部渐变压暗上）；左上角站源胶囊，编辑模式下隐藏并在右上角显示删除叉号。 */
+/** 收藏卡片：与首页 [VideoCard] 同款（整卡 5:7 海报铺满、标题 + 副标题在卡片外部下方）；
+ *  左上角站源胶囊，编辑模式下隐藏并在右上角显示删除叉号。 */
 @Composable
 private fun FavoriteCard(
     entity: FavoriteEntity,
@@ -339,99 +337,103 @@ private fun FavoriteCard(
     onLongClick: () -> Unit,
 ) {
     val corner = Spacing.corner
-    Card(
-        modifier = Modifier
-            .aspectRatio(5f / 7f)
-            // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
-            .pressable(
-                interactionSource = null,
-                indication = SinkFeedback(sinkAmount = 0.96f),
-                delay = null,
-            )
-            .tvCardEffect(
-                onClick = onClick,
-                shape = SquircleShape(corner),
-                focusedScale = 1.03f,
-                glow = false,
-                onLongClick = onLongClick,
-                // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
-                pressColor = LightOnSurface,
-            ),
-        cornerRadius = corner,
-        insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            // 海报区：占满「整卡高度 - 标题行」
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                PosterImage(
-                    title = entity.title,
-                    cover = entity.cover,
-                    modifier = Modifier.fillMaxSize(),
-                    reloadKey = imageReloadKey,
+    // 外层：卡片（海报）+ 卡片外部下方的标题行（与首页 VideoCard 同款）
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(5f / 7f)
+                // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
+                .pressable(
+                    interactionSource = null,
+                    indication = SinkFeedback(sinkAmount = 0.96f),
+                    delay = null,
                 )
-
-                // 左上角：站源胶囊（编辑模式下隐藏，避免与右上角叉号冲突）
-                if (!editMode) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(Spacing.posterOverlayMargin)
-                            .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                    ) {
-                        Text(
-                            text = entity.sourceName.ifBlank { "来源" },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // 右上角：编辑模式删除叉号
-                if (editMode) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(Spacing.posterOverlayMargin)
-                            .size(30.dp)
-                            .tvCardEffect(
-                                onClick = onDelete,
-                                shape = CircleShape,
-                                focusedScale = 1.10f,
-                                glow = false,
-                            )
-                            .background(PosterActionScrim, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Demibold.Close,
-                            contentDescription = "删除",
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
-
-                // 海报内标题样式（与首页 VideoCard 同款）：底部渐变压暗 + 标题 / 副标题
+                .tvCardEffect(
+                    onClick = onClick,
+                    shape = SquircleShape(corner),
+                    focusedScale = 1.03f,
+                    glow = false,
+                    onLongClick = onLongClick,
+                    // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
+                    pressColor = LightOnSurface,
+                ),
+            cornerRadius = corner,
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                // 海报区：占满「整卡高度 - 标题行」
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .background(posterCaptionScrim()),
-                )
-                PosterCaption(
-                    title = entity.title,
-                    subtitle = if (entity.episodeCount > 0) "共 ${entity.episodeCount} 集" else null,
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    PosterImage(
+                        title = entity.title,
+                        cover = entity.cover,
+                        modifier = Modifier.fillMaxSize(),
+                        reloadKey = imageReloadKey,
+                    )
+
+                    // 左上角：站源胶囊（编辑模式下隐藏，避免与右上角叉号冲突）
+                    if (!editMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(Spacing.posterOverlayMargin)
+                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
+                                .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                        ) {
+                            Text(
+                                text = entity.sourceName.ifBlank { "来源" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+
+                    // 右上角：编辑模式删除叉号
+                    if (editMode) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(Spacing.posterOverlayMargin)
+                                .size(30.dp)
+                                .tvCardEffect(
+                                    onClick = onDelete,
+                                    shape = CircleShape,
+                                    focusedScale = 1.10f,
+                                    glow = false,
+                                )
+                                .background(PosterActionScrim, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Demibold.Close,
+                                contentDescription = "删除",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+
+                }
             }
         }
+
+        // 标题 + 副标题移到卡片外部下方（与首页 VideoCard 同款）：卡外是页面底色，必须换成主题前景色
+        PosterCaption(
+            title = entity.title,
+            subtitle = if (entity.episodeCount > 0) "共 ${entity.episodeCount} 集" else null,
+            titleColor = MiuixTheme.colorScheme.onSurface,
+            subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            horizontalPadding = 0.dp,
+            topPadding = Spacing.posterTitleVisualGap,
+            bottomPadding = 0.dp,
+        )
     }
 }
 
@@ -666,10 +668,10 @@ private fun HistoryContent(
 }
 
 /**
- * 历史卡片：与首页 / 收藏页同款海报内标题样式（整卡 5:7、海报铺满整卡、
- * 标题 + 副标题压在底部渐变压暗上，副标题即当前集数，去掉了原来的集数胶囊）；
+ * 历史卡片：与首页 / 收藏页同款（整卡 5:7、海报铺满整卡、标题 + 副标题在卡片外部下方，
+ * 副标题即当前集数，去掉了原来的集数胶囊）；
  * 左上角站源胶囊（编辑模式下隐藏），右上角编辑模式删除叉号；
- * 海报顶层自下而上：播放进度细条仍贴海报最底 → 标题 / 副标题。
+ * 海报内叠加层只剩自下而上的播放进度细条，贴海报最底。
  */
 @Composable
 private fun HistoryCard(
@@ -695,7 +697,6 @@ private fun HistoryCard(
     // 把按压蒙层裁出圆角；而 RoundedCornerShape 的 outline 走 HWUI 的 clipRRect 快路径，
     // squircle 的自定义 Path 只能走 stencil，逐卡裁剪是滚动里的实打实开销
     val cardShape = remember(corner) { RoundedCornerShape(corner) }
-    val captionScrim = remember { posterCaptionScrim(span = 1f) }
     // 按压缩放与视频卡对齐（0.96），全套卡片同一个手感
     val sinkFeedback = remember { SinkFeedback(sinkAmount = 0.96f) }
     val badgeShape = remember { RoundedCornerShape(percent = 50) }
@@ -704,128 +705,127 @@ private fun HistoryCard(
     val surfaceColor = MiuixTheme.colorScheme.surfaceContainer
     // 进度条填充色提前取出：底色条与进度条合并成一次绘制后，不再在 Box 内读主题
     val progressColor = MiuixTheme.colorScheme.primary
-    Card(
-        modifier = modifier
-            .aspectRatio(5f / 7f)
-            // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
-            .pressable(
-                interactionSource = null,
-                indication = sinkFeedback,
-                delay = null,
-            )
-            .tvCardEffect(
-                onClick = onClick,
-                // shape 缓存：每次重组新建会让裁剪路径无法复用（滚动时反复构建 Squircle 路径）
-                shape = cardShape,
-                focusedScale = 1.03f,
-                glow = false,
-                onLongClick = onLongClick,
-                // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
-                pressColor = LightOnSurface,
-                // 保留裁剪（蒙层需要圆角），但换成了上面的圆角矩形快路径
-            ),
-        cornerRadius = corner,
-        insideMargin = zeroMargin,
-        colors = CardDefaults.defaultColors(color = surfaceColor),
-    ) {
-        // 海报区直接铺满整卡：原先外层套了一层 Column + weight(1f)，但只有一个子项，
-        // 每次测量都要多走一次带权重的布局；去掉后排版结果完全一致
-        Box(modifier = Modifier.fillMaxSize()) {
-            PosterImage(
-                title = history.title,
-                // 错峰渐显轮到该卡片时才真正加载海报：把首屏 20 张海报的解码摊到错峰窗口内，
-                // 避免进入页面首帧同时解码全部封面造成掉帧（未轮到时显示 Card 自带底色）
-                cover = if (revealed) history.cover else null,
-                modifier = Modifier.fillMaxSize(),
-            )
-
-            // 左上角：站源胶囊（与收藏卡片同款，编辑模式下隐藏避免与右上角叉号冲突）
-            if (!editMode) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(Spacing.posterOverlayMargin)
-                        .background(PosterBadgeScrim, badgeShape)
-                        .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
-                ) {
-                    Text(
-                        text = history.sourceName.ifBlank { "来源" },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            // 右上角：编辑模式删除叉号（与收藏卡片一致）
-            if (editMode) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(Spacing.posterOverlayMargin)
-                        .size(30.dp)
-                        .tvCardEffect(
-                            onClick = onDelete,
-                            shape = CircleShape,
-                            focusedScale = 1.10f,
-                            glow = false,
-                        )
-                        .background(PosterActionScrim, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Demibold.Close,
-                        contentDescription = "删除",
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-
-            // 海报内标题样式（与首页同款）：底部渐变压暗 + 标题 / 副标题（副标题 = 当前集数）
-            // 只铺底部 40%：曲线（span = 1）在 40% 高度内重新铺满，与原来整卡铺满 + span = 0.4 等价，
-            // 上半部分原本就是全透明，收窄后填充面积降到 40%
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.4f)
-                    .align(Alignment.BottomCenter)
-                    .background(captionScrim),
-            )
-            PosterCaption(
-                title = history.title,
-                // 副标题只留集数：解析得出就是「第 N 集」，电影这类没有编号的退回去掉体积前缀的原标题
-                subtitle = history.episodeTitle
-                    .takeIf { it.isNotBlank() }
-                    ?.let { EpisodeNumber.episodeLabel(it) },
-                modifier = Modifier.align(Alignment.BottomStart),
-            )
-
-            // 播放进度细条：贴海报最底部，通栏（画在渐变压暗之上，保证进度色不被压暗）
-            // 底色条 + 进度条原本是两个 Box（多层测量 + 一层 fillMaxWidth 分数布局），
-            // 合并成一次绘制，像素结果一致
-            //
-            // 实验版：整条不挂载，用于验证「历史页比首页视频卡片少 10 帧左右」是否由进度条造成。
-            // 关掉后卡片少一个布局节点 + 一次双矩形绘制；改回 true 即恢复原样
-            if (HISTORY_CARD_SHOW_PROGRESS) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(progressBarHeight)
-                        .drawBehind {
-                            drawRect(Color(0x44FFFFFF))
-                            if (progress > 0f) {
-                                drawRect(
-                                    color = progressColor,
-                                    size = Size(size.width * progress, size.height),
-                                )
-                            }
-                        },
+    // 外层：卡片（海报）+ 卡片外部下方的标题行（与首页 VideoCard 同款）
+    Column(modifier = modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(5f / 7f)
+                // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
+                .pressable(
+                    interactionSource = null,
+                    indication = sinkFeedback,
+                    delay = null,
                 )
+                .tvCardEffect(
+                    onClick = onClick,
+                    // shape 缓存：每次重组新建会让裁剪路径无法复用（滚动时反复构建 Squircle 路径）
+                    shape = cardShape,
+                    focusedScale = 1.03f,
+                    glow = false,
+                    onLongClick = onLongClick,
+                    // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
+                    pressColor = LightOnSurface,
+                    // 保留裁剪（蒙层需要圆角），但换成了上面的圆角矩形快路径
+                ),
+            cornerRadius = corner,
+            insideMargin = zeroMargin,
+            colors = CardDefaults.defaultColors(color = surfaceColor),
+        ) {
+            // 海报区直接铺满整卡：原先外层套了一层 Column + weight(1f)，但只有一个子项，
+            // 每次测量都要多走一次带权重的布局；去掉后排版结果完全一致
+            Box(modifier = Modifier.fillMaxSize()) {
+                PosterImage(
+                    title = history.title,
+                    // 错峰渐显轮到该卡片时才真正加载海报：把首屏 20 张海报的解码摊到错峰窗口内，
+                    // 避免进入页面首帧同时解码全部封面造成掉帧（未轮到时显示 Card 自带底色）
+                    cover = if (revealed) history.cover else null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                // 左上角：站源胶囊（与收藏卡片同款，编辑模式下隐藏避免与右上角叉号冲突）
+                if (!editMode) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(Spacing.posterOverlayMargin)
+                            .background(PosterBadgeScrim, badgeShape)
+                            .padding(horizontal = Spacing.posterBadgePaddingH, vertical = Spacing.posterBadgePaddingV),
+                    ) {
+                        Text(
+                            text = history.sourceName.ifBlank { "来源" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                // 右上角：编辑模式删除叉号（与收藏卡片一致）
+                if (editMode) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(Spacing.posterOverlayMargin)
+                            .size(30.dp)
+                            .tvCardEffect(
+                                onClick = onDelete,
+                                shape = CircleShape,
+                                focusedScale = 1.10f,
+                                glow = false,
+                            )
+                            .background(PosterActionScrim, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = MiuixIcons.Demibold.Close,
+                            contentDescription = "删除",
+                            tint = Color.White,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
+
+                // 播放进度细条：贴海报最底部，通栏（标题已移到卡外，海报上不再有压暗层）
+                // 底色条 + 进度条原本是两个 Box（多层测量 + 一层 fillMaxWidth 分数布局），
+                // 合并成一次绘制，像素结果一致
+                //
+                // 实验版：整条不挂载，用于验证「历史页比首页视频卡片少 10 帧左右」是否由进度条造成。
+                // 关掉后卡片少一个布局节点 + 一次双矩形绘制；改回 true 即恢复原样
+                if (HISTORY_CARD_SHOW_PROGRESS) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(progressBarHeight)
+                            .drawBehind {
+                                drawRect(Color(0x44FFFFFF))
+                                if (progress > 0f) {
+                                    drawRect(
+                                        color = progressColor,
+                                        size = Size(size.width * progress, size.height),
+                                    )
+                                }
+                            },
+                    )
+                }
             }
         }
+
+        // 标题 + 副标题移到卡片外部下方（与首页 VideoCard 同款）：卡外是页面底色，必须换成主题前景色。
+        // 播放进度条仍留在卡片内、贴海报底边，属于海报叠加层
+        PosterCaption(
+            title = history.title,
+            subtitle = history.episodeTitle
+                .takeIf { it.isNotBlank() }
+                ?.let { EpisodeNumber.episodeLabel(it) },
+            titleColor = MiuixTheme.colorScheme.onSurface,
+            subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            horizontalPadding = 0.dp,
+            topPadding = Spacing.posterTitleVisualGap,
+            bottomPadding = 0.dp,
+        )
     }
 }
 
