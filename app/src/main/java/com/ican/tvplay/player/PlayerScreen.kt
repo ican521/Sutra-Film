@@ -2959,8 +2959,9 @@ private fun LandscapePlayLayout(
                 // 浅色模式下全屏缩回小窗时，根 Box 残留黑底会透出到信息列，
                 // 此处显式覆盖主题背景，确保缩回后恢复浅色
                 .background(MiuixTheme.colorScheme.surface)
-                // 不定高滚动：简介折叠 3 行、展开按剩余高度算行数（超出仍以「…」收尾），
-                // 内容永远装得下，所以整列不再需要 verticalScroll
+                // 整列滚动：简介默认折叠 3 行（末尾「…」），展开后整段铺开、靠这一列滚动看完，
+                // 不用「按可视高度截断」的做法——那样展开也会被切掉尾巴，读不全
+                .verticalScroll(rememberScrollState())
                 // 顶部不再额外留 12dp：标题文字顶部与小窗顶部对齐（横屏右侧信息列与小窗同锚 playerTop）
                 .padding(
                     start = com.ican.tvplay.ui.theme.Spacing.sectionSpacing,
@@ -2970,8 +2971,6 @@ private fun LandscapePlayLayout(
         ) {
             if (current != null) {
                 Column(
-                    // 占满列高：下面简介用 weight 取剩余高度，才能算出「展开后还能放几行」
-                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(
                         com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     ),
@@ -2982,34 +2981,9 @@ private fun LandscapePlayLayout(
                         lineFlag = lineFlag,
                         metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     )
-                    // 简介：默认 3 行、点一下展开/收起；展开后按这里剩下的高度换算行数，
-                    // 仍然放不下就在末尾以「…」收尾（绝不会被父容器从中间硬裁半行）
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clipToBounds(),
-                    ) {
-                        val bodyStyle = MaterialTheme.typography.bodyMedium
-                        val lineHeightDp = with(LocalDensity.current) {
-                            val lh = bodyStyle.lineHeight.value
-                            val sp = if (lh.isFinite() && lh > 0f) lh else bodyStyle.fontSize.value * 1.45f
-                            (sp * fontScale).sp.toDp()
-                        }
-                        // 能放几行：可用高度 ÷ 行高，向下取整（不取半行）
-                        val fitLines = if (!maxHeight.value.isFinite() || maxHeight.value <= 0f ||
-                            lineHeightDp.value <= 0.1f
-                        ) {
-                            Int.MAX_VALUE
-                        } else {
-                            (maxHeight.value / lineHeightDp.value).toInt().coerceAtLeast(1)
-                        }
-                        DescriptionSection(
-                            v = current,
-                            // 收起行数也不能超过可视高度，否则第三行会被切掉一半
-                            collapsedLines = minOf(3, fitLines),
-                            expandedMaxLines = fitLines,
-                        )
-                    }
+                    // 简介：默认折叠 3 行、末尾「…」；点整段展开/收起（无按压特效）。
+                    // 展开后整段显示、靠信息列的 verticalScroll 滚动，所以不传 expandedMaxLines
+                    DescriptionSection(v = current, collapsedLines = 3)
                 }
             }
         }
