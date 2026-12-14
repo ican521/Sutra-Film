@@ -3393,14 +3393,23 @@ private fun VideoMetaSection(
         val sourceText = sourceDisplay.trim().takeIf { it.isNotEmpty() && it != "未知" }
 
         // 第二行：年份 · 地区 · 类型 · 更新备注，字段名一律不显示；放不下最多两行、再长省略。
-        // 任何一项的值是「未知」（站源没给该字段时的兜底文案）就整项不显示，不留空档
-        // 类型：站源常给「动漫、古装、剧情」，项之间统一换成「/」
-        val categoryText = v.categoryName
-            .split(Regex("[、，,、/／|]+"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "未知" }
-            .joinToString("/")
-            .takeIf { it.isNotEmpty() }
+        // 任何一项的值是「未知」（站源没给该字段时的兜底文案）就整项不显示，不留空档。
+        // 类型：站源写法不统一——花卷类用「，」/「,」，玩偶哥哥用半角空格（「国产动漫 古装 动画 剧情 情」），
+        // 所以顿号/逗号/斜杠/竖线/空白全当分隔符，拆完去重，项之间统一用「/」。
+        val categoryText = run {
+            val tokens = v.categoryName
+                .split(Regex("[、，,/／|]+|\\s+"))
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && it != "未知" }
+                .distinct()
+            // 碎片单字（如「剧情 情」里的「情」）是源里被截断的重复标签，
+            // 只要它出现在别的标签里就不单独显示；独立的单字类型照常保留
+            tokens
+                .filter { token ->
+                    token.length > 1 || tokens.none { other -> other != token && other.contains(token) }
+                }
+                .joinToString("/")
+        }.takeIf { it.isNotEmpty() }
         val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
         val detailItems = buildList {
             if (v.year > 0) add(v.year.toString())
