@@ -27,7 +27,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -87,24 +86,13 @@ private fun PhoneRankCard(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val pillFill = MiuixTheme.colorScheme.surfaceContainerHigh
     val hairline = onSurface.copy(alpha = 0.08f)
-    // 容器底色照熊猫 `.m-hero-side`（与平板 hero 侧栏同一配方）：
-    // surfaceContainer 底 + 顶部一层淡纸色渐变（45% 处收干）+ 1px 描边。
-    // **不加阴影**：浅色模式下那圈灰晕很脏
+    // 手机榜单**不铺底色、不叠渐变、不加阴影**，只留 1px 描边 + 16dp 圆角
     val shape = RoundedCornerShape(Spacing.corner)
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
-    val sheen = if (dark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.02f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer)
-            .background(
-                Brush.verticalGradient(
-                    0.00f to sheen,
-                    0.45f to Color.Transparent,
-                ),
-            )
             .border(1.dp, hairline, shape),
     ) {
         Column(

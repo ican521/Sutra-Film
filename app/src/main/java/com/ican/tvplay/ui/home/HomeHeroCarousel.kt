@@ -42,8 +42,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
@@ -394,28 +392,12 @@ private fun HeroSideBoard(
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(Spacing.corner)
-    // 底色照熊猫 `.m-hero-side`：卡片底色 + 顶部一层纸色渐变（45% 处收干）+ 1px 描边。
-    // 暗色下页面底是纯黑，`surfaceContainer`(#242424) 压在上面偏闷，提亮一档到 #2C2C2C 附近
-    // **不加阴影**：浅色模式下 16dp 软阴影会在米色底上糊出一圈灰晕
-    val base = if (dark) {
-        lerp(MiuixTheme.colorScheme.surfaceContainer, Color.White, 0.055f)
-    } else {
-        MiuixTheme.colorScheme.surfaceContainer
-    }
-    val sheen = if (dark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.02f)
+    // 侧栏**不铺底色、不叠渐变、不加阴影**，只留 1px 描边 + 16dp 圆角（榜单直接落在页面底上）
     val leaderColor = onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(base)
-            .background(
-                Brush.verticalGradient(
-                    0.00f to sheen,
-                    0.45f to Color.Transparent,
-                ),
-            )
             .border(1.dp, leaderColor, shape),
     ) {
         Column(
