@@ -4301,28 +4301,14 @@ private fun Activity?.restoreDefaultOrientation() {
     (this as? PlayerHost)?.restoreDefaultOrientation()
 }
 
-/** 简介正文：不显示「简介」标题，默认 2 行，点击在「展开全部 / 收起两行」之间切换 */
+/** 简介正文：不显示「简介」标题，也不折叠——整段直接铺开，不可点击 */
 @Composable
 private fun DescriptionSection(v: Video, modifier: Modifier = Modifier) {
-    val text = cleanDescription(v.description).ifBlank { "暂无简介" }
-    // 换片重进时回到收起态
-    var expanded by remember(v.id) { mutableStateOf(false) }
-    // 只有真被 2 行截断（或已展开）才让文字可点，短简介点了不该有反馈
-    var truncated by remember(v.id) { mutableStateOf(false) }
     Text(
-        text = text,
+        text = cleanDescription(v.description).ifBlank { "暂无简介" },
         style = MaterialTheme.typography.bodyMedium,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        maxLines = if (expanded) Int.MAX_VALUE else 2,
-        overflow = TextOverflow.Ellipsis,
-        onTextLayout = { layout -> if (!expanded) truncated = layout.hasVisualOverflow },
-        // 空的 interactionSource + indication = null：点按/长按都不画浅灰水波纹，
-        // 文字本身就是可点区域，展开/收起靠内容变化反馈
-        modifier = modifier.clickable(
-            interactionSource = remember { MutableInteractionSource() },
-            indication = null,
-            enabled = expanded || truncated,
-        ) { expanded = !expanded },
+        modifier = modifier,
     )
 }
 
