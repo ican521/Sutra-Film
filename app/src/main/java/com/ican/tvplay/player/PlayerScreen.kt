@@ -3416,7 +3416,9 @@ private fun VideoMetaSection(
             .takeIf { it.isNotEmpty() }
             .orEmpty()
         val directorText = nameList(v.director)
-        val actorText = nameList(v.actor)
+        // 演员不做任何拆分/改标点：站源怎么写就怎么显示（源里常用空格或逗号混排，
+        // 强行统一分隔符反而会把名字切碎），只去掉首尾空白和「未知/无」这种空值
+        val actorText = v.actor.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
         val detailItems = buildList {
             if (v.year > 0) add(v.year.toString())
             regionText?.let { add(it) }
