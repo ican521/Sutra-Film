@@ -210,14 +210,14 @@ fun VideoCard(
                     )
                 }
 
-                // 海报内标题样式：底部 easeOut 渐变压暗 + 标题 / 副标题（无胶囊底）
-                // 横版宽卡（aspectRatio > 1，即 4:3）压暗到卡高 50% 归零，竖卡 40%
+                // 海报内标题样式：标题 / 副标题贴卡底
+                // 实验（临时）：底部 easeOut 压暗渐变整层去掉，只留文字贴底，待主人看效果后再决定恢复或改写
                 if (titleOverlay) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(posterCaptionScrim(span = if (aspectRatio > 1f) 0.5f else 0.4f)),
-                    )
+                    // Box(
+                    //     modifier = Modifier
+                    //         .fillMaxSize()
+                    //         .background(posterCaptionScrim(span = if (aspectRatio > 1f) 0.5f else 0.4f)),
+                    // )
                     PosterCaption(
                         title = video.title,
                         subtitle = tagLine,
