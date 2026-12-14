@@ -56,7 +56,8 @@ import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
-import com.ican.tvplay.ui.nav.bottomDestinations
+import com.ican.tvplay.ui.nav.bottomTabs
+import com.ican.tvplay.ui.nav.mainPagerPages
 import com.ican.tvplay.ui.nav.rememberNavigator
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.search.SearchHomeScreen
@@ -205,12 +206,14 @@ fun AppRoot() {
             appUpdate = AppUpdateChecker.check(currentVersion)
         }
 
-        // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动；
-        // 分页列表由底栏入口自定义开关决定（默认 首页/收藏/设置，可加 历史/记录）
-        val bottomPages = remember(bottomBarHistory, mergeRecords) {
-            bottomDestinations(bottomBarHistory, mergeRecords)
+        // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动。
+        // 页序固定不重排（首页0/收藏1/历史2/记录3/设置4，见 mainPagerPages），底栏入口开关
+        // 只改「可见 Tab 列表」（Tab 下标 ↔ 页码映射见 bottomTabs）：开关切换不改页码含义，
+        // 也就没有「同下标内容互换」「指示器初值越界」「滚动请求竞态」等联动问题
+        val tabPages = remember(bottomBarHistory, mergeRecords) {
+            bottomTabs(bottomBarHistory, mergeRecords)
         }
-        val pagerState = rememberPagerState(pageCount = { bottomPages.size })
+        val pagerState = rememberPagerState(pageCount = { mainPagerPages.size })
         val mainPagerState = rememberMainPagerState(pagerState)
         val haptic = LocalHapticFeedback.current
 
@@ -222,24 +225,6 @@ fun AppRoot() {
         val currentPage = pagerState.currentPage
         LaunchedEffect(currentPage) {
             mainPagerState.syncPage()
-        }
-
-        // 底栏入口变化（设置页开关切换 / 恢复备份重载）后，把当前页对齐到新列表中的「设置」：
-        // 开关只在设置页里改，切换瞬间正停留在设置页；首次组合跳过，避免启动时误跳页。
-        // 注意不能用 animateScrollToPage：页数刚变化时 pager 布局还是旧的（仍按旧页数测量），
-        // 滚动会按旧布局钳位、滚不到新下标（表现为底栏切不动、设置页点不进去）；
-        // requestScrollToPage 把滚动推迟到下一次 remeasure（拿到新页数布局后）再应用，无竞态。
-        // 应用后 currentPage 变化由上方 LaunchedEffect(currentPage)→syncPage 同步底栏指示器
-        var pagesRemapFirstRun by remember { androidx.compose.runtime.mutableStateOf(true) }
-        LaunchedEffect(bottomPages) {
-            if (pagesRemapFirstRun) {
-                pagesRemapFirstRun = false
-                return@LaunchedEffect
-            }
-            val settingsIndex = bottomPages.indexOfFirst { it.route == "settings" }
-            if (settingsIndex >= 0 && pagerState.currentPage != settingsIndex) {
-                pagerState.requestScrollToPage(settingsIndex)
-            }
         }
 
         // miuix 根 Scaffold（照搬 KernelSU MainActivity）：内部提供根级弹窗状态列表与默认弹窗宿主，
@@ -283,10 +268,12 @@ fun AppRoot() {
                         state = pagerState,
                         modifier = Modifier.fillMaxSize(),
                         userScrollEnabled = false,
-                        // 三个一级页面常驻组合：切 Tab 回来时不重建页面，不重播卡片动画、不重新加载
-                        beyondViewportPageCount = 2,
+                        // 五个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
+                        // 切 Tab 回来时不重建页面、不重播卡片动画；页序固定后任意 Tab 跳转
+                        //（如 设置页→收藏页相隔 3 页）也不会在滚动途中临时组合卡帧
+                        beyondViewportPageCount = 4,
                     ) { page ->
-                        when (bottomPages[page].route) {
+                        when (mainPagerPages[page].route) {
                             "home" -> HomeScreen(
                                 // 卡片点击对齐 OK猫 GridFragment：有 id 直接进详情/播放页（当前站源），
                                 // 只有 id 为空或 msearch: 前缀（源站没有真实条目）才退回聚合搜索兜底。
@@ -409,6 +396,9 @@ fun AppRoot() {
                 // 底栏距屏幕底部固定 16dp；系统导航栏更高时取导航栏高度，避免压住手势条/三键按键
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val bottomPadding = maxOf(Spacing.bottomBarBottom, navBottom)
+                // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
+                val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
+                    .coerceIn(0, tabPages.lastIndex)
                 FloatingBottomBar(
                     modifier = Modifier
                         .pointerInput(Unit) {
@@ -419,20 +409,21 @@ fun AppRoot() {
                             end = Spacing.bottomBarHorizontalInset,
                             bottom = bottomPadding,
                         ),
-                    selectedIndex = mainPagerState.selectedPage,
-                    onSelected = { index ->
+                    selectedIndex = currentTab,
+                    onSelected = { tab ->
                         // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
-                        if (index != mainPagerState.selectedPage) {
+                        if (tab != currentTab) {
                             haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
                         }
-                        mainPagerState.animateToPage(index)
+                        mainPagerState.animateToPage(tabPages[tab])
                     },
-                    tabsCount = bottomPages.size,
+                    tabsCount = tabPages.size,
                 ) { activateTab ->
-                    bottomPages.forEachIndexed { index, destination ->
+                    tabPages.forEachIndexed { tab, pageIndex ->
+                        val destination = mainPagerPages[pageIndex]
                         FloatingBottomBarItem(
-                            selected = mainPagerState.selectedPage == index,
-                            onClick = { activateTab(index) },
+                            selected = mainPagerState.selectedPage == pageIndex,
+                            onClick = { activateTab(tab) },
                             modifier = Modifier.defaultMinSize(minWidth = 76.dp),
                         ) {
                             // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
