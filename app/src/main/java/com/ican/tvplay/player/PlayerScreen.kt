@@ -3407,24 +3407,19 @@ private fun VideoMetaSection(
         // 演员不做任何拆分/改标点：站源怎么写就怎么显示（源里常用空格或逗号混排，
         // 强行统一分隔符反而会把名字切碎），只去掉首尾空白和「未知/无」这种空值
         val actorText = v.actor.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
+        // 站源不再单独占行，收进「年份·地区·类型」这一行并排在第一位
         val detailItems = buildList {
+            sourceText?.let { add(it) }
             if (v.year > 0) add(v.year.toString())
             regionText?.let { add(it) }
             categoryText?.let { add(it) }
         }
 
-        if (sourceText != null || remark.isNotBlank() || detailItems.isNotEmpty() ||
+        if (remark.isNotBlank() || detailItems.isNotEmpty() ||
             directorText.isNotBlank() || actorText.isNotBlank()
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
-                if (sourceText != null) {
-                    Text(
-                        text = sourceText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
-                // 第二行：更新备注（更新至第X集 / 已完结）紧跟站源
+                // 第一行：更新备注单独一行（更新至第X集 / 已完结）
                 if (remark.isNotBlank()) {
                     Text(
                         text = remark,
@@ -3432,6 +3427,7 @@ private fun VideoMetaSection(
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
                 }
+                // 第二行：站源 · 年份 · 地区 · 类型（站源排第一位，字段名都不显示）
                 if (detailItems.isNotEmpty()) {
                     Text(
                         text = detailItems.joinToString(" · "),
