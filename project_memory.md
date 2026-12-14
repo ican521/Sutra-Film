@@ -54,13 +54,9 @@
   布局口径：手机（窗口最小边 < 600dp）是「卡片 + 顶部胶囊 Tab 切三榜」，平板是「三栏并排」。
 
 
-- **卡片「类型 / 评分」来自豆瓣元数据，不用站源分类名**（`data/remote/DoubanSubjectSource.kt` + `ui/common/DoubanCardTypes.kt`）。
-  站源列表接口不带类型（玩偶哥哥、豆瓣榜源都只有 `categoryName` + `rating`），类型只在详情接口；
-  所以照熊猫的做法查豆瓣：主通道 `search/movie?q=&start=0&count=30`，兜底 `movie.douban.com/j/subject_suggest?q=`
-  → `rexxar/api/v2/movie/{id}` 取 genres / rating。请求头必须固定 iPhone Safari UA + `Referer: https://m.douban.com/movie/`
-  （缺 Referer 返回 400，okhttp UA 403，python UA 418）。**禁止改成并发批量请求**：实测 12 路并发全部 403，
-  且封的是 IP（等 75 秒仍未恢复），所以固定最多 3 路并行、请求起点间隔 ≥350ms、失败退避。
-  缓存：命中 24h、未命中 30min，落盘 `files/douban-cache.json`（启动时 `init` 读回，不联网）。
-  **卡片副标题仍是站源备注 `vod_remarks`**（「更新至第15集」/「HD」）—— 主人明确要求撤掉「类型副标题」的改动、
-  恢复原本的备注字段，不要再把它换成豆瓣类型；豆瓣结果只用于**封面右下角评分角标**（`VideoCard(scoreBadge = ...)`），
-  类型数据留在 `Match.genres` 里备查，不参与卡片副标题。
+- **卡片副标题就是站源备注 `vod_remarks`**（「更新至第15集」/「HD」这类），空则整行不显示；
+  **不显示类型、也不显示分类名**。「用豆瓣补类型」和「封面右下角豆瓣评分角标」两套方案已整条撤销（主人否决），
+  `DoubanSubjectSource` / `DoubanCardTypes` 已删除，不要再引入。
+  附带留档（将来真要接豆瓣时用得上）：主通道 `rexxar/api/v2/search/movie?q=&count=30`，兜底 `movie.douban.com/j/subject_suggest`
+  → `rexxar/api/v2/movie/{id}`；请求头必须 iPhone Safari UA + `Referer: https://m.douban.com/movie/`
+  （缺 Referer 400、okhttp UA 403、python UA 418）；**禁止并发**，实测 12 路并发全部 403 且按 IP 封禁、75 秒未恢复。

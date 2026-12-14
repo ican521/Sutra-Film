@@ -73,9 +73,8 @@ import top.yukonga.miuix.kmp.utils.pressable
  * @param showRating 是否显示右上角评分胶囊（跨站源搜索结果不显示）
  * @param topStartBadge 海报左上角胶囊文字（首页竖卡传年份、跨站源搜索结果传站源名）；null 不显示
  * @param topEndBadge 海报右上角胶囊文字；null 不显示（与 showRating 同一角位，不要同时传）
- * @param tagLine 副标题文字：titleOverlay 样式下是「类型」（如「动作 / 动画 / 奇幻」），
+ * @param tagLine 副标题文字：titleOverlay 样式下是海报外下方那一行（首页传站源备注，如「更新至第15集」），
  *                旧样式里是海报左下角标签（跨站源搜索结果传更新状态/备注）；null 不显示
- * @param scoreBadge 海报右下角评分胶囊（对齐熊猫TV：豆瓣评分贴在封面右下角）；null 不显示
  */
 @Composable
 fun VideoCard(
@@ -87,7 +86,6 @@ fun VideoCard(
     topStartBadge: String? = null,
     topEndBadge: String? = null,
     tagLine: String? = null,
-    scoreBadge: String? = null,
     /** 整卡宽高比：默认 5:7 竖版（卡片底部固定一行标题，海报高度已扣出标题行）；传 4:3 即「横过来的宽卡」 */
     aspectRatio: Float = 5f / 7f,
     /**
@@ -202,23 +200,6 @@ fun VideoCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
-
-                    // 右下角：豆瓣评分胶囊（对齐熊猫TV 卡片：评分压在封面右下角，与左上角年份对角）
-                    if (scoreBadge != null) {
-                        Text(
-                            text = scoreBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(Spacing.posterOverlayMargin)
-                                .background(PosterBadgeScrim, RoundedCornerShape(percent = 50))
-                                .padding(
-                                    horizontal = Spacing.posterBadgePaddingH,
-                                    vertical = Spacing.posterBadgePaddingV,
-                                ),
-                        )
                     }
 
                     // 右上角：评分胶囊

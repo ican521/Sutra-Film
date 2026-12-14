@@ -2005,14 +2005,6 @@ private fun VideoCardItem(
     modifier: Modifier = Modifier,
     wide: Boolean = false,
 ) {
-    // 豆瓣评分角标：卡片进入组合（真正可见）时才查一次，命中后这里自动重组出右下角分数
-    LaunchedEffect(video.title, video.year) {
-        com.ican.tvplay.ui.common.DoubanCardTypes.request(video.title, video.year)
-    }
-    val douban = com.ican.tvplay.ui.common.DoubanCardTypes.matchOf(video.title, video.year)
-    val scoreText = douban?.score
-        ?.takeIf { it > 0 }
-        ?.let { String.format(java.util.Locale.US, "%.1f", it) }
     com.ican.tvplay.ui.components.VideoCard(
         video = video,
         onClick = onClick,
@@ -2023,10 +2015,8 @@ private fun VideoCardItem(
         titleOverlay = true,
         // 右上角评分胶囊去掉：备注文字在标题下方那行
         showRating = false,
-        // 副标题恢复为站源备注（vod_remarks，如「更新至第15集」「HD」），空则不显示
+        // 副标题是站源备注（vod_remarks，如「更新至第15集」「HD」），空则不显示
         tagLine = video.rating.ifBlank { null },
-        // 右下角豆瓣评分（对齐熊猫TV：评分压封面右下角）
-        scoreBadge = if (wide) null else scoreText,
         // 左上角年份胶囊：只给 5:7 竖卡，4:3 横版宽卡保持原样不加
         topStartBadge = if (wide) null else video.year.takeIf { it > 0 }?.toString(),
     )
