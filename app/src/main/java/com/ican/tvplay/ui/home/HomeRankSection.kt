@@ -26,7 +26,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -89,7 +88,8 @@ private fun PhoneRankCard(
     val pillFill = MiuixTheme.colorScheme.surfaceContainerHigh
     val hairline = onSurface.copy(alpha = 0.08f)
     // 容器底色照熊猫 `.m-hero-side`（与平板 hero 侧栏同一配方）：
-    // surfaceContainer 底 + 顶部一层淡纸色渐变（45% 处收干）+ 1px 描边 + 大范围软阴影
+    // surfaceContainer 底 + 顶部一层淡纸色渐变（45% 处收干）+ 1px 描边。
+    // **不加阴影**：浅色模式下那圈灰晕很脏
     val shape = RoundedCornerShape(Spacing.corner)
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val sheen = if (dark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.02f)
@@ -97,7 +97,6 @@ private fun PhoneRankCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(elevation = 16.dp, shape = shape)
             .clip(shape)
             .background(MiuixTheme.colorScheme.surfaceContainer)
             .background(
@@ -228,23 +227,34 @@ private fun TabletRankColumns(
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    val hairline = onSurface.copy(alpha = 0.08f)
+    val shape = RoundedCornerShape(Spacing.corner)
+    // 平板榜单整体包一个描边框（把剧集榜/电影榜，无侧栏时连动漫榜一起包进来）：
+    // 只加 1px 描边 + 16dp 圆角 + 16dp 内边距，不加底色也不加阴影
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, hairline, shape)
+            .padding(Spacing.pageHorizontal),
     ) {
-        boards.forEach { board ->
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = board.title,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(8.dp))
-                board.items.forEachIndexed { index, item ->
-                    TabletRankRow(index, item, onItemClick)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            boards.forEach { board ->
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = board.title,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    board.items.forEachIndexed { index, item ->
+                        TabletRankRow(index, item, onItemClick)
+                    }
                 }
             }
         }

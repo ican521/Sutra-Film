@@ -53,8 +53,9 @@
   `Route.Search(片名)` 到跨站源搜索页现搜片源，不做「直达详情」。
   布局口径：手机（窗口最小边 < 600dp）是「卡片 + 顶部胶囊 Tab 切三榜」，平板是「三栏并排」。
   手机那张卡的容器底色照熊猫 `.m-hero-side`（与 hero 侧栏同一配方，别再改回 miuix `Card`）：
-  `shadow(16dp)` + `clip(16dp)` + `surfaceContainer` 底 + 顶部 3%(暗)/2%(亮) 纸色渐变到 45% +
-  `border(1dp, onSurface 8%)`。
+  `clip(16dp)` + `surfaceContainer` 底 + 顶部 3%(暗)/2%(亮) 纸色渐变到 45% + `border(1dp, onSurface 8%)`。
+  **两处都不加阴影**（浅色下 16dp 软阴影会在米色底上糊灰晕）。平板三榜整体套一个「1px 描边 + 16dp 圆角
+  + 16dp 内边距」的框，不加底色/阴影；侧栏内边距也是 16dp，标题下那条 1px 分割线上下各留 4dp 保持居中。
 - **首页顶部大横卡（hero 轮播，`data/remote/DoubanHeroSource.kt` + `ui/home/HomeHeroCarousel.kt`）**：
   数据全部豆瓣，**不从站源取图**：`tv_hot` 前 3 + `movie_latest` 前 2（电影用「最新」而非榜单页的
   `movie_real_time_hotest`，与熊猫 hero 一致）；横图另取 `movie/{id}/photos?count=8`，筛「宽 ≥ 600、
@@ -62,6 +63,7 @@
   实测剧集 id 也走同一接口）。参数照熊猫：7 秒自动切、手机 16:9 / 平板卡高 260dp、圆角 16dp、
   侧栏 260dp 且只在宽 ≥ 901dp 横屏出现（**侧栏固定放动漫榜**，被占用的那一榜从下方列表剔除，
   下方显示剧集榜 + 电影榜）、进度条 4dp 高 + 24dp 间距、文案手机 14dp / 平板 22·18dp。
+  hero 文案的左/下边距与右下进度条的视觉右/下边距统一用 16dp 项目常量（`Spacing.pageHorizontal`）。
   四条硬规则：① **没有数据也必须占位**（空海报纯底色，不画文字与进度条，列表不跳）；
   ② 横图失败**不**用首字色块兜底（hero 上彩色大字块比空着更难看），直接留空；
   ③ 自动切换由进度条驱动（`withFrameNanos` 累加），按住时进度与切页一起暂停，不引入独立计时器；

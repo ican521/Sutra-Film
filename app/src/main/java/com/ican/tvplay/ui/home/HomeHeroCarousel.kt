@@ -37,7 +37,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -218,9 +217,10 @@ private fun HeroPager(
             ) { item ->
                 Column(
                     modifier = Modifier.padding(
-                        start = if (wide) 22.dp else 14.dp,
-                        end = if (wide) 22.dp else 14.dp,
-                        bottom = if (wide) 18.dp else 14.dp,
+                        // 标题/副标题距卡片左边、下边统一用 16dp 项目常量
+                        start = Spacing.pageHorizontal,
+                        end = Spacing.pageHorizontal,
+                        bottom = Spacing.pageHorizontal,
                     ),
                 ) {
                     Text(
@@ -244,11 +244,16 @@ private fun HeroPager(
                 }
             }
 
-            // 右下进度条：5 根，命中区 24×20dp、视觉 4dp 高
+            // 右下进度条：5 根，命中区 24×20dp、视觉 4dp 高。
+            // 视觉条的右缘距卡片右边、下缘距卡片底边都按 16dp 项目常量：
+            // 每格宽 24dp 内含 3dp 横向留白 → end = 16 - 3；格高 20dp、条高 4dp 居中 → bottom = 16 - 8
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 6.dp, bottom = 2.dp),
+                    .padding(
+                        end = Spacing.pageHorizontal - 3.dp,
+                        bottom = Spacing.pageHorizontal - 8.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 items.forEachIndexed { index, _ ->
@@ -390,12 +395,12 @@ private fun HeroSideBoard(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
     val shape = RoundedCornerShape(Spacing.corner)
-    // 底色照熊猫 `.m-hero-side`：卡片底色 + 顶部一层 2.5% 纸色渐变（45% 处收干）+ 1px 描边 + 大范围软阴影
+    // 底色照熊猫 `.m-hero-side`：卡片底色 + 顶部一层纸色渐变（45% 处收干）+ 1px 描边。
+    // **不加阴影**：浅色模式下 16dp 软阴影会在米色底上糊出一圈灰晕
     val sheen = if (dark) Color.White.copy(alpha = 0.03f) else Color.Black.copy(alpha = 0.02f)
     val leaderColor = onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
-            .shadow(elevation = 16.dp, shape = shape)
             .clip(shape)
             .background(MiuixTheme.colorScheme.surfaceContainer)
             .background(
@@ -409,14 +414,15 @@ private fun HeroSideBoard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(Spacing.pageHorizontal),
         ) {
-            // 头部：最小 28dp，下边距 8dp，底部一条极细分割线（熊猫 .m-hero-side__head）
+            // 头部：最小 24dp，下边距 4dp，底部一条极细分割线（熊猫 .m-hero-side__head）。
+            // 线上下各留 4dp（列表顶部 4dp 由下面的 Column 负责），让它在「标题底 → 列表顶」中间
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 28.dp)
-                    .padding(bottom = 8.dp)
+                    .heightIn(min = 24.dp)
+                    .padding(bottom = 4.dp)
                     .drawBehind {
                         val y = size.height - 0.5.dp.toPx()
                         drawLine(
@@ -437,7 +443,11 @@ private fun HeroSideBoard(
                 )
             }
             // 5 行平均吃掉剩余高度：固定 260dp 的卡里不留底部大片空白
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 4.dp),
+            ) {
                 board.items.take(5).forEachIndexed { index, item ->
                     Row(
                         modifier = Modifier
