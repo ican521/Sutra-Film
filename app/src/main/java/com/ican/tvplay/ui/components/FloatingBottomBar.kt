@@ -190,8 +190,10 @@ fun FloatingBottomBar(
     // 指示器：浅/深色统一用主题色 15% 透明（浅色叠在白底上约等于原 #E1ECFE 的观感，且跟随色板）
     val plainIndicatorColor = accentColor.copy(alpha = 0.15f)
 
-    // 玻璃生效的前提：开关打开 + 拿到了内容层 backdrop
+    // 模糊生效的前提：开关打开 + 拿到了内容层 backdrop
     val activeBackdrop: Backdrop? = if (blurEnabled) backdrop else null
+    // 液态玻璃是「模糊之上」的叠加：两个都开时底栏走玻璃指示器；只开模糊时指示器仍是原来的主题色块
+    val glassActive = activeBackdrop != null && glassEnabled
     // 模糊时胶囊要让背景透上来，底色压到半透明
     val containerColor = if (activeBackdrop != null) {
         opaqueContainerColor.copy(alpha = 0.45f)
@@ -355,7 +357,7 @@ fun FloatingBottomBar(
                 // 两块互不重叠，既不会叠色黑边，分界线也跟随胶囊曲边，不会出现竖直直切。
                 // 玻璃态不需要这层裁切：指示器是独立的玻璃胶囊，靠 backdrop 叠上来。
                 .then(
-                    if (activeBackdrop != null) {
+                    if (glassActive) {
                         Modifier
                     } else {
                         Modifier.drawWithContent {
@@ -391,10 +393,11 @@ fun FloatingBottomBar(
             }
         }
 
-        // 玻璃态：把同一份 tab 内容再画一份到独立图层（不可见），供指示器胶囊折射采样
-        if (activeBackdrop != null) {
+        // 玻璃态：把同一份 tab 内容再画一份到独立图层（不可见），供指示器胶囊折射采样。
+        // 这份副本保持原尺寸（1f）：底栏不做按压缩放，放大成 1.2 会被看成「一直按着」
+        if (glassActive) {
             CompositionLocalProvider(
-                LocalFloatingBottomBarTabScale provides { 1.2f },
+                LocalFloatingBottomBarTabScale provides { 1f },
                 LocalContentColor provides accentColor,
             ) {
                 Row(
@@ -413,7 +416,7 @@ fun FloatingBottomBar(
 
         if (tabWidthPx > 0f) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
-            if (activeBackdrop != null) {
+            if (glassActive) {
                 Box(
                     Modifier
                         .padding(horizontal = Spacing.bottomBarInnerPadding)
