@@ -1378,7 +1378,7 @@ fun PlayerScreen(
             else -> {
                 openingMs = prog.positionMs
                 saveProgress()
-                toastMsg("已标记片头 ${formatMs(prog.positionMs)}")
+                // 标记成功不再弹 toast（主人要求），保留上面的未就绪/超限提示
             }
         }
     }
@@ -1397,7 +1397,7 @@ fun PlayerScreen(
             else -> {
                 endingMs = remain
                 saveProgress()
-                toastMsg("已标记片尾 ${formatMs(remain)}")
+                // 标记成功不再弹 toast（主人要求），保留上面的未就绪/超限提示
             }
         }
     }
