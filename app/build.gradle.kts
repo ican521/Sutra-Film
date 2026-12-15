@@ -112,6 +112,8 @@ android {
         // miuix-nav 字节码为 JVM 21（与 KernelSU 一致），target 必须对齐
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
+        // jupnp（投屏）依赖 Java 8+ API，minSdk 24 下必须脱糖；蜂米同样开启
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlin {
@@ -206,5 +208,11 @@ dependencies {
 
     // 关联 baselineprofile 模块：让 :app:generateBaselineProfile 找到生成用例
     baselineProfile(project(":baselineprofile"))
+
+    // 投屏：蜂米同款 jupnp（UPnP 发现 + AVTransport 控制），配套脱糖运行时
+    implementation(libs.jupnp)
+    implementation(libs.jupnp.android)
+    implementation(libs.jupnp.support)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
 }
 

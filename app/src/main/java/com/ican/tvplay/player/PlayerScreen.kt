@@ -223,6 +223,8 @@ import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.player.core.SubItem
 import com.ican.tvplay.player.core.SubtitleStyle
 import com.ican.tvplay.player.core.MediaItemFactory
+import com.ican.tvplay.player.cast.CastSheet
+import com.ican.tvplay.player.cast.CastVideo
 import com.ican.tvplay.ui.appContainer
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
@@ -438,6 +440,9 @@ fun PlayerScreen(
     var portraitZoomToken by remember { mutableIntStateOf(0) }
     // 字幕设置侧边栏：根级渲染，保证竖屏/全屏/横屏都能全高覆盖
     var showSubtitleSettings by remember { mutableStateOf(false) }
+    // 投屏设备弹窗 + 本次要投的内容（打开弹窗那一刻的快照：地址/进度/片名）
+    var showCast by remember { mutableStateOf(false) }
+    var castTarget by remember { mutableStateOf<CastVideo?>(null) }
     // 横屏小窗↔全屏放大/缩回动画进行中：期间只渲染纯视频，不挂任何覆盖层
     var landZooming by remember { mutableStateOf(false) }
     // 缩放会话令牌：每次进入/退出全屏自增，作为收敛监听 LaunchedEffect 的 key，
@@ -2325,6 +2330,25 @@ fun PlayerScreen(
                 )
             }
         }
+        // 投屏入口（小窗顶栏右侧 / 全屏顶栏 info 左侧共用）：
+        // 与返回钮一样**常驻**——一进播放页就显示，不管有没有可投内容；
+        // 起播前/磁力源/解析失败时点它拿不到地址，只是什么都不做。
+        val castEntry: () -> Unit = {
+            val info = Players.externalPlayInfo()
+            if (info != null) {
+                castTarget = CastVideo(
+                    // 片名 + 当前集标题（蜂米投屏元数据用的就是 mediaTitle）
+                    name = listOf(
+                        info.title,
+                        cleanEpisodeTitle(lineEpisodes.getOrNull(episodeIndex)?.title.orEmpty()),
+                    ).filter { it.isNotBlank() }.joinToString(" ").ifBlank { "投屏" },
+                    url = info.url,
+                    position = info.positionMs,
+                    headers = info.headers,
+                )
+                showCast = true
+            }
+        }
         // 诊断日志：仅 debug 构建保留（release 自动剔除）
         val branchName = when {
             inPip -> "pip"
@@ -2455,6 +2479,7 @@ fun PlayerScreen(
                 onQualityChange = requestQualityChange,
                 onSeekDragChange = { seekDragging = it },
                 blockedMessage = btBlockedMsg,
+                onCast = castEntry,
             )
         } else {
         // 竖屏手机 / 退全屏旋转过渡期：统一竖屏布局
@@ -2541,6 +2566,7 @@ fun PlayerScreen(
             onOpenSubtitleSettings = { controlsVisible = false; showSubtitleSettings = true },
             onAddSubtitle = { launchSubtitlePicker() },
             blockedMessage = btBlockedMsg,
+            onCast = castEntry,
         )
         }
         }
@@ -2552,6 +2578,20 @@ fun PlayerScreen(
                 onDismiss = { showSubtitleSettings = false },
             )
         }
+
+        // 投屏设备弹窗：底部呼出，全屏时强制深色档（与其它播放页弹窗一致）
+        CastSheet(
+            show = showCast,
+            forceDark = renderFullscreen,
+            video = castTarget,
+            onDismiss = { showCast = false },
+            onCasted = { device ->
+                showCast = false
+                // 蜂米 onCasted：投放成功就停掉本机播放，交给电视继续
+                Players.pause()
+                toastMsg("已投屏到 ${device.name}")
+            },
+        )
     }
 }
 
@@ -2597,6 +2637,8 @@ private fun PortraitPlayLayout(
     onAddSubtitle: () -> Unit,
     /** 非空时代表当前源是磁力/BT 地址（播不了），预览区画提示文案 */
     blockedMessage: String? = null,
+    /** 投屏入口（null = 没有可投内容，小窗顶栏不显示投屏钮） */
+    onCast: (() -> Unit)? = null,
 ) {
     var showSpeed by remember { mutableStateOf(false) }
     var showScale by remember { mutableStateOf(false) }
@@ -2651,6 +2693,7 @@ private fun PortraitPlayLayout(
             onTogglePlay = onTogglePlay,
             onEnterFullscreen = onEnterFullscreen,
             onSeekDragChange = onSeekDragChange,
+            onCast = onCast,
         )
     }
 
@@ -2899,6 +2942,8 @@ private fun LandscapePlayLayout(
     onSeekDragChange: (Boolean) -> Unit,
     /** 非空时代表当前源是磁力/BT 地址（播不了），预览区画提示文案 */
     blockedMessage: String? = null,
+    /** 投屏入口（null = 没有可投内容，小窗顶栏不显示投屏钮） */
+    onCast: (() -> Unit)? = null,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         // 播放器覆盖层：与底层常驻 PlayerView 同位同尺寸（尺寸由根 AndroidView 动画值驱动）
@@ -2941,6 +2986,7 @@ private fun LandscapePlayLayout(
             onTogglePlay = onTogglePlay,
             onEnterFullscreen = onEnterFullscreen,
             onSeekDragChange = onSeekDragChange,
+            onCast = onCast,
         )
 
         // 右侧信息列：锚在视频右缘，宽度固定（小窗时的剩余宽度），随放大向右滑出屏幕
@@ -3115,6 +3161,8 @@ private fun PreviewPlayerArea(
     onTogglePlay: () -> Unit,
     onEnterFullscreen: () -> Unit,
     onSeekDragChange: (Boolean) -> Unit,
+    // 投屏入口：null = 当前没有可投内容（未起播/磁力源），按钮不显示
+    onCast: (() -> Unit)? = null,
 ) {
     Box(
         modifier = modifier.pointerInput(locked) {
@@ -3273,6 +3321,18 @@ private fun PreviewPlayerArea(
                         pressColor = Color.White,
                         onClick = { onBack() },
                     )
+                    Spacer(modifier = Modifier.weight(1f))
+                    // 投屏（fongmi view_control_vod 顶栏右侧 cast）：图标用蜂米 ic_control_cast，
+                    // 与返回键同为 48dp 纯图标、无底色；常驻显示，没有可投内容时点了不动作
+                    onCast?.let { cast ->
+                        PlainTopBtn(
+                            icon = AppIcons.Cast,
+                            desc = "投屏",
+                            pressEffect = true,
+                            pressColor = Color.White,
+                            onClick = cast,
+                        )
+                    }
                 }
 
                 // 中部不再有上集/播放暂停/下集：播放暂停缩为 32dp 钮移到片头左侧，
@@ -4190,6 +4250,8 @@ private fun FullscreenPlayLayout(
     onOpenSubtitleSettings: () -> Unit,
     onAddSubtitle: () -> Unit,
     subtitleSettingsOpen: Boolean,
+    /** 投屏入口（null = 没有可投内容，顶栏不显示投屏钮） */
+    onCast: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -4514,6 +4576,13 @@ private fun FullscreenPlayLayout(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     )
+                    // 投屏按钮（fongmi view_control_vod 顶栏右侧：cast 在 info 左边），与返回键一样常驻
+                    onCast?.let { cast ->
+                        PlainTopBtn(AppIcons.Cast, "投屏") {
+                            cast()
+                            onControlInteract()
+                        }
+                    }
                     // 视频信息按钮（圆圈 i，仿当贝播放页右上角）：点击展开/收起下方编码参数面板
                     PlainTopBtn(AppIcons.Info, "视频信息") {
                         showVideoInfo = !showVideoInfo

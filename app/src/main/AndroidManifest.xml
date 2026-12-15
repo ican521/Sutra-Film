@@ -13,6 +13,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- 投屏（DLNA）：SSDP 组播搜索需要 Wi-Fi 状态与组播锁，蜂米同样声明；
+         Android 17+（SDK 37）访问局域网要 ACCESS_LOCAL_NETWORK，运行时申请 -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.OPEN_DOCUMENT" />
@@ -92,6 +98,11 @@
             android:name=".player.core.PlaybackService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <!-- 投屏：jupnp 控制点服务（蜂米 DLNACastService 同款），只做局域网搜索与 AVTransport 投放 -->
+        <service
+            android:name=".player.cast.CastUpnpService"
+            android:exported="false" />
     </application>
 
 </manifest>

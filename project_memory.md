@@ -2,6 +2,30 @@
 
 ## Hard Constraints（不可回退的设计决定）
 
+- **投屏（DLNA）严格照风米实现：jupnp + 脱糖，不换自研 SSDP**
+  （主人 2026-12-15 明确选「严格按照蜂米的来」，别再改成手写 SSDP/SOAP）
+  - 依赖：`org.jupnp:org.jupnp / org.jupnp.android / org.jupnp.support` **3.0.6**（与蜂米同版本），
+    并开启 `isCoreLibraryDesugaringEnabled = true` + `desugar_jdk_libs_nio 2.1.5`（蜂米同样开）。
+    这条是**全项目构建配置改动**，删依赖前先想清楚 jupnp 在 minSdk 24 下的 Java 8 API 依赖。
+  - 代码全部在 `player/cast/`：
+    `CastVideo`（片名/地址/进度/请求头，`resolved()` 把 127.0.0.1 换成本机局域网 IP）、
+    `CastDevice`、`CastUpnpService`（= 蜂米 DLNACastService）、`CastUpnpConfiguration`
+    （= DLNAServiceConfiguration，只广播 AVTransport）、`OkHttpUpnpStreamClient`、
+    `SocketUpnpStreamServer`、`DlnaCastManager`（= DLNACastManager，设备发现）、
+    `DlnaCast`（= DLNACast，SetAVTransportURI → Play → Seek）、`CastManager`（界面门面）、
+    `CastSheet`（= CastDialog/DeviceDialog 的 Compose 版弹窗）。
+  - 入口两处，图标是蜂米 `ic_control_cast`（已内置 `AppIcons.Cast`）：
+    ① 预览小窗控制层顶栏右端（`PreviewPlayerArea`，竖屏/横屏小窗共用）；
+    ② 全屏控制栏顶栏 **info 左侧**（蜂米 `view_control_vod.xml` 的 cast→info 顺序）。
+    `onCast == null` 时两颗按钮都不出现（未起播/磁力源/解析失败不给入口）。
+  - 投放成功的行为照蜂米 `onCasted`：关弹窗 → 本机 `Players.pause()` → toast「已投屏到 XX」。
+  - 权限：`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE`，另加 `ACCESS_LOCAL_NETWORK`
+    （SDK 37 起访问局域网要运行时授权，`CastSheet` 里按蜂米 `requestLocalNetwork` 的门禁申请）。
+  - release 混淆必须整包 keep `org.jupnp.**`（见 `proguard-rules.pro`）。
+  - 已知未覆盖：本地文件地址投不出去（本项目 `LocalProxyServer` 没有 `/file` 路由，
+    蜂米那边靠 `Server.get()` 的 file 路由兜底）；局域网里只有本 App 的「App 设备互投」也没抄，
+    只做 DLNA 渲染器（电视/盒子）。
+
 - **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
   - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，
     摘要行说明「与另一项互斥，先关掉它才能打开」；仓库层 `setMergeRecords` / `setBottomBarHistory`

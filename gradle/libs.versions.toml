@@ -20,6 +20,10 @@ nanohttpd = "2.3.1"
 hiddenapibypass = "6.1"
 benchmark = "1.5.0"
 profileinstaller = "1.4.1"
+# 投屏：蜂米同款 jupnp 全家桶（UPnP 设备发现 + AVTransport 投放），版本对齐蜂米 3.0.6
+jupnp = "3.0.6"
+# jupnp 需要 Java 8+ API 脱糖（蜂米同样开了 coreLibraryDesugaring，版本对齐 2.1.5 nio 变体）
+desugar = "2.1.5"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -67,6 +71,11 @@ okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhtt
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 nanohttpd = { group = "org.nanohttpd", name = "nanohttpd", version.ref = "nanohttpd" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
+# 投屏：蜂米 app/build.gradle 的 jupnp 三件套（core / android / support）
+jupnp = { group = "org.jupnp", name = "org.jupnp", version.ref = "jupnp" }
+jupnp-android = { group = "org.jupnp", name = "org.jupnp.android", version.ref = "jupnp" }
+jupnp-support = { group = "org.jupnp", name = "org.jupnp.support", version.ref = "jupnp" }
+desugar-jdk-libs-nio = { group = "com.android.tools", name = "desugar_jdk_libs_nio", version.ref = "desugar" }
 androidx-benchmark-macro-junit4 = { group = "androidx.benchmark", name = "benchmark-macro-junit4", version.ref = "benchmark" }
 
 [plugins]

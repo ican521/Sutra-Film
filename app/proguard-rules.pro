@@ -21,3 +21,13 @@
 -dontwarn androidx.media3.exoplayer.hls.**
 -dontwarn androidx.media3.exoplayer.dash.**
 -dontwarn androidx.media3.exoplayer.smoothstreaming.**
+
+# 投屏（jupnp）：设备描述/服务描述靠反射实例化 org.jupnp.support 里的模型类，
+# R8 看不到引用会整包裁掉，release 必须整体 keep（蜂米同样是整包保留）
+-keep class org.jupnp.** { *; }
+-dontwarn org.jupnp.**
+-keep class org.slf4j.** { *; }
+-dontwarn org.slf4j.**
+# jupnp android 模块的 XML 解析依赖 kxml（Android 自带），编译期类不在 devices 上
+-dontwarn org.kxml2.**
+-dontwarn org.xmlpull.**
