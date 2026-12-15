@@ -50,9 +50,9 @@ import com.ican.tvplay.ui.collection.HistoryScreen
 import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
+import com.ican.tvplay.ui.components.BarBlurHost
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
-import com.ican.tvplay.ui.components.LocalBarBlurBackdrop
-import com.ican.tvplay.ui.components.rememberBarBlurBackdrop
+import com.ican.tvplay.ui.components.LocalBarBlurEnabled
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
@@ -71,6 +71,10 @@ import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -138,9 +142,19 @@ fun AppRoot() {
         // miuix-nav 导航（照搬 KernelSU MainActivity：NavDisplay + 圆角裁剪 + 边缘滑动返回）
         val navigator = rememberNavigator(Route.Main)
 
-        // 顶栏/底栏模糊的内容层：开关关或系统不支持（Android 12 以下）时为 null，
-        // 整条链路退化成原来的不透明栏，一点副作用都没有
-        val barBlurBackdrop = rememberBarBlurBackdrop(blurEnabled)
+        // 底栏（悬浮胶囊）的采样层：只登记在一级页面的 Pager 上，一份到底。
+        // 不能和页面顶栏共用同一份 LayerBackdrop —— 一个 backdrop 同一时刻只能被一个
+        // layerBackdrop 修饰符登记，多页面同时登记会互相顶掉，表现为底栏整块变透明。
+        // 所以这里单独一份给底栏，页面顶栏各用 BarBlurHost 里自己的那份。
+        val bottomBarBackdrop: LayerBackdrop? = if (blurEnabled && isRuntimeShaderSupported()) {
+            val surfaceForBackdrop = MiuixTheme.colorScheme.surface
+            rememberLayerBackdrop {
+                drawRect(surfaceForBackdrop)
+                drawContent()
+            }
+        } else {
+            null
+        }
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
@@ -179,7 +193,7 @@ fun AppRoot() {
         // 不提供则深色模式下导入配置弹窗输入文字为黑色
         CompositionLocalProvider(
             LocalContentColor provides MiuixTheme.colorScheme.onBackground,
-            LocalBarBlurBackdrop provides barBlurBackdrop,
+            LocalBarBlurEnabled provides blurEnabled,
         ) {
 
         // 通知栏点击 → 恢复播放页（后台续播场景）：播放页是独立 Activity，直接启动
@@ -275,13 +289,23 @@ fun AppRoot() {
                     }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // 底栏胶囊采样这一层：登记在 Pager 上，四个 Tab 共用一份内容层
+                            .then(
+                                if (bottomBarBackdrop != null) {
+                                    Modifier.layerBackdrop(bottomBarBackdrop)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         userScrollEnabled = false,
                         // 四个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
                         // 切 Tab 回来时不重建页面、不重播卡片动画；页序固定后任意 Tab 跳转
                         //（如 设置页→收藏页相隔 2 页）也不会在滚动途中临时组合卡帧
                         beyondViewportPageCount = 4,
                     ) { page ->
+                        BarBlurHost {
                         when (mainPagerPages[page].route) {
                             "home" -> HomeScreen(
                                 // 卡片点击对齐 OK猫 GridFragment：有 id 直接进详情/播放页（当前站源），
@@ -337,59 +361,74 @@ fun AppRoot() {
                                 onBack = { mainPagerState.animateToPage(0) },
                             )
                         }
+                        }
                     }
                 }
                 entry<Route.Personalization>(swipeDismiss = NavSwipeDirection.None) {
-                    PersonalizationScreen(
-                        onBack = { navigator.pop() },
-                        onColorPaletteClick = { navigator.push(Route.ColorPalette) },
-                    )
+                    BarBlurHost {
+                        PersonalizationScreen(
+                            onBack = { navigator.pop() },
+                            onColorPaletteClick = { navigator.push(Route.ColorPalette) },
+                        )
+                    }
                 }
                 entry<Route.ColorPalette>(swipeDismiss = NavSwipeDirection.None) {
-                    ColorPaletteScreen(onBack = { navigator.pop() })
+                    BarBlurHost {
+                        ColorPaletteScreen(onBack = { navigator.pop() })
+                    }
                 }
                 entry<Route.PlaybackSettings>(swipeDismiss = NavSwipeDirection.None) {
-                    PlaybackSettingsScreen(onBack = { navigator.pop() })
+                    BarBlurHost {
+                        PlaybackSettingsScreen(onBack = { navigator.pop() })
+                    }
                 }
                 entry<Route.Search>(swipeDismiss = NavSwipeDirection.None) { key ->
-                    SearchHomeScreen(
-                        initialQuery = key.initialQuery,
-                        onBack = { navigator.pop() },
-                        onPlay = { videoId, episodeIndex, flag, preInit ->
-                            openPlayer(videoId, episodeIndex, flag, preInit)
-                        },
-                    )
+                    BarBlurHost {
+                        SearchHomeScreen(
+                            initialQuery = key.initialQuery,
+                            onBack = { navigator.pop() },
+                            onPlay = { videoId, episodeIndex, flag, preInit ->
+                                openPlayer(videoId, episodeIndex, flag, preInit)
+                            },
+                        )
+                    }
                 }
                 entry<Route.History>(swipeDismiss = NavSwipeDirection.None) {
-                    HistoryScreen(
-                        onPlay = { videoId, episodeIndex, flag, preInit ->
-                            // 历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                            if (guardConfig()) {
-                                openPlayer(videoId, episodeIndex, flag, preInit)
-                            }
-                        },
-                        onBack = { navigator.pop() },
-                    )
+                    BarBlurHost {
+                        HistoryScreen(
+                            onPlay = { videoId, episodeIndex, flag, preInit ->
+                                // 历史记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                if (guardConfig()) {
+                                    openPlayer(videoId, episodeIndex, flag, preInit)
+                                }
+                            },
+                            onBack = { navigator.pop() },
+                        )
+                    }
                 }
                 entry<Route.Updates>(swipeDismiss = NavSwipeDirection.None) {
-                    UpdateScreen(
-                        onPlay = { videoId, episodeIndex, flag, preInit ->
-                            // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                            if (guardConfig()) {
-                                openPlayer(
-                                    videoId, episodeIndex, flag, preInit,
-                                    forceStart = true,
-                                )
-                            }
-                        },
-                        onBack = { navigator.pop() },
-                        onScheduleClick = { navigator.push(Route.UpdateSchedule) },
-                    )
+                    BarBlurHost {
+                        UpdateScreen(
+                            onPlay = { videoId, episodeIndex, flag, preInit ->
+                                // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                if (guardConfig()) {
+                                    openPlayer(
+                                        videoId, episodeIndex, flag, preInit,
+                                        forceStart = true,
+                                    )
+                                }
+                            },
+                            onBack = { navigator.pop() },
+                            onScheduleClick = { navigator.push(Route.UpdateSchedule) },
+                        )
+                    }
                 }
                 entry<Route.UpdateSchedule>(swipeDismiss = NavSwipeDirection.None) {
-                    com.ican.tvplay.collection.UpdateScheduleScreen(
-                        onBack = { navigator.pop() },
-                    )
+                    BarBlurHost {
+                        com.ican.tvplay.collection.UpdateScheduleScreen(
+                            onBack = { navigator.pop() },
+                        )
+                    }
                 }
             }
 
@@ -427,7 +466,7 @@ fun AppRoot() {
                         mainPagerState.animateToPage(tabPages[tab])
                     },
                     tabsCount = tabPages.size,
-                    backdrop = barBlurBackdrop,
+                    backdrop = bottomBarBackdrop,
                     blurEnabled = blurEnabled,
                     glassEnabled = glassEnabled,
                 ) { activateTab ->

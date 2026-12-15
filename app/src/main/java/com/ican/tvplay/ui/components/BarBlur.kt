@@ -3,6 +3,7 @@ package com.ican.tvplay.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 页面与顶栏保持原样，一点副作用都没有。
  */
 val LocalBarBlurBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
+
+/** 模糊开关本身（页面级 backdrop 需要它决定是否创建图层）。 */
+val LocalBarBlurEnabled = staticCompositionLocalOf { false }
+
+/**
+ * 页面级毛玻璃宿主：给每个页面**自己一份** backdrop，页面内容用 [barBackdropLayer] 登记、
+ * 顶栏用 [barBlurBackground] 采样。
+ *
+ * 为什么不用全局一份：一个 `LayerBackdrop` 同一时刻只能被一个 `layerBackdrop` 修饰符登记。
+ * 一级页面 4 个 Tab 常驻组合、二级页 push 时上一页仍在组合里，共用一份会互相顶掉，
+ * 结果是采样不到内容、栏直接变透明（踩过）。每页一份互不干扰。
+ */
+@Composable
+fun BarBlurHost(content: @Composable () -> Unit) {
+    val backdrop = rememberBarBlurBackdrop(LocalBarBlurEnabled.current)
+    CompositionLocalProvider(LocalBarBlurBackdrop provides backdrop) {
+        content()
+    }
+}
 
 @Composable
 fun rememberBarBlurBackdrop(enabled: Boolean): LayerBackdrop? {

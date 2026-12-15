@@ -13,11 +13,15 @@
     主题色与「历史按钮移到底栏」也挪进了这一页，设置页只留一行入口，别再往设置页塞外观开关。
   - 模糊 = 顶栏毛玻璃 + 底栏胶囊半透明；液态玻璃 = 底栏胶囊与指示器的折射/色散/高光，**依赖模糊**
     （`blurEnabled == false` 时玻璃开关置灰，代码里也直接退化成不透明胶囊）。
-  - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurBackdrop` / `rememberBarBlurBackdrop` /
-    `barBackdropLayer()` / `barBlurBackground()`）＋ `ui/components/liquid/*`（Lens / InnerShadow /
-    CombinedBackdrop / Vibrancy，照搬 KernelSU manager）。
-    页面内容要挂 `.barBackdropLayer()`、顶栏底色用 `.barBlurBackground(barColor)`，两者必须成对出现，
-    否则顶栏会因为采样不到内容而画不出底色。
+  - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurEnabled` / `LocalBarBlurBackdrop` /
+    `rememberBarBlurBackdrop` / `BarBlurHost` / `barBackdropLayer()` / `barBlurBackground()`）
+    ＋ `ui/components/liquid/*`（Lens / InnerShadow / CombinedBackdrop / Vibrancy，照搬 KernelSU manager）。
+  - **一个 `LayerBackdrop` 同一时刻只能被一个 `layerBackdrop` 修饰符登记**，多页面同时登记会互相顶掉，
+    采样不到内容 → 栏整块变透明（踩过：底栏全透明）。所以分了两种用法：
+    - 底栏胶囊：`AppRoot` 里一份 `bottomBarBackdrop`，只登记在一级页面 `HorizontalPager` 上；
+    - 页面顶栏：每个页面用 `BarBlurHost { ... }` 各给一份自己的 backdrop（`AppRoot` 的每个
+      `entry<Route.*>` 与 Pager 每页都套了 `BarBlurHost`），页面内容挂 `.barBackdropLayer()`、
+      顶栏底色用 `.barBlurBackground(barColor)`，两者必须成对出现。
   - 系统门槛：`isRuntimeShaderSupported()`（Android 13 及以上），低版本整条链路自动退化为原视觉。
   - 首页顶栏没接（`HomeScreen` 悬浮搜索区的内容不从其下方穿过，毛玻璃无可采样内容，保持纯色）。
 
