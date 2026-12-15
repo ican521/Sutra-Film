@@ -2390,18 +2390,19 @@ fun PlayerScreen(
             onMarkEnding = { markEnding() },
             onClearOpening = {
                 openingMs = 0
-                toastMsg("已清除片头标记")
+                // 清除标记不弹 toast（主人要求）
                 saveProgress()
             },
             onClearEnding = {
                 endingMs = 0
-                toastMsg("已清除片尾标记")
+                // 清除标记不弹 toast（主人要求）
                 saveProgress()
             },
             onSeekDragChange = { seekDragging = it },
             onOpenSubtitleSettings = { controlsVisible = false; showSubtitleSettings = true },
             onAddSubtitle = { launchSubtitlePicker() },
             subtitleSettingsOpen = showSubtitleSettings,
+            onCast = castEntry,
         )
         }
         // 进全屏旋转过渡期：仅黑底，不渲染任何非全屏布局（白底信息流会露出来）
