@@ -49,6 +49,14 @@
     chip 才能滑到弹窗最左/最右边缘。
   - 维度标题（「类型」「地区」等）保留 `dialogContentMargin` 缩进，与弹窗正文对齐；标题本身不贴边。
 
+- **更新弹窗的「更新内容」必须完整显示，不做字数与条数截断**（2026-12-15 主人指定）
+  - 数据层 `AppUpdateChecker.parseNotes` 不再有 `MAX_NOTE_CHARS` 截断与 `MAX_NOTES` 的 `take(8)`：
+    Release 里写多长、多少条都原样保留（别再加回来）。
+  - 显示层 `MiuixUpdateDialog` 的清单区限高**不写死固定 dp**，按 `LocalWindowInfo.containerDpSize.height * 0.42`
+    夹在 `200dp ~ 560dp`：固定 260dp 在平板上浪费空间、系统大字号下能看到的条目太少。
+  - 长清单靠清单区内部 `verticalScroll` 查看，按钮区始终留在屏幕内（这层限高的唯一目的就是保住按钮可点）。
+  - 验收口径：条目全在、长句自然折行且句尾无「…」、可滑到最后一条、「跳过 / 更新」始终可点。
+
 - **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
   - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，
     摘要行说明「与另一项互斥，先关掉它才能打开」；仓库层 `setMergeRecords` / `setBottomBarHistory`
