@@ -11,8 +11,15 @@
 - **个性化外观两开关：顶栏/底栏模糊 + 底栏液态玻璃（都默认关，关掉时视觉与加入前完全一致）**
   - 开关都在「设置 → 个性化定制」（`settings/PersonalizationScreen.kt`，`Route.Personalization`）；
     主题色与「历史按钮移到底栏」也挪进了这一页，设置页只留一行入口，别再往设置页塞外观开关。
-  - 模糊 = 顶栏毛玻璃 + 底栏胶囊半透明；液态玻璃 = 底栏胶囊与指示器的折射/色散/高光，**依赖模糊**
-    （`blurEnabled == false` 时玻璃开关置灰，代码里也直接退化成不透明胶囊）。
+  - **液态玻璃的所有液态参数必须乘 `dampedDragAnimation.pressProgress`**（照搬 KernelSU）：
+    折射 `lens(10dp×p, 14dp×p, depthEffect, CA 0.5)`、边缘高光 `alpha = p`、内阴影 `8dp×p / alpha p`、
+    按下时胶囊 `lerp(1, 1+16dp/宽, p)`、指示器 `scaleX/scaleY` + 速度挤压、tab 内容 `lerp(1, 1.2, p)`。
+    静止时 `p = 0` → 指示器只是「浅色黑 10% / 深色白 10%」一层平涂。**不要把 p 写死成 1**，
+    那样就是「一直按住」的一帧被冻住（踩过）。因此 `pressFeedbackEnabled = glassActive`：
+    关掉液态玻璃时保持无缩放，开着才吃按压。
+  - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
+    指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
+  - 高光光源跟随重力（`rememberDeviceTilt`，3° 量化）：胶囊 `-45°`、指示器 `+90°`。
   - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurEnabled` / `LocalBarBlurBackdrop` /
     `rememberBarBlurBackdrop` / `BarBlurHost` / `barBackdropLayer()` / `barBlurBackground()`）
     ＋ `ui/components/liquid/*`（Lens / InnerShadow / CombinedBackdrop / Vibrancy，照搬 KernelSU manager）。

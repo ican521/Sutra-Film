@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -71,6 +72,7 @@ import androidx.compose.ui.util.lerp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.LocalContentColor
 import com.ican.tvplay.ui.components.animation.DampedDragAnimation
+import com.ican.tvplay.ui.components.animation.InteractiveHighlight
 import com.ican.tvplay.ui.components.liquid.InnerShadow
 import com.ican.tvplay.ui.components.liquid.innerShadow
 import com.ican.tvplay.ui.components.liquid.lens
@@ -89,10 +91,15 @@ import top.yukonga.miuix.kmp.blur.highlight.LightPosition
 import top.yukonga.miuix.kmp.blur.highlight.LightSource
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.sensor.rememberDeviceTilt
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlin.math.sin
 
 /** 液态玻璃开启时，指示器胶囊会把底下的 tab 内容放大一点再折射，和 KernelSU 一致。 */
 val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
@@ -117,6 +124,56 @@ private val iosIndicatorSpecular: Highlight = Highlight(
         dualPeak = true,
     ),
 )
+
+// 照搬 KernelSU：主光源跟随重力（量化到 3°，避免细碎抖动），
+// 让玻璃边的高光随设备倾斜方向转，静止平放时落在正上方
+private const val LIGHT_REF_X = 0.5f
+private const val LIGHT_REF_Y = 0.7f
+private const val GRAVITY_DIR_THRESHOLD_SQ = 0.01f
+private const val GRAVITY_ANGLE_STEP_RAD = (3.0 * PI / 180.0).toFloat()
+
+@Composable
+private fun rememberQuantizedGravityAngle(): State<Float> {
+    val tiltState = rememberDeviceTilt()
+    return remember(tiltState) {
+        derivedStateOf {
+            val tilt = tiltState.value
+            val magnitudeSquared = tilt.gravityX * tilt.gravityX + tilt.gravityY * tilt.gravityY
+            if (magnitudeSquared > GRAVITY_DIR_THRESHOLD_SQ) {
+                (atan2(tilt.gravityY, tilt.gravityX) / GRAVITY_ANGLE_STEP_RAD).roundToInt() *
+                    GRAVITY_ANGLE_STEP_RAD
+            } else {
+                (-PI / 2).toFloat()
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberGravityRotatedHighlight(
+    base: Highlight,
+    extraDegrees: Float = 0f,
+): State<Highlight> {
+    val baseStyle = base.style as BloomStroke
+    val angle = rememberQuantizedGravityAngle()
+    return remember(angle, base, extraDegrees) {
+        derivedStateOf {
+            val basePrimary = baseStyle.primaryLight
+            val rad = angle.value + (extraDegrees * PI / 180.0).toFloat()
+            base.copy(
+                style = baseStyle.copy(
+                    primaryLight = basePrimary.copy(
+                        position = LightPosition(
+                            x = LIGHT_REF_X + cos(rad),
+                            y = LIGHT_REF_Y + sin(rad),
+                            z = basePrimary.position.z,
+                        ),
+                    ),
+                ),
+            )
+        }
+    }
+}
 
 @Composable
 fun RowScope.FloatingBottomBarItem(
@@ -234,7 +291,7 @@ fun FloatingBottomBar(
             .coerceIn(0, tabsCount - 1)
     }
 
-    val dampedDragAnimation = remember(animationScope, tabsCount, density, isLtr) {
+    val dampedDragAnimation = remember(animationScope, tabsCount, density, isLtr, glassActive) {
         DampedDragAnimation(
             animationScope = animationScope,
             initialValue = selectedIndex.toFloat(),
@@ -242,8 +299,9 @@ fun FloatingBottomBar(
             visibilityThreshold = 0.001f,
             initialScale = 1f,
             pressedScale = 78f / 56f,
-            // 底栏不做按压缩放：点击、长按都保持原尺寸
-            pressFeedbackEnabled = false,
+            // 按压缩放只在液态玻璃开启时启用（玻璃的折射/高光/内阴影都乘 pressProgress，
+            // 关掉 press 反馈这些值永远是 0，玻璃就成了一个死块）。关闭玻璃时保持原样、不缩放
+            pressFeedbackEnabled = glassActive,
             canDrag = { offset ->
                 offset.x in 0f..totalWidthPx
             },
@@ -297,8 +355,26 @@ fun FloatingBottomBar(
         dampedDragAnimation.animateToValue(index.toFloat())
     }
 
-    val baseHighlight = remember { iosIndicatorSpecular }
-    val pillHighlight = remember { iosIndicatorSpecular }
+    // 交互高光：手指按住时一团柔光跟着指针走（照搬 KernelSU，只在玻璃态挂）
+    val interactiveHighlight = remember(animationScope, tabWidthPx, dampedDragAnimation) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            position = { size, _ ->
+                Offset(
+                    if (isLtr) {
+                        (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
+                    } else {
+                        size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
+                    },
+                    size.height / 2f,
+                )
+            },
+        )
+    }
+
+    // 高光光源跟随重力：胶囊 -45°、指示器 +90°（与 KernelSU 完全一致）
+    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
+    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
     val combinedBackdrop: Backdrop = if (activeBackdrop != null) {
         rememberCombinedBackdrop(activeBackdrop, tabsBackdrop)
     } else {
@@ -336,18 +412,34 @@ fun FloatingBottomBar(
                                 padding = maxOf(padding, 40.dp.toPx())
                                 vibrancy()
                                 blur(4.dp.toPx(), 4.dp.toPx())
-                                if (glassEnabled) {
-                                    lens(
-                                        refractionHeight = 24.dp.toPx(),
-                                        refractionAmount = 24.dp.toPx(),
-                                    )
-                                }
+                                lens(
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
+                                )
                             },
-                            highlight = { if (glassEnabled) baseHighlight.copy(alpha = 0.75f) else null },
+                            highlight = { baseHighlight.value.copy(alpha = 0.75f) },
+                            // 按住胶囊时整条微放大（照搬 KernelSU：+16dp 宽度占比，约 1.5%）
+                            layerBlock = {
+                                val width = size.width.coerceAtLeast(1f)
+                                val s = lerp(
+                                    1f,
+                                    1f + 16.dp.toPx() / width,
+                                    dampedDragAnimation.pressProgress,
+                                )
+                                scaleX = s
+                                scaleY = s
+                            },
                             onDrawSurface = { drawRect(containerColor) },
                         )
                     } else {
                         Modifier.background(containerColor, pillShape)
+                    },
+                )
+                .then(
+                    if (activeBackdrop != null) {
+                        interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
+                    } else {
+                        Modifier
                     },
                 )
                 .then(dampedDragAnimation.modifier)
@@ -394,10 +486,13 @@ fun FloatingBottomBar(
         }
 
         // 玻璃态：把同一份 tab 内容再画一份到独立图层（不可见），供指示器胶囊折射采样。
-        // 这份副本保持原尺寸（1f）：底栏不做按压缩放，放大成 1.2 会被看成「一直按着」
+        // 这份副本自己也要走一遍 backdrop（vibrancy + blur + lens），指示器采样到的才是
+        // 「已经过玻璃」的图标，而不是原始图标（照搬 KernelSU）
         if (glassActive) {
             CompositionLocalProvider(
-                LocalFloatingBottomBarTabScale provides { 1f },
+                LocalFloatingBottomBarTabScale provides {
+                    lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                },
                 LocalContentColor provides accentColor,
             ) {
                 Row(
@@ -406,6 +501,20 @@ fun FloatingBottomBar(
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer { translationX = panelOffset }
+                        .drawBackdrop(
+                            backdrop = activeBackdrop!!,
+                            shape = { pillShape },
+                            effects = {
+                                vibrancy()
+                                blur(4.dp.toPx(), 4.dp.toPx())
+                                lens(
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
+                                )
+                            },
+                            onDrawSurface = { drawRect(containerColor) },
+                        )
+                        .then(interactiveHighlight.modifier)
                         .height(Spacing.bottomBarHeight)
                         .padding(Spacing.bottomBarInnerPadding),
                     verticalAlignment = Alignment.CenterVertically,
@@ -428,36 +537,48 @@ fun FloatingBottomBar(
                             backdrop = combinedBackdrop,
                             shape = { pillShape },
                             effects = {
-                                if (glassEnabled) {
-                                    lens(
-                                        refractionHeight = 10.dp.toPx(),
-                                        refractionAmount = 14.dp.toPx(),
-                                        depthEffect = true,
-                                        chromaticAberration = 0.5f,
-                                    )
-                                }
+                                // 关键：液态参数全部乘 pressProgress（照搬 KernelSU）。
+                                // 静止时 progress = 0 → lens 直接返回、什么都不做，指示器只是一层平涂；
+                                // 按住 / 拖动时才浮出折射与色散，松手再化回平涂
+                                val progress = dampedDragAnimation.pressProgress
+                                lens(
+                                    refractionHeight = 10.dp.toPx() * progress,
+                                    refractionAmount = 14.dp.toPx() * progress,
+                                    depthEffect = true,
+                                    chromaticAberration = 0.5f,
+                                )
                             },
-                            highlight = { if (glassEnabled) pillHighlight.copy(alpha = 1f) else null },
+                            highlight = {
+                                pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress)
+                            },
+                            // 指示器跟随按压缩放，并按拖动速度做一点挤压
+                            layerBlock = {
+                                scaleX = dampedDragAnimation.scaleX
+                                scaleY = dampedDragAnimation.scaleY
+                                val velocity = dampedDragAnimation.velocity / 10f
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                            },
                             onDrawSurface = {
+                                // 静止：浅色黑 10% / 深色白 10% 的平涂；按住时淡出，换成一点压暗
+                                val progress = dampedDragAnimation.pressProgress
                                 drawRect(
                                     color = if (!isInDark) {
-                                        Color.White.copy(alpha = 0.18f)
+                                        Color.Black.copy(alpha = 0.1f)
                                     } else {
-                                        Color.White.copy(alpha = 0.10f)
+                                        Color.White.copy(alpha = 0.1f)
                                     },
+                                    alpha = 1f - progress,
                                 )
-                                drawRect(accentColor.copy(alpha = 0.10f))
+                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
                             },
                         )
                         .innerShadow(shape = pillShape) {
-                            if (glassEnabled) {
-                                InnerShadow(
-                                    radius = 8.dp,
-                                    color = Color.Black.copy(alpha = 0.15f),
-                                )
-                            } else {
-                                null
-                            }
+                            InnerShadow(
+                                radius = 8.dp * dampedDragAnimation.pressProgress,
+                                color = Color.Black.copy(alpha = 0.15f),
+                                alpha = dampedDragAnimation.pressProgress,
+                            )
                         }
                         .height(56.dp)
                         .width(tabWidthDp),
