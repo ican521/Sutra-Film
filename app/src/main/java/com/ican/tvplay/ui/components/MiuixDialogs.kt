@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -220,8 +221,9 @@ fun MiuixConfirmDialog(
  * 应用更新提示弹窗：版本对比 + 更新条目清单 + 左「跳过」右「更新」。
  *
  * 清单来自 Release 页面（见 `AppUpdateChecker`），[notes] 为空时只显示版本号两行——
- * 说明抓取失败不能挡住升级本身。[notes] 已由数据层截断到 8 条，
- * 这里再限高 + 可滚动，避免条目多时把按钮挤出屏幕。
+ * 说明抓取失败不能挡住升级本身。条目**不限字数、不限条数**，一律完整显示：
+ * 清单区高度上限按窗口高度取比例（见 [listMaxHeight]），超出部分靠容器内滚动查看，
+ * 既不会把下面两个按钮挤出屏幕，也不会在平板上显得过矮。
  */
 @Composable
 fun MiuixUpdateDialog(
@@ -232,6 +234,10 @@ fun MiuixUpdateDialog(
     onUpdate: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // 清单区限高跟随窗口：中等手机约 320dp、平板约 280dp（宽屏一行字更多）、大字号下也不会越缩越窄。
+    // 固定 260dp 在平板上浪费空间，字号放大后能看到的条目太少。
+    val listMaxHeight = (LocalWindowInfo.current.containerDpSize.height * 0.42f)
+        .coerceIn(200.dp, 560.dp)
     MiuixBottomSheetDialog(
         show = show,
         title = "发现新版本",
@@ -260,7 +266,7 @@ fun MiuixUpdateDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 260.dp)
+                        .heightIn(max = listMaxHeight)
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  * @param tag Release tag，如 2026.12.15
  * @param version 去掉 v 前缀的版本号，用于比较与展示
  * @param apkUrl 交给浏览器直接下载的地址
- * @param notes 该版本的更新条目（已去掉 Markdown 记号，最多 [MAX_NOTES] 条）；抓不到时为空
+ * @param notes 该版本的更新条目（已去掉 Markdown 记号，字数与条数都不截断，完整保留）；抓不到时为空
  */
 data class AppUpdateInfo(
     val tag: String,
@@ -39,10 +39,8 @@ object AppUpdateChecker {
     private const val TAG = "AppUpdate"
     private const val REPO = "https://github.com/ican521/Sutra-Film"
 
-    /** 弹窗里最多列几条，超出的丢弃（避免弹窗被撑爆） */
-    private const val MAX_NOTES = 8
-    /** 单条最多保留多少字 */
-    private const val MAX_NOTE_CHARS = 60
+    // 更新条目不做任何截断：字数、条数都按 Release 原样完整保留，
+    // 显示端靠弹窗清单区的限高 + 内部滚动承载长文本（见 MiuixUpdateDialog）
 
     private const val PREFS = "app_update_cache"
     private const val KEY_TAG = "notes_tag"
@@ -164,8 +162,6 @@ object AppUpdateChecker {
             .map { it.replace("**", "").replace("__", "").replace("`", "") }
             .map { it.replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "$1") }
             .filter { it.isNotEmpty() && it != "本次更新" && !it.endsWith("：") }
-            .map { if (it.length > MAX_NOTE_CHARS) it.take(MAX_NOTE_CHARS) + "…" else it }
-            .take(MAX_NOTES)
             .toList()
     }
 
