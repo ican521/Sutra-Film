@@ -173,25 +173,33 @@ fun Modifier.barScrimScroll(state: BarScrimState): Modifier {
 }
 
 /**
- * 顶栏遮罩本体：一条**全程线性**的垂直渐变——顶部不透明、一路降到全透，没有实心色带、没有下沿硬边。
+ * 顶栏遮罩本体：上段**完全不透明**直到 [solidEndPx]（标题文字的最底部），
+ * 从那里开始**一路线性**降到全透，没有实心色带之外的分段、没有下沿硬边。
  *
  * 颜色语义是「内容溶解进页面底色」：调用方传页面底色（`surface`），白卡片滑进来时
  * 结果等价于「卡片和底一起淡出」，不会像盖了层灰雾。
  *
- * `progress` 传 lambda 而不是值：在 draw 阶段读取，进度变化只让这块重画。
+ * 两个 lambda 都在 draw 阶段读取：进度变化只重画，量到的标题底边不会引起重组。
  */
-fun Modifier.barScrimBackground(baseColor: Color, progress: () -> Float): Modifier =
-    this.drawBehind {
-        val p = progress().coerceIn(0f, 1f)
-        // 贴顶完全透明（p = 0 一笔不画），上滑到底顶部全不透明，底部始终 0
-        if (p <= 0.002f) return@drawBehind
-        drawRect(
-            brush = Brush.verticalGradient(
-                0f to baseColor.copy(alpha = p),
-                1f to baseColor.copy(alpha = 0f),
-            ),
-        )
-    }
+fun Modifier.barScrimBackground(
+    baseColor: Color,
+    solidEndPx: () -> Float,
+    progress: () -> Float,
+): Modifier = this.drawBehind {
+    val p = progress().coerceIn(0f, 1f)
+    // 贴顶完全透明（p = 0 一笔不画），上滑到底顶部全不透明，底部始终 0
+    if (p <= 0.002f) return@drawBehind
+    val measured = solidEndPx()
+    // 还没量到标题位置时退回 0.6（大约「状态栏 + 半个标题栏」），别让整条都变成渐变
+    val end = (if (measured > 1f) measured / size.height else 0.6f).coerceIn(0.05f, 0.95f)
+    drawRect(
+        brush = Brush.verticalGradient(
+            0f to baseColor.copy(alpha = p),
+            end to baseColor.copy(alpha = p),
+            1f to baseColor.copy(alpha = 0f),
+        ),
+    )
+}
 
 /**
  * 顶栏背景总入口（收藏页用）：遮罩开关开 → **顶栏自己不画底**（`Modifier`，让内容从下面透上来，

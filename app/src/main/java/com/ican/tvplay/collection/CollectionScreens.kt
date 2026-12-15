@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -107,9 +110,13 @@ fun FavoritesScreen(
 ) {
     // 固定居中大标题顶栏（默认不透明 surface 底色；模糊开 = 毛玻璃；遮罩开 = 顶栏透明、由内容层顶部渐变遮）
     val barColor = barContainerColor()
-    // 顶栏渐隐遮罩：独立开关。开的时候顶栏自己不画底，遮罩画在内容层之上、从屏幕顶端一路渐隐
+    // 顶栏渐隐遮罩：独立开关。开的时候顶栏自己不画底，遮罩画在内容层之上；
+    // 「完全不透明」的那条线对准标题文字的最底部，从那里往下才开始渐隐
     val scrimEnabled = LocalBarScrimEnabled.current
     val scrim = rememberBarScrimState()
+    // 标题文字底边与页面顶端的窗口坐标差（px）：两者都在 onGloballyPositioned 里量，不写死数值
+    var titleBottomPx by remember { mutableFloatStateOf(0f) }
+    var pageTopPx by remember { mutableFloatStateOf(0f) }
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -125,6 +132,9 @@ fun FavoritesScreen(
                 ) {
                     Text(
                         text = "我的收藏",
+                        modifier = Modifier.onGloballyPositioned {
+                            titleBottomPx = it.positionInWindow().y + it.size.height
+                        },
                         style = MaterialTheme.typography.titleLarge,
                         color = MiuixTheme.colorScheme.onBackground,
                     )
@@ -142,15 +152,19 @@ fun FavoritesScreen(
         } else {
             Modifier.barBackdropLayer()
         }
-        Box(modifier = contentModifier) {
+        Box(
+            modifier = contentModifier.onGloballyPositioned {
+                pageTopPx = it.positionInWindow().y
+            },
+        ) {
             FavoritesContent(
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,
                 onUpdatesClick = onUpdatesClick,
             )
             if (scrimEnabled) {
-                // 遮罩：从屏幕最顶端开始，覆盖 状态栏 + 标题栏 + 溢出量，
-                // 顶部不透明、一路线性到全透，所以标题栏下沿那一行也是「化掉」的，没有分界线
+                // 遮罩：从屏幕最顶端开始，实心段到「我的收藏」文字最底部为止，
+                // 再往下线性渐隐到全透；高度多留 24dp，让标题栏下沿那一行也一起化掉
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
@@ -159,7 +173,11 @@ fun FavoritesScreen(
                             WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
                                 Spacing.centeredTopBarHeight + 24.dp,
                         )
-                        .barScrimBackground(barColor) { scrim.progress },
+                        .barScrimBackground(
+                            baseColor = barColor,
+                            solidEndPx = { titleBottomPx - pageTopPx },
+                            progress = { scrim.progress },
+                        ),
                 )
             }
         }
