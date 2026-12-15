@@ -1,6 +1,7 @@
 import java.io.FileInputStream
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Properties
 
@@ -56,11 +57,14 @@ fun gitShortHash(): String = runGit("rev-parse", "--short", "HEAD") ?: "unknown"
 val versionDelta = (gitCommitCount() - 629).coerceAtLeast(0)
 val versionHash = gitShortHash()
 // 编译当天日期，作为 versionName 主体（debug 再追加编译时刻）
-val buildDate = LocalDate.now()
+// 时区必须钉死东八区：CI（GitHub runner）默认 UTC，北京时间凌晨构建会算成前一天，
+// 与 Release 工作流用 TZ=Asia/Shanghai 生成的 tag 差一天 → App 里版本号比云端旧，永远提示更新
+val buildZone = ZoneId.of("Asia/Shanghai")
+val buildDate = LocalDate.now(buildZone)
     .format(DateTimeFormatter.ofPattern("yyyy.MM.dd"))
 // 编译时刻（时.分.秒，带分隔符，如 20.26.22）：每次编译都会变，用于区分同一版代码的多次构建。
 // 不写成 HHmmss 是因为 20:26:22 会拼成 202622，前四位容易跟年份/日期看混
-val buildTime = LocalTime.now()
+val buildTime = LocalTime.now(buildZone)
     .format(DateTimeFormatter.ofPattern("HH.mm.ss"))
 
 android {

@@ -2,6 +2,12 @@
 
 ## Hard Constraints（不可回退的设计决定）
 
+- **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
+  （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，
+  北京时间凌晨构建会算成前一天，而 `release.yml` 的 tag 用 `TZ=Asia/Shanghai` 生成 →
+  APK 里 `versionName` 比 Release tag 旧一天，`AppUpdateChecker` 就会永远判定「有新版本」、装完还提示。
+  踩过一次（2026.12.15 那次发布的包内显示 2026.12.14）。
+
 - **缓存常开，最小 128MB，不提供「关闭缓存」**（对齐 fongmi PreloadSetting）。
   `SettingsRepository.MIN_CACHE_MB = 128`、`DEFAULT_CACHE_MB = 4096`；`PlaybackCache.limitBytes()` 用 `coerceAtLeast(128)`，
   旧数据里的 0 会在读取时被抬到 128。想关缓存只能改代码，不要再加回 0 = 关闭的语义。
