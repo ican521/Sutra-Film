@@ -419,7 +419,8 @@ fun FloatingBottomBar(
                             effects = {
                                 padding = maxOf(padding, 40.dp.toPx())
                                 vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
+                                // 糊度 8dp（KernelSU 原值 4dp）：主人口径要更糊，滚过底栏的卡片只剩色块
+                                blur(8.dp.toPx(), 8.dp.toPx())
                                 // 胶囊边缘的折射（液态感）只在「液态玻璃」开启时叠加。
                                 // 只开模糊时就是一块干净的毛玻璃，没有玻璃边的那圈液态扭曲
                                 if (glassActive) {
@@ -521,7 +522,8 @@ fun FloatingBottomBar(
                             shape = { pillShape },
                             effects = {
                                 vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
+                                // 与主 backdrop 同步：8dp，两张图不一致会看出错位
+                                blur(8.dp.toPx(), 8.dp.toPx())
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
                                     refractionAmount = 24.dp.toPx(),

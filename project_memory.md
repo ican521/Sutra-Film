@@ -22,10 +22,12 @@
     （没有边缘折射撑着，同样的 0.4 在平板上会「太透、像没底」，85% 才接近 KernelSU 的观感密度）。
     无背景层时用不透明 `surfaceContainer`。
   - **顶栏毛玻璃 = 和底栏毛玻璃同一套配方**（`BarBlur.kt` 的 `barBlurBackground`，
-    用 `drawBackdrop` 而不是 `textureBlur`）：`padding 40dp` + `vibrancy(1.5)` + `blur(4.dp)`
+    用 `drawBackdrop` 而不是 `textureBlur`）：`padding 40dp` + `vibrancy(1.5)` + `blur(8.dp)`
     + 底色 `surfaceContainer 0.85f`，矩形通栏，不带 lens / 高光 / 阴影。
     早前试过 `textureBlur(surface 0.87 / 0.62 / 0.45 + blurRadius 25f / 14f)`，两套算法永远对不上，
     主人判定"顶栏太实、和底栏不是一种材质"，已废弃。
+  - **糊度统一 8dp**（KernelSU 原值 4dp）：主人要"更糊"，`FloatingBottomBar.kt` 里胶囊主 backdrop
+    与液态玻璃那张透明副本**必须同步改**（423 / 525 行两处），否则两张图错位。
   - **首页顶区也要接**：`HomeScreen.kt` 的内容层 Box 上加 `.barBackdropLayer()` 登记，
     顶区 `Column(...).barBlurBackground(barContainerColor())`。首页原先用的是不透明
     `.background(surface)`，所以只有首页顶栏"没效果"（不是开关没生效）。

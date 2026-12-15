@@ -74,7 +74,7 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
  * 顶栏背景：模糊开 → 整块毛玻璃，关 → 原来的 [baseColor] 纯色。
  *
  * 材质与底栏毛玻璃态**逐项对齐**（不再是 textureBlur 那一套）：
- * 采样扩边 40dp、饱和度 1.5、模糊 4dp、底色 `surfaceContainer 85%`。
+ * 采样扩边 40dp、饱和度 1.5、模糊 8dp、底色 `surfaceContainer 85%`。
  * 这样顶栏和底栏是同一种玻璃，而不是"一块雾 + 一块板"。
  * 顶栏没有边缘折射、没有高光、没有阴影：矩形通栏本来就不需要那圈液态边。
  */
@@ -89,7 +89,8 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
         effects = {
             padding = 40.dp.toPx()
             vibrancy()
-            blur(4.dp.toPx(), 4.dp.toPx())
+            // 糊度与底栏同步 8dp（KernelSU 原值 4dp）
+            blur(8.dp.toPx(), 8.dp.toPx())
         },
         onDrawSurface = { drawRect(surfaceContainer.copy(0.85f)) },
     )
