@@ -14,7 +14,10 @@
   - 合并页顶栏 = miuix 官方 `TabRow`（收藏 / 历史）：`TabRow 42dp + 上下各 16dp 留白 = 74dp`
     （主人指定「切换按钮下沿距栏底 16dp」，上下对称，**不是**原来跟居中大标题顶栏对齐的 52dp），
     左右按 `pageHorizontalPadding()`（16dp）铺开，**两个 Tab 之间 `itemSpacing = 16dp`**（miuix 默认 9dp，
-    主人指定与上下留白同档）；内容直接复用
+    主人指定与上下留白同档）；**`colors` 必须传 `TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent)`**
+    —— miuix 的 `TabRow` 默认用 `surface` 把整条铺满，开顶栏模糊时那条底色会把毛玻璃盖成纯色，
+    表现就是「两个 Tab 中间那 16dp 缝隙是一块黑的」（踩过；浅色主题下是白条）。选中态的底仍由
+    `surfaceContainer` 提供，不受影响。内容直接复用
     `FavoritesContent` / `HistoryContent`（顶部留白传 `innerPadding.top`），用 `HorizontalPager`
     承载，切 Tab 不重建列表、不丢滚动位置。
   - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，

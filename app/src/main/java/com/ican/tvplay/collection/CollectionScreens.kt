@@ -62,6 +62,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TabRow
+import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -176,6 +177,9 @@ fun RecordsScreen(
                         selected = index
                         scope.launch { pagerState.animateScrollToPage(index) }
                     },
+                    // 整条行底必须透明：miuix 默认用 surface 铺满一整条，会把顶栏毛玻璃盖成一块纯色，
+                    // 表现就是「两个 Tab 中间那 16dp 缝隙是黑的」。选中态的底仍由 surfaceContainer 提供
+                    colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
                     // 两个切换按钮之间留 16dp（miuix 默认 9dp），与上下留白同一档
                     itemSpacing = 16.dp,
                     modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
