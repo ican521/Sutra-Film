@@ -4,6 +4,7 @@ import com.ican.tvplay.ui.components.LocalBarScrimEnabled
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
+import com.ican.tvplay.ui.components.barScrimBackground
 import com.ican.tvplay.ui.components.barScrimScroll
 import com.ican.tvplay.ui.components.barTopBackground
 import com.ican.tvplay.ui.components.rememberBarScrimState
@@ -104,9 +105,9 @@ fun FavoritesScreen(
     onUpdatesClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    // 固定居中大标题顶栏（默认不透明 surface 底色；模糊开 = 毛玻璃，遮罩开 = 渐隐遮罩）
+    // 固定居中大标题顶栏（默认不透明 surface 底色；模糊开 = 毛玻璃；遮罩开 = 顶栏透明、由内容层顶部渐变遮）
     val barColor = barContainerColor()
-    // 顶栏渐隐遮罩：独立开关，开的时候顶栏改画纯遮罩，关的时候仍走原来的毛玻璃/纯色
+    // 顶栏渐隐遮罩：独立开关。开的时候顶栏自己不画底，遮罩画在内容层之上、从屏幕顶端一路渐隐
     val scrimEnabled = LocalBarScrimEnabled.current
     val scrim = rememberBarScrimState()
 
@@ -117,7 +118,7 @@ fun FavoritesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .barTopBackground(barColor, scrim)
+                        .barTopBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -147,6 +148,20 @@ fun FavoritesScreen(
                 onPlay = onPlay,
                 onUpdatesClick = onUpdatesClick,
             )
+            if (scrimEnabled) {
+                // 遮罩：从屏幕最顶端开始，覆盖 状态栏 + 标题栏 + 溢出量，
+                // 顶部不透明、一路线性到全透，所以标题栏下沿那一行也是「化掉」的，没有分界线
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .height(
+                            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+                                Spacing.centeredTopBarHeight + 24.dp,
+                        )
+                        .barScrimBackground(barColor) { scrim.progress },
+                )
+            }
         }
     }
 }

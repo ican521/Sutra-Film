@@ -121,14 +121,8 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
 /** 遮罩开关本身。只决定「收藏页顶栏画不画遮罩」，不改写任何其它开关。 */
 val LocalBarScrimEnabled = staticCompositionLocalOf { false }
 
-/** 贴顶时整条的不透明度：留一点底色，别让内容裸奔。 */
-private const val SCRIM_REST_ALPHA = 0.10f
-
-/** 上滑到底时「完全不透明」区占顶栏高度的比例，之后线性渐隐到全透。 */
-private const val SCRIM_SOLID_FRACTION = 0.45f
-
 /**
- * 顶栏遮罩进度：`0` = 停在顶部（整条约 10% 透明底），`1` = 已上滑过 [distance]。
+ * 顶栏遮罩进度：`0` = 停在顶部（完全透明），`1` = 已上滑过 [distance]（顶部全不透明）。
  *
  * 只存一个 scroll 偏移量，`progress` 是算出来的：读 `progress` 就等于读那个 State，
  * 所以在 `drawBehind` 里读只触发重绘，不会重组、不会重新测量。
@@ -179,35 +173,33 @@ fun Modifier.barScrimScroll(state: BarScrimState): Modifier {
 }
 
 /**
- * 顶栏遮罩本体：一条垂直渐变矩形——上段不透明、下段渐隐到全透，没有下沿硬边。
+ * 顶栏遮罩本体：一条**全程线性**的垂直渐变——顶部不透明、一路降到全透，没有实心色带、没有下沿硬边。
  *
- * [progress] 传 lambda 而不是值：在 draw 阶段读取，进度变化只让这块重画。
+ * 颜色语义是「内容溶解进页面底色」：调用方传页面底色（`surface`），白卡片滑进来时
+ * 结果等价于「卡片和底一起淡出」，不会像盖了层灰雾。
+ *
+ * `progress` 传 lambda 而不是值：在 draw 阶段读取，进度变化只让这块重画。
  */
 fun Modifier.barScrimBackground(baseColor: Color, progress: () -> Float): Modifier =
     this.drawBehind {
         val p = progress().coerceIn(0f, 1f)
-        // 贴顶 0.10 → 上滑 1.0；底部反过来 0.10 → 0.0
-        val topAlpha = SCRIM_REST_ALPHA + (1f - SCRIM_REST_ALPHA) * p
-        val bottomAlpha = SCRIM_REST_ALPHA * (1f - p)
+        // 贴顶完全透明（p = 0 一笔不画），上滑到底顶部全不透明，底部始终 0
+        if (p <= 0.002f) return@drawBehind
         drawRect(
             brush = Brush.verticalGradient(
-                0f to baseColor.copy(alpha = topAlpha),
-                SCRIM_SOLID_FRACTION to baseColor.copy(alpha = topAlpha),
-                1f to baseColor.copy(alpha = bottomAlpha),
+                0f to baseColor.copy(alpha = p),
+                1f to baseColor.copy(alpha = 0f),
             ),
         )
     }
 
 /**
- * 顶栏背景总入口（收藏页用）：遮罩开关开 → 纯遮罩；关 → 原 [barBlurBackground] 路径，一字不改。
+ * 顶栏背景总入口（收藏页用）：遮罩开关开 → **顶栏自己不画底**（`Modifier`，让内容从下面透上来，
+ * 由内容层顶部那条渐变负责遮）；关 → 原 [barBlurBackground] 路径，一字不改。
  *
- * 两者同时开着时**遮罩优先**（同一块底只能画一种，遮罩是后加的选择）。
- * 这只是渲染取舍：两个开关的状态各自独立，谁也不会去改写谁。
+ * 两者同时开着时**遮罩优先**（同一块顶栏只能画一种底），这只是渲染取舍：
+ * 两个开关的状态各自独立，谁也不会去改写谁。
  */
 @Composable
-fun Modifier.barTopBackground(baseColor: Color, scrim: BarScrimState): Modifier =
-    if (LocalBarScrimEnabled.current) {
-        barScrimBackground(baseColor) { scrim.progress }
-    } else {
-        barBlurBackground(baseColor)
-    }
+fun Modifier.barTopBackground(baseColor: Color): Modifier =
+    if (LocalBarScrimEnabled.current) this else barBlurBackground(baseColor)
