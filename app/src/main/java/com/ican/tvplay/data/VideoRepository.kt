@@ -605,7 +605,10 @@ class VideoRepository(
             Log.d("Startup", "switch: homeContent begin")
             val homeJson = spiderManager.homeContent(spider, filter = true)
             if (!isLatestSiteLoad(gen)) return false
-            val cats = parseClasses(homeJson).map { it.toCategory() }
+            // 与冷启动路径同口径：切站也必须带筛选维度。之前这里直接 toCategory()，
+            // 切站后分类全变成无筛选版本，首页「更多 → 筛选」被置灰，还写进了配置缓存
+            val filterMap = parseFilters(homeJson)
+            val cats = parseClasses(homeJson).map { it.toCategory(filterMap[it.typeId]) }
             // 首页推荐卡片：和分类同一次请求拿到，切源不必再等一次 categoryContent
             val rec = homeRecVideos(spider, homeJson)
             // 空分类且无推荐卡片视为该源不可用：不写回分类，也不覆盖配置缓存，下次启动仍回到上一个可用源
