@@ -261,6 +261,8 @@ private fun HeroPager(
                         modifier = Modifier.width(24.dp).height(20.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        // 进度条走主题色（原来是熊猫的金色，主人要求换成我们的 primary）
+                        val barColor = MiuixTheme.colorScheme.primary
                         Box(
                             modifier = Modifier
                                 .padding(horizontal = 3.dp)
@@ -273,7 +275,7 @@ private fun HeroPager(
                                         // 进度只在绘制阶段读，避免每帧重组整排指示器
                                         Modifier.drawBehind {
                                             drawRect(
-                                                color = HeroGold,
+                                                color = barColor,
                                                 size = Size(size.width * progress.coerceIn(0f, 1f), size.height),
                                             )
                                         }
