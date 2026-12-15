@@ -78,7 +78,6 @@ import com.ican.tvplay.ui.components.liquid.innerShadow
 import com.ican.tvplay.ui.components.liquid.lens
 import com.ican.tvplay.ui.components.liquid.rememberCombinedBackdrop
 import com.ican.tvplay.ui.components.liquid.vibrancy
-import com.ican.tvplay.ui.theme.DarkSurface
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import kotlinx.coroutines.launch
@@ -242,8 +241,9 @@ fun FloatingBottomBar(
     val accentColor = MiuixTheme.colorScheme.primary
     // 浅色模式：未选中图标文字用纯黑（对齐 KernelSU 浅色模式）
     val tabContentColor = if (!isInDark) Color.Black else MiuixTheme.colorScheme.onSurface
-    // 胶囊本体用不透明深灰 rgb(36,36,36)；浅色模式纯白
-    val opaqueContainerColor = if (isInDark) DarkSurface else Color.White
+    // 胶囊本体底色：与 KernelSU 一致，取主题 surfaceContainer
+    // （本项目 surfaceContainer 深色 #242424 / 浅色 #FFFFFF，与关掉模糊时的胶囊一致）
+    val opaqueContainerColor = MiuixTheme.colorScheme.surfaceContainer
     // 指示器：浅/深色统一用主题色 15% 透明（浅色叠在白底上约等于原 #E1ECFE 的观感，且跟随色板）
     val plainIndicatorColor = accentColor.copy(alpha = 0.15f)
 
@@ -251,9 +251,9 @@ fun FloatingBottomBar(
     val activeBackdrop: Backdrop? = if (blurEnabled) backdrop else null
     // 液态玻璃是「模糊之上」的叠加：两个都开时底栏走玻璃指示器；只开模糊时指示器仍是原来的主题色块
     val glassActive = activeBackdrop != null && glassEnabled
-    // 模糊时胶囊要让背景透上来，底色压到半透明
+    // 模糊时胶囊要让背景透上来，底色压到 40%（KernelSU 同值）
     val containerColor = if (activeBackdrop != null) {
-        opaqueContainerColor.copy(alpha = 0.45f)
+        opaqueContainerColor.copy(alpha = 0.4f)
     } else {
         opaqueContainerColor
     }
@@ -412,12 +412,18 @@ fun FloatingBottomBar(
                                 padding = maxOf(padding, 40.dp.toPx())
                                 vibrancy()
                                 blur(4.dp.toPx(), 4.dp.toPx())
-                                lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                )
+                                // 胶囊边缘的折射（液态感）只在「液态玻璃」开启时叠加。
+                                // 只开模糊时就是一块干净的毛玻璃，没有玻璃边的那圈液态扭曲
+                                if (glassActive) {
+                                    lens(
+                                        refractionHeight = 24.dp.toPx(),
+                                        refractionAmount = 24.dp.toPx(),
+                                    )
+                                }
                             },
-                            highlight = { baseHighlight.value.copy(alpha = 0.75f) },
+                            highlight = {
+                                if (glassActive) baseHighlight.value.copy(alpha = 0.75f) else null
+                            },
                             // 按住胶囊时整条微放大（照搬 KernelSU：+16dp 宽度占比，约 1.5%）
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
@@ -436,7 +442,8 @@ fun FloatingBottomBar(
                     },
                 )
                 .then(
-                    if (activeBackdrop != null) {
+                    if (glassActive) {
+                        // 跟手高光也算液态玻璃的一部分，只开模糊时不挂
                         interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
                     } else {
                         Modifier

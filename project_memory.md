@@ -11,6 +11,11 @@
 - **个性化外观两开关：顶栏/底栏模糊 + 底栏液态玻璃（都默认关，关掉时视觉与加入前完全一致）**
   - 开关都在「设置 → 个性化定制」（`settings/PersonalizationScreen.kt`，`Route.Personalization`）；
     主题色与「历史按钮移到底栏」也挪进了这一页，设置页只留一行入口，别再往设置页塞外观开关。
+  - **开关语义**：模糊 = 顶栏毛玻璃 + 底栏胶囊「vibrancy + blur 4dp」半透明；液态玻璃 = 胶囊边缘
+    `lens(24dp)` / 0.75 高光 / 跟手高光 / 指示器的液态，**依赖模糊**。所以胶囊的 `lens`、`highlight`、
+    `InteractiveHighlight` 都必须包在 `glassActive` 里 —— 只开模糊时必须是一块干净毛玻璃，
+    不能带玻璃边那圈液态扭曲（踩过，一眼就能看出来）。两个都开 = 与 KernelSU 完全一致
+    （KernelSU 只有一个开关，压根没有「只模糊」这个态）。
   - **液态玻璃的所有液态参数必须乘 `dampedDragAnimation.pressProgress`**（照搬 KernelSU）：
     折射 `lens(10dp×p, 14dp×p, depthEffect, CA 0.5)`、边缘高光 `alpha = p`、内阴影 `8dp×p / alpha p`、
     按下时胶囊 `lerp(1, 1+16dp/宽, p)`、指示器 `scaleX/scaleY` + 速度挤压、tab 内容 `lerp(1, 1.2, p)`。
