@@ -34,6 +34,21 @@
   - 原来那圈 `onSurface 8%` 的 1px 描边全部去掉，只留 16dp 圆角；卡内分隔线仍用 `onSurface 8%`，
     名次金银铜、海报占位色、评分色不动。手机榜的选中胶囊是 `surfaceContainerHigh`，压在白底上才分得清。
 
+- **任何重建分类表的路径都必须带上筛选维度 `filters`**（2026-12-15 踩过）
+  - 筛选只从 `homeContent` 根级 `filters` 来（`VideoRepository.parseFilters`），
+    分类必须用 `toCategory(filterMap[typeId])` 构造。冷启动（`refreshFromNetwork`）和切站
+    （`switchSite`）两条路径**都要**这么写：切站那条之前漏了，一换站分类就全变无筛选版本，
+    `HomeScreen` 的 `canFilter = currentCategory?.filters?.isNotEmpty()` 于是把「更多 → 筛选」置灰，
+    而且这份坏分类还会被 `persistConfigCache` 写进 `config_cache.json`。
+  - HTTP 采集站（type 0/1/4）那条分支目前根本不解析筛选（`VodListResult` 没有 `filters` 字段），
+    要支持得先给该 DTO 加字段再解析根级 `filters`，别以为「改一处就够了」。
+
+- **筛选弹窗（`FilterSheetDialog`）的 chip 行左右通栏**（2026-12-15 主人指定）
+  - 内容列不再整体缩进，只留 `padding(bottom = dialogContentMargin)`；chip 行的左右留白要放在
+    `horizontalScroll(...)` **之后**用 `padding(horizontal = dialogContentMargin)` —— 留白属于滚动内容，
+    chip 才能滑到弹窗最左/最右边缘。
+  - 维度标题（「类型」「地区」等）保留 `dialogContentMargin` 缩进，与弹窗正文对齐；标题本身不贴边。
+
 - **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
   - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，
     摘要行说明「与另一项互斥，先关掉它才能打开」；仓库层 `setMergeRecords` / `setBottomBarHistory`
