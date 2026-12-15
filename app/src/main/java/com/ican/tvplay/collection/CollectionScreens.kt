@@ -161,13 +161,13 @@ fun RecordsScreen(
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            // 顶栏高度 = TabRow 42dp + 上下各 5dp，与居中大标题顶栏的 52dp 对齐
+            // 顶栏高度 = TabRow 42dp + 上下各 16dp 留白（共 74dp）：切换按钮下沿距栏底 16dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .barBlurBackground(barColor)
                     .padding(WindowInsets.statusBars.asPaddingValues())
-                    .padding(vertical = 5.dp),
+                    .padding(top = 16.dp, bottom = 16.dp),
             ) {
                 TabRow(
                     tabs = tabs,
