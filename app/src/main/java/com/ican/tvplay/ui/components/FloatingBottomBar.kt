@@ -532,8 +532,12 @@ fun FloatingBottomBar(
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(interactiveHighlight.modifier)
-                        .height(Spacing.bottomBarHeight)
-                        .padding(Spacing.bottomBarInnerPadding),
+                        // 节点尺寸照搬 KernelSU：56dp 高 + 只有横向 4dp 内衬。
+                        // 之前写成 height(64dp)+四周 4dp 内衬，内容高度同样是 56dp（看不见的副本画面对）,
+                        // 但登记给 tabsBackdrop 的图层是 64dp 高：指示器（56dp）采样它时纵向 UV 差 ~14%，
+                        // 长按折射的边缘会错位、看着"不贴"。这里把外层节点压到 56dp。
+                        .height(56.dp)
+                        .padding(horizontal = Spacing.bottomBarInnerPadding),
                     verticalAlignment = Alignment.CenterVertically,
                     content = { content(::activateTab) }
                 )

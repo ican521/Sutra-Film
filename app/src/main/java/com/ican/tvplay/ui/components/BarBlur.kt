@@ -82,7 +82,6 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
     if (backdrop == null) return this.background(baseColor)
-    val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { RectangleShape },
@@ -92,6 +91,9 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
             // 糊度与底栏同步 8dp（KernelSU 原值 4dp）
             blur(8.dp.toPx(), 8.dp.toPx())
         },
-        onDrawSurface = { drawRect(surfaceContainer.copy(0.85f)) },
+        // 叠色必须用调用方传进来的**原色**，不能用 surfaceContainer：
+        // miuix 里 surface = #F7F7F7（浅）/ #000000（深），surfaceContainer = #FFFFFF / #242424。
+        // 用 surfaceContainer 会把顶栏整体提亮 / 提灰，和页面底色对不上（踩过）。
+        onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
     )
 }

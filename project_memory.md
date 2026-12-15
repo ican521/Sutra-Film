@@ -23,11 +23,19 @@
     无背景层时用不透明 `surfaceContainer`。
   - **顶栏毛玻璃 = 和底栏毛玻璃同一套配方**（`BarBlur.kt` 的 `barBlurBackground`，
     用 `drawBackdrop` 而不是 `textureBlur`）：`padding 40dp` + `vibrancy(1.5)` + `blur(8.dp)`
-    + 底色 `surfaceContainer 0.85f`，矩形通栏，不带 lens / 高光 / 阴影。
+    + 叠色 **`baseColor 0.85f`**（调用方原色 = `barContainerColor()` = `surface`），
+    矩形通栏，不带 lens / 高光 / 阴影。
+    **叠色绝对不能用 `surfaceContainer`**：本项目的 miuix 色板里两者不同值——
+    `surface` = `#F7F7F7`（浅）/ `#000000`（深），`surfaceContainer` = `#FFFFFF` / `#242424`。
+    用 surfaceContainer 会让顶栏在浅色下发白、深色下发灰，和页面底色对不上（踩过）。
+    底栏胶囊继续用 `surfaceContainer`，因为它在关掉模糊时本来就是 surfaceContainer。
     早前试过 `textureBlur(surface 0.87 / 0.62 / 0.45 + blurRadius 25f / 14f)`，两套算法永远对不上，
     主人判定"顶栏太实、和底栏不是一种材质"，已废弃。
   - **糊度统一 8dp**（KernelSU 原值 4dp）：主人要"更糊"，`FloatingBottomBar.kt` 里胶囊主 backdrop
-    与液态玻璃那张透明副本**必须同步改**（423 / 525 行两处），否则两张图错位。
+    与液态玻璃那张透明副本**必须同步改**（两处 `blur(...)`），否则两张图错位。
+  - **液态玻璃的透明副本节点必须是 `height(56.dp) + padding(horizontal = 4.dp)`**（KernelSU 原样）。
+    写成 `height(64.dp) + 四周 4dp` 时内容高度一样是 56dp、看着没差，但它登记给 `tabsBackdrop`
+    的图层高 64dp，而指示器只有 56dp → 纵向 UV 差约 14%，长按折射的边缘会错位、不贴边（踩过）。
   - **首页顶区也要接**：`HomeScreen.kt` 的内容层 Box 上加 `.barBackdropLayer()` 登记，
     顶区 `Column(...).barBlurBackground(barContainerColor())`。首页原先用的是不透明
     `.background(surface)`，所以只有首页顶栏"没效果"（不是开关没生效）。
