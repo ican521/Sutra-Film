@@ -176,6 +176,8 @@ fun RecordsScreen(
                         selected = index
                         scope.launch { pagerState.animateScrollToPage(index) }
                     },
+                    // 两个切换按钮之间留 16dp（miuix 默认 9dp），与上下留白同一档
+                    itemSpacing = 16.dp,
                     modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
                 )
             }
