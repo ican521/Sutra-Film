@@ -82,12 +82,12 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
         this.textureBlur(
             backdrop = backdrop,
             shape = RectangleShape,
-            blurRadius = 25f,
+            blurRadius = 14f,
             colors = BlurColors(
                 blendColors = listOf(
-                    // 顶栏比底栏更透：0.87（KernelSU 原值）在这套页面上显得像一块实心条，
-                    // 降到 0.62 才看得出内容从下面滚过时的模糊
-                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.62f)),
+                    // 顶栏要比底栏更透：0.87（KernelSU 原值）像一块实心条。
+                    // blurRadius 同降到 14f（25f 糊成一片雾），内容滚过时能隐约看出轮廓。
+                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.45f)),
                 ),
             ),
         )

@@ -21,8 +21,9 @@
     玻璃态 `surfaceContainer 0.4`（KernelSU 原值）；纯毛玻璃态 `surfaceContainer 0.85`
     （没有边缘折射撑着，同样的 0.4 在平板上会「太透、像没底」，85% 才接近 KernelSU 的观感密度）。
     无背景层时用不透明 `surfaceContainer`。
-  - **顶栏毛玻璃取 `surface 0.62 + blur 25`（KernelSU 原值是 0.87）**：主人口径要更透，
-    0.87 在这套页面上像一条实心条。统一在 `BarBlur.kt` 的 `barBlurBackground` 一处改。
+  - **顶栏毛玻璃取 `surface 0.45 + blurRadius 14f`（KernelSU 原值是 0.87 / 25f）**：主人口径要更透，
+    0.87 在这套页面上像一条实心条；25f 又把这个区域糊成一片雾、看着"太实"。
+    统一在 `BarBlur.kt` 的 `barBlurBackground` 一处改（`blurRadius` 是 px 不是 dp）。
   - **液态玻璃的所有液态参数必须乘 `dampedDragAnimation.pressProgress`**（照搬 KernelSU）：
     折射 `lens(10dp×p, 14dp×p, depthEffect, CA 0.5)`、边缘高光 `alpha = p`、内阴影 `8dp×p / alpha p`、
     按下时胶囊 `lerp(1, 1+16dp/宽, p)`、指示器 `scaleX/scaleY` + 速度挤压、tab 内容 `lerp(1, 1.2, p)`。
