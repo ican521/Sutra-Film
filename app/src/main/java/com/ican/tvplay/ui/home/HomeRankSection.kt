@@ -83,7 +83,10 @@ private fun PhoneRankCard(
     val index = selected.coerceIn(0, boards.lastIndex)
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val pillFill = MiuixTheme.colorScheme.surfaceContainerHigh
+    // 选中胶囊：浅色用 surfaceContainerHigh（#E8E8E8 压在纯白卡片上）；
+    // 深色那档和卡片同为 #242424，胶囊会彻底消失，改叠一层 onSurface 12% 把它浮起来
+    val dark = MiuixTheme.colorScheme.surface.luminance() < 0.5f
+    val pillFill = if (dark) onSurface.copy(alpha = 0.12f) else MiuixTheme.colorScheme.surfaceContainerHigh
     val hairline = onSurface.copy(alpha = 0.08f)
     // 手机榜单：底色与设置页卡片/行同色（miuix Card = surfaceContainer，浅色白、深色 #242424），16dp 圆角，不描边
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
