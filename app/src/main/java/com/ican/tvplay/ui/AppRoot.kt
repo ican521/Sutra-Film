@@ -56,6 +56,7 @@ import com.ican.tvplay.ui.components.BarBlurHost
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
 import com.ican.tvplay.ui.components.LocalBarBlurEnabled
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
+import com.ican.tvplay.ui.components.MiuixUpdateDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
@@ -109,6 +110,8 @@ fun AppRoot() {
     // 个性化：顶栏/底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
     val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by appViewModel.glassEnabled.collectAsStateWithLifecycle()
+    // 检查更新开关（默认开；关掉后启动时不请求任何更新信息）
+    val checkUpdateEnabled by appViewModel.checkUpdateEnabled.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
     val configReady by appViewModel.configReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -230,9 +233,14 @@ fun AppRoot() {
             // 后台检测只更新追番更新页的数据，与启动面板无关
         }
 
-        // 每次启动检测应用更新（只访问 github.com 主站）：有更新才弹窗，失败静默不打扰
-        LaunchedEffect(Unit) {
-            appUpdate = AppUpdateChecker.check(currentVersion)
+        // 每次启动检测应用更新（只访问 github.com 主站）：有更新才弹窗，失败静默不打扰。
+// 设置里的「检查更新」关掉后完全不发请求。
+        LaunchedEffect(checkUpdateEnabled) {
+            if (!checkUpdateEnabled) {
+                appUpdate = null
+                return@LaunchedEffect
+            }
+            appUpdate = AppUpdateChecker.check(context, currentVersion)
         }
 
         // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动。
@@ -571,16 +579,14 @@ fun AppRoot() {
                 },
             )
 
-            // 应用更新提示：左「跳过」右「更新」，点更新跳浏览器直达 APK 下载地址
-            MiuixConfirmDialog(
+            // 应用更新提示：版本对比 + 更新内容清单，左「跳过」右「更新」，
+            // 点更新跳浏览器直达 APK 下载地址
+            MiuixUpdateDialog(
                 show = appUpdate != null,
-                title = "发现新版本",
-                content = appUpdate?.let {
-                    "最新版本：${it.version}\n当前版本：$currentVersion"
-                } ?: "",
-                confirmText = "更新",
-                dismissText = "跳过",
-                onConfirm = {
+                version = appUpdate?.version.orEmpty(),
+                currentVersion = currentVersion,
+                notes = appUpdate?.notes.orEmpty(),
+                onUpdate = {
                     val url = appUpdate?.apkUrl
                     appUpdate = null
                     if (url != null) {

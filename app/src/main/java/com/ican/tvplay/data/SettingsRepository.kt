@@ -125,6 +125,15 @@ class SettingsRepository(context: Context) {
         _glassEnabled.value = enabled
     }
 
+    /** 检查更新开关（默认开；关掉后 App 完全不请求更新信息） */
+    private val _checkUpdateEnabled = MutableStateFlow(prefs.getBoolean(KEY_CHECK_UPDATE, true))
+    val checkUpdateEnabled: StateFlow<Boolean> = _checkUpdateEnabled.asStateFlow()
+
+    fun setCheckUpdateEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CHECK_UPDATE, enabled).apply()
+        _checkUpdateEnabled.value = enabled
+    }
+
     /** 首页网格布局大小（默认中） */
     private val _homeLayoutSize = MutableStateFlow(
         runCatching {
@@ -823,6 +832,7 @@ class SettingsRepository(context: Context) {
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
+        const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"

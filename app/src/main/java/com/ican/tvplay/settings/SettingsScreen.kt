@@ -107,6 +107,8 @@ fun SettingsScreen(
     val siteName by viewModel.siteName.collectAsStateWithLifecycle()
     val currentSiteKey by viewModel.currentSiteKey.collectAsStateWithLifecycle()
     val siteToggleVersion by viewModel.siteToggleVersion.collectAsStateWithLifecycle()
+    // 检查更新开关（默认开；关掉后启动不再请求更新信息）
+    val checkUpdateEnabled by viewModel.checkUpdateEnabled.collectAsStateWithLifecycle()
     var showConfigDialog by remember { mutableStateOf(false) }
     // 配置加载中：确认后弹不可取消的加载框，加载完再给成功 / 失败提示
     var configBusy by remember { mutableStateOf(false) }
@@ -410,6 +412,16 @@ fun SettingsScreen(
 
         item {
         Card(modifier = Modifier.fillMaxWidth()) {
+            SwitchPreference(
+                title = "检查更新",
+                summary = if (checkUpdateEnabled) {
+                    "启动时检测 GitHub 上的新版本，有更新时弹窗提示"
+                } else {
+                    "已关闭，启动时不会连接 GitHub 检测更新"
+                },
+                checked = checkUpdateEnabled,
+                onCheckedChange = { viewModel.setCheckUpdateEnabled(it) },
+            )
             ArrowPreference(
                 title = "GitHub项目地址",
                 summary = "https://github.com/ican521/Sutra-Film",

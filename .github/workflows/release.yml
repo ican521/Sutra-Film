@@ -81,12 +81,19 @@ jobs:
         run: |
           # 用 gh CLI 而不是 action-gh-release：后者按空格拆分 files 路径，
           # 「鼠条影视 2026.12.12.apk」会被截成「2026.12.12.apk」
+          #
+          # 说明文字统一取仓库根目录的 release_notes.md（人工维护的中文清单），
+          # 不用 --generate-notes：它生成的是英文 "What's Changed" + PR 链接，
+          # App 内的更新弹窗会直接抓这段说明来展示，必须是给人看的中文条目。
           TAG="${{ steps.ver.outputs.tag }}"
           APK="${{ steps.ver.outputs.apk }}"
+          if [ ! -f release_notes.md ]; then echo "release_notes.md missing"; exit 1; fi
           if gh release view "$TAG" > /dev/null 2>&1; then
             gh release upload "$TAG" "$APK" --clobber
+            gh release edit "$TAG" --notes-file release_notes.md
           else
-            gh release create "$TAG" --title "鼠条影视 $TAG" --generate-notes --latest "$APK"
+            gh release create "$TAG" --title "鼠条影视 $TAG" \
+              --notes-file release_notes.md --latest "$APK"
           fi
 
       - name: Upload APK artifact

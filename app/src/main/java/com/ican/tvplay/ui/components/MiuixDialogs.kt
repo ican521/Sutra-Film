@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -209,6 +212,92 @@ fun MiuixConfirmDialog(
                     ButtonDefaults.textButtonColorsPrimary()
                 },
             )
+        }
+    }
+}
+
+/**
+ * 应用更新提示弹窗：版本对比 + 更新条目清单 + 左「跳过」右「更新」。
+ *
+ * 清单来自 Release 页面（见 `AppUpdateChecker`），[notes] 为空时只显示版本号两行——
+ * 说明抓取失败不能挡住升级本身。[notes] 已由数据层截断到 8 条，
+ * 这里再限高 + 可滚动，避免条目多时把按钮挤出屏幕。
+ */
+@Composable
+fun MiuixUpdateDialog(
+    show: Boolean,
+    version: String,
+    currentVersion: String,
+    notes: List<String>,
+    onUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MiuixBottomSheetDialog(
+        show = show,
+        title = "发现新版本",
+        onDismiss = onDismiss,
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "最新版本：$version",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MiuixTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = "当前版本：$currentVersion",
+                style = MaterialTheme.typography.bodySmall,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+            if (notes.isNotEmpty()) {
+                Spacer(Modifier.height(Spacing.dialogTitleGap))
+                Text(
+                    text = "更新内容",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MiuixTheme.colorScheme.onBackground,
+                )
+                Spacer(Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    notes.forEach { note ->
+                        Row(verticalAlignment = Alignment.Top) {
+                            Text(
+                                text = "•",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MiuixTheme.colorScheme.primary,
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                            Text(
+                                text = note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MiuixTheme.colorScheme.onBackground,
+                            )
+                        }
+                    }
+                }
+            }
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(top = Spacing.dialogTitleGap),
+            ) {
+                TextButton(
+                    text = "跳过",
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Spacing.dialogButtonGap))
+                TextButton(
+                    text = "更新",
+                    onClick = onUpdate,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
         }
     }
 }
