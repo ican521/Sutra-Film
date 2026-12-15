@@ -121,9 +121,21 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
 /** 遮罩开关本身。只决定「收藏页顶栏画不画遮罩」，不改写任何其它开关。 */
 val LocalBarScrimEnabled = staticCompositionLocalOf { false }
 
-/** 尾部缓坡停点（照抄 KernelSU `GlassScreenSearch`：0.82 处仍留 0.85）。 */
-private const val SCRIM_TAIL_STOP = 0.82f
-private const val SCRIM_TAIL_ALPHA = 0.85f
+/**
+ * 「化开段」的缓出曲线：偶数位是**段内**相对位置（0 = 状态栏底边，1 = 带子底部），
+ * 奇数位是该处的 alpha 乘数。
+ *
+ * 不能照搬 KernelSU 的绝对停点（0.82 → 0.85）：那是相对它自己那条很矮的带子
+ * （状态栏 + 很小的溢出）算的比例。我们的带子还多出 52dp 标题 + 24dp 溢出，
+ * 同样百分比搬过来就变成「整片近乎不透明 + 最后 18% 突然掉到 0」，
+ * 海报上会出现一条横棱。所以只搬它的**形状**，位置按段内比例重新分布。
+ */
+private val SCRIM_TAIL_CURVE = floatArrayOf(
+    0.30f, 0.78f,
+    0.55f, 0.50f,
+    0.78f, 0.22f,
+    1.00f, 0.00f,
+)
 
 /**
  * 顶栏遮罩进度：`0` = 停在顶部（完全透明），`1` = 已上滑过 [distance]（顶部全不透明）。
@@ -177,15 +189,19 @@ fun Modifier.barScrimScroll(state: BarScrimState): Modifier {
 }
 
 /**
- * 顶栏遮罩本体，渐变形状**照抄 KernelSU manager 的无模糊回退分支**
- * （`GlassScreenSearch.kt` 里 `Brush.verticalGradient(...)` 的三个停点）：
+ * 顶栏遮罩本体，形状参考 KernelSU manager 的无模糊回退分支
+ * （`GlassScreenSearch.kt` 的 `Brush.verticalGradient`），但**停点按段内比例归一化**：
  *
  * ```
  * 0f      -> 完全不透明（屏幕顶端）
  * end     -> 完全不透明（状态栏最底部，占比 [solidEnd]）
- * 0.82f   -> 0.85         （尾部留一个缓坡，所以下半段像"化开"而不是直切）
+ * 段内 30% -> 0.78      ┐
+ * 段内 55% -> 0.50      │ 缓出曲线，越往下越透
+ * 段内 78% -> 0.22      ┘
  * 1f      -> 全透
  * ```
+ *
+ * 直接照抄它的绝对停点会失效，原因见 [SCRIM_TAIL_CURVE] 的说明。
  *
  * 颜色语义是「内容溶解进页面底色」：调用方传页面底色（`surface`），白卡片滑进来时
  * 结果等价于「卡片和底一起淡出」，不会像盖了层灰雾。
@@ -200,22 +216,25 @@ fun Modifier.barScrimBackground(
     val p = progress().coerceIn(0f, 1f)
     // 贴顶完全透明（p = 0 一笔不画），上滑到底上段全不透明，下沿全透
     if (p <= 0.002f) return@drawBehind
-    val end = solidEnd.coerceIn(0f, 0.80f)
-    // 状态栏特别高时 end 会贴到 0.82，那样就不插中间停点（否则位置不单调，梯度是非法的）
-    val stops = if (end < SCRIM_TAIL_STOP - 0.01f) {
-        arrayOf(
-            0f to baseColor.copy(alpha = p),
-            end to baseColor.copy(alpha = p),
-            SCRIM_TAIL_STOP to baseColor.copy(alpha = SCRIM_TAIL_ALPHA * p),
-            1f to baseColor.copy(alpha = 0f),
-        )
-    } else {
-        arrayOf(
-            0f to baseColor.copy(alpha = p),
-            end to baseColor.copy(alpha = p),
-            1f to baseColor.copy(alpha = 0f),
-        )
+    val end = solidEnd.coerceIn(0f, 0.90f)
+    val span = 1f - end
+    // 状态栏高到把带子吃满：退化成一块实心，没有段可化
+    if (span <= 0.01f) {
+        drawRect(baseColor.copy(alpha = p))
+        return@drawBehind
     }
+    val stops = buildList {
+        add(0f to baseColor.copy(alpha = p))
+        add(end to baseColor.copy(alpha = p))
+        var i = 0
+        while (i + 1 < SCRIM_TAIL_CURVE.size) {
+            add(
+                (end + span * SCRIM_TAIL_CURVE[i]) to
+                    baseColor.copy(alpha = SCRIM_TAIL_CURVE[i + 1] * p),
+            )
+            i += 2
+        }
+    }.toTypedArray()
     drawRect(brush = Brush.verticalGradient(*stops))
 }
 
