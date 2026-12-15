@@ -121,6 +121,9 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
 /** 遮罩开关本身。只决定「收藏页顶栏画不画遮罩」，不改写任何其它开关。 */
 val LocalBarScrimEnabled = staticCompositionLocalOf { false }
 
+/** 遮罩上沿的最大不透明度（主人指定 80%），往下线性降到 0。 */
+private const val SCRIM_TOP_ALPHA = 0.80f
+
 /**
  * 顶栏遮罩进度：`0` = 停在顶部（完全透明），`1` = 已上滑过 [distance]（顶部全不透明）。
  *
@@ -173,33 +176,26 @@ fun Modifier.barScrimScroll(state: BarScrimState): Modifier {
 }
 
 /**
- * 顶栏遮罩本体：上段**完全不透明**直到 [solidEndPx]（标题文字的最底部），
- * 从那里开始**一路线性**降到全透，没有实心色带之外的分段、没有下沿硬边。
+ * 顶栏遮罩本体：从最顶端开始**一路线性**渐隐——顶部 [SCRIM_TOP_ALPHA]（80%），
+ * 越往下越透明，到遮罩下沿全透；没有实心色带、没有分段、没有下沿硬边。
  *
  * 颜色语义是「内容溶解进页面底色」：调用方传页面底色（`surface`），白卡片滑进来时
  * 结果等价于「卡片和底一起淡出」，不会像盖了层灰雾。
  *
- * 两个 lambda 都在 draw 阶段读取：进度变化只重画，量到的标题底边不会引起重组。
+ * `progress` 传 lambda 而不是值：在 draw 阶段读取，进度变化只让这块重画。
  */
-fun Modifier.barScrimBackground(
-    baseColor: Color,
-    solidEndPx: () -> Float,
-    progress: () -> Float,
-): Modifier = this.drawBehind {
-    val p = progress().coerceIn(0f, 1f)
-    // 贴顶完全透明（p = 0 一笔不画），上滑到底顶部全不透明，底部始终 0
-    if (p <= 0.002f) return@drawBehind
-    val measured = solidEndPx()
-    // 还没量到标题位置时退回 0.6（大约「状态栏 + 半个标题栏」），别让整条都变成渐变
-    val end = (if (measured > 1f) measured / size.height else 0.6f).coerceIn(0.05f, 0.95f)
-    drawRect(
-        brush = Brush.verticalGradient(
-            0f to baseColor.copy(alpha = p),
-            end to baseColor.copy(alpha = p),
-            1f to baseColor.copy(alpha = 0f),
-        ),
-    )
-}
+fun Modifier.barScrimBackground(baseColor: Color, progress: () -> Float): Modifier =
+    this.drawBehind {
+        val p = progress().coerceIn(0f, 1f)
+        // 贴顶完全透明（p = 0 一笔不画），上滑到底顶部到 80%，回顶淡回去
+        if (p <= 0.002f) return@drawBehind
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to baseColor.copy(alpha = SCRIM_TOP_ALPHA * p),
+                1f to baseColor.copy(alpha = 0f),
+            ),
+        )
+    }
 
 /**
  * 顶栏背景总入口（收藏页用）：遮罩开关开 → **顶栏自己不画底**（`Modifier`，让内容从下面透上来，
