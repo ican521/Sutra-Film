@@ -7,13 +7,14 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurColors
+import androidx.compose.ui.unit.dp
+import com.ican.tvplay.ui.components.liquid.vibrancy
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlur
-import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -45,8 +46,8 @@ fun BarBlurHost(content: @Composable () -> Unit) {
 
 @Composable
 fun rememberBarBlurBackdrop(enabled: Boolean): LayerBackdrop? {
-    // 门禁与 KernelSU 一致：看 RenderEffect（Android 12 / API 31 起可用）
-    if (!enabled || !isRenderEffectSupported()) return null
+    // 门禁与底栏一致：drawBackdrop 走 RuntimeShader，需要 API 33+
+    if (!enabled || !isRuntimeShaderSupported()) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
     return rememberLayerBackdrop {
         drawRect(surfaceColor)
@@ -73,22 +74,27 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 /**
  * 顶栏背景：模糊开 → 整块毛玻璃，关 → 原来的 [baseColor] 纯色。
  *
- * **完全复刻 KernelSU `ui/util/BlurExt.kt` 的 `BlurredBar`**：
- * `textureBlur` + `RectangleShape` + `blurRadius = 25f`（px，不是 dp）+ 单层叠色 `surface 87%`。
- * 不带 vibrancy、不带采样扩边、不带 lens / 高光 / 阴影——那些都是底栏胶囊自己的东西。
+ * **参数与底栏毛玻璃态逐项对齐**（`FloatingBottomBar.kt` 的 `drawBackdrop`）：
+ * 采样扩边 40dp、`vibrancy()` 饱和度 1.5、`blur(8.dp)`、叠色 alpha 0.85——同一套 `drawBackdrop`
+ * 管线，所以两栏的糊度/透度/色感是同一种材质。
+ *
+ * 唯一的刻意差异是**叠色色值**：这里必须用调用方原色 `baseColor`（= `surface`），
+ * 底栏用 `surfaceContainer`。本项目色板里两者不同值
+ * （`surface` = `#F7F7F7` 浅 / `#000000` 深；`surfaceContainer` = `#FFFFFF` / `#242424`），
+ * 顶栏套 surfaceContainer 会在浅色下发白、深色下发灰，和页面底色脱节（踩过）。
  */
 @Composable
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
     if (backdrop == null) return this.background(baseColor)
-    return this.textureBlur(
+    return this.drawBackdrop(
         backdrop = backdrop,
-        shape = RectangleShape,
-        blurRadius = 25f,
-        colors = BlurColors(
-            blendColors = listOf(
-                BlendColorEntry(color = baseColor.copy(0.87f)),
-            ),
-        ),
+        shape = { RectangleShape },
+        effects = {
+            padding = 40.dp.toPx()
+            vibrancy()
+            blur(8.dp.toPx(), 8.dp.toPx())
+        },
+        onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
     )
 }

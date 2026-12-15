@@ -42,16 +42,16 @@
     玻璃态 `surfaceContainer 0.4`（KernelSU 原值）；纯毛玻璃态 `surfaceContainer 0.85`
     （没有边缘折射撑着，同样的 0.4 在平板上会「太透、像没底」，85% 才接近 KernelSU 的观感密度）。
     无背景层时用不透明 `surfaceContainer`。
-  - **顶栏 = 完全复刻 KernelSU `ui/util/BlurExt.kt` 的 `BlurredBar`**（`BarBlur.kt` 的 `barBlurBackground`）：
-    `textureBlur` + `RectangleShape` + `blurRadius = 25f`（**px，不是 dp**）+ 单层叠色
-    `surface.copy(0.87f)`；**不带** vibrancy、**不带** 40dp 采样扩边、不带 lens/高光/阴影。
-    能力门禁同 KernelSU 用 `isRenderEffectSupported()`（API 31）。
-    叠色必须用调用方原色 `baseColor`（= `surface`），**不能用 `surfaceContainer`**：
-    本项目 miuix 色板 `surface` = `#F7F7F7`（浅）/ `#000000`（深），
-    `surfaceContainer` = `#FFFFFF` / `#242424`，混用会让顶栏浅色发白、深色发灰（踩过）。
-  - **顶栏和底栏现在是两套算法**（主人拍板）：顶栏 `textureBlur`（静态采样层 + 单色叠），
-    底栏 `drawBackdrop`（`vibrancy 1.5 + blur 8dp + lens 24dp`）。别再试图"统一材质"，
-    2026-12-15 试过统一成 drawBackdrop，观感与 KernelSU 不一致被否。
+  - **顶栏毛玻璃 = 与底栏毛玻璃同一套 `drawBackdrop` 参数**（`BarBlur.kt` 的 `barBlurBackground`）：
+    `padding 40dp` + `vibrancy()` 1.5 + `blur(8.dp)` + 叠色 alpha **0.85**，矩形通栏，不带 lens/高光/阴影。
+    **叠色色值各用各的**：顶栏 `baseColor`（= `surface`，`#F7F7F7` 浅 / `#000000` 深），
+    底栏 `surfaceContainer`（`#FFFFFF` / `#242424`）。两者在本项目色板里不同值，
+    顶栏若套 `surfaceContainer` 会浅色发白、深色发灰，与页面底色脱节（踩过）。
+    门禁统一 `isRuntimeShaderSupported()`（API 33+，`drawBackdrop` 走 RuntimeShader）。
+  - 曾一度改成 KernelSU 那版 `textureBlur(blurRadius = 25f, surface 0.87)`（25 的单位是 **dp**、
+    相当于底栏 8dp 的三倍重），主人反馈与底栏不是同一种材质，已撤回。
+    0.9.4 里 `progressiveTextureBlur + ProgressiveBlur` 可做“上糊下清”的渐进模糊，
+    是将来升级到 0.9.5 的 `GlassTopAppBar` 之前的替代方案，目前未启用。
   - **糊度统一 8dp**（KernelSU 原值 4dp）：主人要"更糊"，`FloatingBottomBar.kt` 里胶囊主 backdrop
     与液态玻璃那张透明副本**必须同步改**（两处 `blur(...)`），否则两张图错位。
   - **液态玻璃的透明副本节点必须是 `height(56.dp) + padding(horizontal = 4.dp)`**（KernelSU 原样）。
