@@ -61,6 +61,8 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：顶栏渐隐遮罩（独立开关，与模糊/液态玻璃互不影响） */
+    val barScrimEnabled: StateFlow<Boolean> = settings.barScrimEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
     val configReady: StateFlow<Boolean> = videoRepository.currentSite
@@ -786,6 +788,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：顶栏渐隐遮罩（独立开关，与模糊/液态玻璃互不影响） */
+    val barScrimEnabled: StateFlow<Boolean> = settings.barScrimEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
 
@@ -825,6 +829,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setMergeRecords(enabled: Boolean) = settings.setMergeRecords(enabled)
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
+    fun setBarScrimEnabled(enabled: Boolean) = settings.setBarScrimEnabled(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
 
     /**

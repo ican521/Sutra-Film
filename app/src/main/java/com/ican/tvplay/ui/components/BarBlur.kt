@@ -3,10 +3,23 @@ package com.ican.tvplay.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.components.liquid.vibrancy
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -98,3 +111,103 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
         onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
     )
 }
+
+// ───────────────────────────── 顶栏渐隐遮罩（纯遮罩，可选物） ─────────────────────────────
+//
+// 与上面的毛玻璃是**两种互不相干**的顶栏外观：毛玻璃要离屏层 + RenderEffect + 每帧一趟 shader；
+// 这里全部是 `drawBehind` 里的一个垂直渐变矩形，没有离屏层、没有 shader、不吃 RuntimeShader 能力
+// （Android 12 以下照样能用）。
+
+/** 遮罩开关本身。只决定「收藏页顶栏画不画遮罩」，不改写任何其它开关。 */
+val LocalBarScrimEnabled = staticCompositionLocalOf { false }
+
+/** 贴顶时整条的不透明度：留一点底色，别让内容裸奔。 */
+private const val SCRIM_REST_ALPHA = 0.10f
+
+/** 上滑到底时「完全不透明」区占顶栏高度的比例，之后线性渐隐到全透。 */
+private const val SCRIM_SOLID_FRACTION = 0.45f
+
+/**
+ * 顶栏遮罩进度：`0` = 停在顶部（整条约 10% 透明底），`1` = 已上滑过 [distance]。
+ *
+ * 只存一个 scroll 偏移量，`progress` 是算出来的：读 `progress` 就等于读那个 State，
+ * 所以在 `drawBehind` 里读只触发重绘，不会重组、不会重新测量。
+ */
+@Stable
+class BarScrimState internal constructor(private val distancePx: Float) {
+
+    private var scrolledPx by mutableFloatStateOf(0f)
+
+    val progress: Float
+        get() = (scrolledPx / distancePx).coerceIn(0f, 1f)
+
+    /** 累加内容自己消费掉的纵向滚动量（往上看内容为负），夹在 [0, distancePx]。 */
+    internal fun onScroll(consumedY: Float) {
+        if (consumedY == 0f) return
+        scrolledPx = (scrolledPx - consumedY).coerceIn(0f, distancePx)
+    }
+}
+
+/** 建一份遮罩进度；[distance] 是「从贴顶到完全不透明」需要的上滑距离。 */
+@Composable
+fun rememberBarScrimState(distance: Dp = 80.dp): BarScrimState {
+    val distancePx = with(LocalDensity.current) { distance.toPx() }.coerceAtLeast(1f)
+    return remember(distancePx) { BarScrimState(distancePx) }
+}
+
+/**
+ * 把内容层的纵向滚动量灌进 [state]。
+ *
+ * 只读 `consumed`、一律返回 [Offset.Zero]，不截流、不接管列表的 `LazyListState`，
+ * 所以回顶时偏移量自然被减回 0，遮罩跟着淡回贴顶状态。
+ */
+@Composable
+fun Modifier.barScrimScroll(state: BarScrimState): Modifier {
+    val connection = remember(state) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                state.onScroll(consumed.y)
+                return Offset.Zero
+            }
+        }
+    }
+    return this.nestedScroll(connection)
+}
+
+/**
+ * 顶栏遮罩本体：一条垂直渐变矩形——上段不透明、下段渐隐到全透，没有下沿硬边。
+ *
+ * [progress] 传 lambda 而不是值：在 draw 阶段读取，进度变化只让这块重画。
+ */
+fun Modifier.barScrimBackground(baseColor: Color, progress: () -> Float): Modifier =
+    this.drawBehind {
+        val p = progress().coerceIn(0f, 1f)
+        // 贴顶 0.10 → 上滑 1.0；底部反过来 0.10 → 0.0
+        val topAlpha = SCRIM_REST_ALPHA + (1f - SCRIM_REST_ALPHA) * p
+        val bottomAlpha = SCRIM_REST_ALPHA * (1f - p)
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to baseColor.copy(alpha = topAlpha),
+                SCRIM_SOLID_FRACTION to baseColor.copy(alpha = topAlpha),
+                1f to baseColor.copy(alpha = bottomAlpha),
+            ),
+        )
+    }
+
+/**
+ * 顶栏背景总入口（收藏页用）：遮罩开关开 → 纯遮罩；关 → 原 [barBlurBackground] 路径，一字不改。
+ *
+ * 两者同时开着时**遮罩优先**（同一块底只能画一种，遮罩是后加的选择）。
+ * 这只是渲染取舍：两个开关的状态各自独立，谁也不会去改写谁。
+ */
+@Composable
+fun Modifier.barTopBackground(baseColor: Color, scrim: BarScrimState): Modifier =
+    if (LocalBarScrimEnabled.current) {
+        barScrimBackground(baseColor) { scrim.progress }
+    } else {
+        barBlurBackground(baseColor)
+    }

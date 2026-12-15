@@ -1,8 +1,12 @@
 package com.ican.tvplay.ui.collection
 
+import com.ican.tvplay.ui.components.LocalBarScrimEnabled
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
+import com.ican.tvplay.ui.components.barScrimScroll
+import com.ican.tvplay.ui.components.barTopBackground
+import com.ican.tvplay.ui.components.rememberBarScrimState
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -100,8 +104,11 @@ fun FavoritesScreen(
     onUpdatesClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    // 固定居中大标题顶栏（不透明 surface 底色）
+    // 固定居中大标题顶栏（默认不透明 surface 底色；模糊开 = 毛玻璃，遮罩开 = 渐隐遮罩）
     val barColor = barContainerColor()
+    // 顶栏渐隐遮罩：独立开关，开的时候顶栏改画纯遮罩，关的时候仍走原来的毛玻璃/纯色
+    val scrimEnabled = LocalBarScrimEnabled.current
+    val scrim = rememberBarScrimState()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -110,7 +117,7 @@ fun FavoritesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .barBlurBackground(barColor)
+                        .barTopBackground(barColor, scrim)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -127,7 +134,14 @@ fun FavoritesScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = Modifier.barBackdropLayer()) {
+        // 遮罩开：内容层只做滚动采样（不需要 backdrop 图层，省一趟离屏渲染）
+        // 遮罩关：保持原样，登记 backdrop 供毛玻璃顶栏采样
+        val contentModifier = if (scrimEnabled) {
+            Modifier.barScrimScroll(scrim)
+        } else {
+            Modifier.barBackdropLayer()
+        }
+        Box(modifier = contentModifier) {
             FavoritesContent(
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,

@@ -105,6 +105,23 @@
   - 系统门槛：`isRuntimeShaderSupported()`（Android 13 及以上），低版本整条链路自动退化为原视觉。
   - 首页顶栏没接（`HomeScreen` 悬浮搜索区的内容不从其下方穿过，毛玻璃无可采样内容，保持纯色）。
 
+- **顶栏渐隐遮罩是「第三开关」，与模糊/液态玻璃完全独立，不做任何互斥**
+  （`bar_scrim_enabled`，默认关；开关在「设置 → 个性化定制」第一张卡，插在「顶栏与底栏模糊」与「液态玻璃」之间）。
+  - 开关只决定「收藏页顶栏画不画遮罩」，不改写别的开关、也不被别的开关改写——主人明确否决了开关级互斥，
+    测试时自己手动关掉模糊与液态玻璃。
+  - **渲染优先级：同一块顶栏底色只能画一种，两者同时开时遮罩优先**（`BarBlur.kt` 的 `barTopBackground`）。
+    这只是渲染取舍，开关状态各自独立。
+  - 外观：**纯遮罩，不做模糊**——顶部不透明、向下渐渐透明（无下沿硬边），随内容上滑 80dp 内由
+    「整条约 10% 透明底」渐深到「0～45% 高度不透明、45%～100% 线性到全透」。
+  - 实现只靠 `drawBehind` 里一个 `Brush.verticalGradient` 矩形：无离屏层、无 shader、不吃
+    `isRuntimeShaderSupported()` 门禁（Android 12 以下也能用）。别改成 `drawBackdrop` / progressiveBlur，
+    那是「每帧一趟全分辨率叠加」，纯遮罩一个 rect 就够。
+  - 进度用 `BarScrimState`（只存一个滚动偏移，`progress` 是算出来的）：`Modifier.barScrimScroll(state)`
+    挂在内容层，只读 `consumed.y`、返回 `Offset.Zero`，不接管列表 `LazyListState`，回顶自然归零。
+    遮罩开时内容层**不挂** `barBackdropLayer()`（省一趟离屏渲染），关时保持原样。
+  - 作用范围目前只有 `FavoritesScreen`（单独收藏页）。合并页 `RecordsScreen`（TabRow 顶栏）、
+    设置页、个性化页、首页**都没接**；主人说过确认效果再推广，别自作主张铺开。
+
 - **缓存常开，最小 128MB，不提供「关闭缓存」**（对齐 fongmi PreloadSetting）。
   `SettingsRepository.MIN_CACHE_MB = 128`、`DEFAULT_CACHE_MB = 4096`；`PlaybackCache.limitBytes()` 用 `coerceAtLeast(128)`，
   旧数据里的 0 会在读取时被抬到 128。想关缓存只能改代码，不要再加回 0 = 关闭的语义。
