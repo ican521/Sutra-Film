@@ -7,14 +7,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.dp
-import com.ican.tvplay.ui.components.liquid.vibrancy
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.blur
-import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -46,7 +45,8 @@ fun BarBlurHost(content: @Composable () -> Unit) {
 
 @Composable
 fun rememberBarBlurBackdrop(enabled: Boolean): LayerBackdrop? {
-    if (!enabled || !isRuntimeShaderSupported()) return null
+    // 门禁与 KernelSU 一致：看 RenderEffect（Android 12 / API 31 起可用）
+    if (!enabled || !isRenderEffectSupported()) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
     return rememberLayerBackdrop {
         drawRect(surfaceColor)
@@ -73,27 +73,22 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 /**
  * 顶栏背景：模糊开 → 整块毛玻璃，关 → 原来的 [baseColor] 纯色。
  *
- * 材质与底栏毛玻璃态**逐项对齐**（不再是 textureBlur 那一套）：
- * 采样扩边 40dp、饱和度 1.5、模糊 8dp、底色 `surfaceContainer 85%`。
- * 这样顶栏和底栏是同一种玻璃，而不是"一块雾 + 一块板"。
- * 顶栏没有边缘折射、没有高光、没有阴影：矩形通栏本来就不需要那圈液态边。
+ * **完全复刻 KernelSU `ui/util/BlurExt.kt` 的 `BlurredBar`**：
+ * `textureBlur` + `RectangleShape` + `blurRadius = 25f`（px，不是 dp）+ 单层叠色 `surface 87%`。
+ * 不带 vibrancy、不带采样扩边、不带 lens / 高光 / 阴影——那些都是底栏胶囊自己的东西。
  */
 @Composable
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
     if (backdrop == null) return this.background(baseColor)
-    return this.drawBackdrop(
+    return this.textureBlur(
         backdrop = backdrop,
-        shape = { RectangleShape },
-        effects = {
-            padding = 40.dp.toPx()
-            vibrancy()
-            // 糊度与底栏同步 8dp（KernelSU 原值 4dp）
-            blur(8.dp.toPx(), 8.dp.toPx())
-        },
-        // 叠色必须用调用方传进来的**原色**，不能用 surfaceContainer：
-        // miuix 里 surface = #F7F7F7（浅）/ #000000（深），surfaceContainer = #FFFFFF / #242424。
-        // 用 surfaceContainer 会把顶栏整体提亮 / 提灰，和页面底色对不上（踩过）。
-        onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
+        shape = RectangleShape,
+        blurRadius = 25f,
+        colors = BlurColors(
+            blendColors = listOf(
+                BlendColorEntry(color = baseColor.copy(0.87f)),
+            ),
+        ),
     )
 }
