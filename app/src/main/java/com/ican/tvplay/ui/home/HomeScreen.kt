@@ -134,6 +134,9 @@ import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.EmptyState
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
 import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
@@ -556,8 +559,11 @@ fun HomeScreen(
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
 
         // 内容层（切站源时与顶部 Tab 一起淡出旧卡片，新内容就绪后一起淡入）
+        // 毛玻璃：这一层同时登记给顶区 backdrop 采样（首页顶区是通栏毛玻璃，内容从下面滚过）
         Box(
-            modifier = Modifier.graphicsLayer { alpha = contentSwitchAlpha },
+            modifier = Modifier
+                .barBackdropLayer()
+                .graphicsLayer { alpha = contentSwitchAlpha },
         ) {
 
         // 内容区 pager：相邻页预渲染（beyondViewportPageCount=1）；
@@ -1248,7 +1254,8 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(bandHeightDp)
-                        .background(MiuixTheme.colorScheme.surface),
+                        // 顶区毛玻璃：与底栏毛玻璃同一套参数（vibrancy 1.5 + blur 4dp + 85% 底色）
+                        .barBlurBackground(barContainerColor()),
                 ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))

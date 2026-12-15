@@ -21,9 +21,14 @@
     玻璃态 `surfaceContainer 0.4`（KernelSU 原值）；纯毛玻璃态 `surfaceContainer 0.85`
     （没有边缘折射撑着，同样的 0.4 在平板上会「太透、像没底」，85% 才接近 KernelSU 的观感密度）。
     无背景层时用不透明 `surfaceContainer`。
-  - **顶栏毛玻璃取 `surface 0.45 + blurRadius 14f`（KernelSU 原值是 0.87 / 25f）**：主人口径要更透，
-    0.87 在这套页面上像一条实心条；25f 又把这个区域糊成一片雾、看着"太实"。
-    统一在 `BarBlur.kt` 的 `barBlurBackground` 一处改（`blurRadius` 是 px 不是 dp）。
+  - **顶栏毛玻璃 = 和底栏毛玻璃同一套配方**（`BarBlur.kt` 的 `barBlurBackground`，
+    用 `drawBackdrop` 而不是 `textureBlur`）：`padding 40dp` + `vibrancy(1.5)` + `blur(4.dp)`
+    + 底色 `surfaceContainer 0.85f`，矩形通栏，不带 lens / 高光 / 阴影。
+    早前试过 `textureBlur(surface 0.87 / 0.62 / 0.45 + blurRadius 25f / 14f)`，两套算法永远对不上，
+    主人判定"顶栏太实、和底栏不是一种材质"，已废弃。
+  - **首页顶区也要接**：`HomeScreen.kt` 的内容层 Box 上加 `.barBackdropLayer()` 登记，
+    顶区 `Column(...).barBlurBackground(barContainerColor())`。首页原先用的是不透明
+    `.background(surface)`，所以只有首页顶栏"没效果"（不是开关没生效）。
   - **液态玻璃的所有液态参数必须乘 `dampedDragAnimation.pressProgress`**（照搬 KernelSU）：
     折射 `lens(10dp×p, 14dp×p, depthEffect, CA 0.5)`、边缘高光 `alpha = p`、内阴影 `8dp×p / alpha p`、
     按下时胶囊 `lerp(1, 1+16dp/宽, p)`、指示器 `scaleX/scaleY` + 速度挤压、tab 内容 `lerp(1, 1.2, p)`。

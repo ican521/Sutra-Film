@@ -7,12 +7,13 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurColors
+import androidx.compose.ui.unit.dp
+import com.ican.tvplay.ui.components.liquid.vibrancy
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.blur
+import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -70,26 +71,26 @@ fun Modifier.barBackdropLayer(): Modifier {
 fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 
 /**
- * 顶栏背景：模糊开 → 背景整块毛玻璃（surface 62% + blur 25），关 → 就是原来的 [baseColor] 纯色。
- * 用法和 `Modifier.background(baseColor)` 等价，只是多了一种毛玻璃可能。
+ * 顶栏背景：模糊开 → 整块毛玻璃，关 → 原来的 [baseColor] 纯色。
+ *
+ * 材质与底栏毛玻璃态**逐项对齐**（不再是 textureBlur 那一套）：
+ * 采样扩边 40dp、饱和度 1.5、模糊 4dp、底色 `surfaceContainer 85%`。
+ * 这样顶栏和底栏是同一种玻璃，而不是"一块雾 + 一块板"。
+ * 顶栏没有边缘折射、没有高光、没有阴影：矩形通栏本来就不需要那圈液态边。
  */
 @Composable
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
-    return if (backdrop == null) {
-        this.background(baseColor)
-    } else {
-        this.textureBlur(
-            backdrop = backdrop,
-            shape = RectangleShape,
-            blurRadius = 14f,
-            colors = BlurColors(
-                blendColors = listOf(
-                    // 顶栏要比底栏更透：0.87（KernelSU 原值）像一块实心条。
-                    // blurRadius 同降到 14f（25f 糊成一片雾），内容滚过时能隐约看出轮廓。
-                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.45f)),
-                ),
-            ),
-        )
-    }
+    if (backdrop == null) return this.background(baseColor)
+    val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
+    return this.drawBackdrop(
+        backdrop = backdrop,
+        shape = { RectangleShape },
+        effects = {
+            padding = 40.dp.toPx()
+            vibrancy()
+            blur(4.dp.toPx(), 4.dp.toPx())
+        },
+        onDrawSurface = { drawRect(surfaceContainer.copy(0.85f)) },
+    )
 }
