@@ -85,8 +85,8 @@ private fun PhoneRankCard(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val pillFill = MiuixTheme.colorScheme.surfaceContainerHigh
     val hairline = onSurface.copy(alpha = 0.08f)
-    // 手机榜单：底色与设置页每一行同色（miuix 行底色 secondaryVariant），16dp 圆角，不描边不加阴影
-    val cardFill = MiuixTheme.colorScheme.secondaryVariant
+    // 手机榜单：底色与设置页卡片/行同色（miuix Card = surfaceContainer，浅色白、深色 #242424），16dp 圆角，不描边
+    val cardFill = MiuixTheme.colorScheme.surfaceContainer
     val shape = RoundedCornerShape(Spacing.corner)
 
     Box(
@@ -216,8 +216,8 @@ private fun TabletRankColumns(
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     // 平板榜单整体包一块方框（剧集榜/电影榜，无侧栏时连动漫榜一起包进来）：
-    // 底色与设置页每一行同色（secondaryVariant），16dp 圆角，不描边不加阴影
-    val cardFill = MiuixTheme.colorScheme.secondaryVariant
+    // 底色与设置页卡片/行同色（surfaceContainer），16dp 圆角，不描边
+    val cardFill = MiuixTheme.colorScheme.surfaceContainer
     val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier

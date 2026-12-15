@@ -26,10 +26,13 @@
     蜂米那边靠 `Server.get()` 的 file 路由兜底）；局域网里只有本 App 的「App 设备互投」也没抄，
     只做 DLNA 渲染器（电视/盒子）。
 
-- **首页榜单卡片底色 = miuix 行底色 `secondaryVariant`，并且不描边**（2026-12-15 主人指定）
-  - 手机那张卡片（`PhoneRankCard`）和平板三栏方框（`TabletRankColumns`）同一套：`secondaryVariant` 铺底
-    （浅 `#F0F0F0` / 深 `#434343`，与设置页 `ArrowPreference` 行同色）+ 16dp 圆角，原来那圈
-    `onSurface 8%` 的 1px 描边**已去掉**，别再只留描边不铺底。卡内分隔线、名次金银铜、海报占位色不动。
+- **首页榜单卡片/动漫侧栏的底色 = 设置页卡片色 `surfaceContainer`，并且不描边**（2026-12-15 主人指定）
+  - 三块一起改：手机榜卡（`PhoneRankCard`）、平板三栏方框（`TabletRankColumns`）、轮播右侧动漫榜
+    （`HomeHeroCarousel` 的 `HeroSideBoard`）。统一 `MiuixTheme.colorScheme.surfaceContainer`
+    —— 就是 miuix `Card`/设置页每行的底色，**浅色白 `#FFFFFF`、深色 `#242424`**；
+    **不是 `secondaryVariant`**（那是 `#F0F0F0`/`#434343`，铺在 `#F7F7F7` 页底上会变成一块灰，踩过一次）。
+  - 原来那圈 `onSurface 8%` 的 1px 描边全部去掉，只留 16dp 圆角；卡内分隔线仍用 `onSurface 8%`，
+    名次金银铜、海报占位色、评分色不动。手机榜的选中胶囊是 `surfaceContainerHigh`，压在白底上才分得清。
 
 - **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
   - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，

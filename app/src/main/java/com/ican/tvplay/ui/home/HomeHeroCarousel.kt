@@ -3,7 +3,6 @@ package com.ican.tvplay.ui.home
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -395,12 +394,12 @@ private fun HeroSideBoard(
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val shape = RoundedCornerShape(Spacing.corner)
-    // 侧栏**不铺底色、不叠渐变、不加阴影**，只留 1px 描边 + 16dp 圆角（榜单直接落在页面底上）
+    // 侧栏底色与设置页卡片/行同色（miuix Card = surfaceContainer），16dp 圆角，不描边不加阴影
     val leaderColor = onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(shape)
-            .border(1.dp, leaderColor, shape),
+            .background(MiuixTheme.colorScheme.surfaceContainer),
     ) {
         Column(
             modifier = Modifier
