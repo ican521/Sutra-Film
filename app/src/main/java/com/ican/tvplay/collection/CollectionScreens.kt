@@ -1,13 +1,8 @@
 package com.ican.tvplay.ui.collection
 
-import com.ican.tvplay.ui.components.LocalBarScrimEnabled
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
-import com.ican.tvplay.ui.components.barScrimBackground
-import com.ican.tvplay.ui.components.barScrimScroll
-import com.ican.tvplay.ui.components.barTopBackground
-import com.ican.tvplay.ui.components.rememberBarScrimState
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -105,11 +100,8 @@ fun FavoritesScreen(
     onUpdatesClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    // 固定居中大标题顶栏（默认不透明 surface 底色；模糊开 = 毛玻璃；遮罩开 = 顶栏透明、由内容层顶部渐变遮）
+    // 固定居中大标题顶栏（不透明 surface 底色）
     val barColor = barContainerColor()
-    // 顶栏渐隐遮罩：独立开关。开的时候顶栏自己不画底，遮罩画在内容层之上、从屏幕顶端一路线性渐隐
-    val scrimEnabled = LocalBarScrimEnabled.current
-    val scrim = rememberBarScrimState()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -118,7 +110,7 @@ fun FavoritesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .barTopBackground(barColor)
+                        .barBlurBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -135,33 +127,12 @@ fun FavoritesScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        // 遮罩开：内容层只做滚动采样（不需要 backdrop 图层，省一趟离屏渲染）
-        // 遮罩关：保持原样，登记 backdrop 供毛玻璃顶栏采样
-        val contentModifier = if (scrimEnabled) {
-            Modifier.barScrimScroll(scrim)
-        } else {
-            Modifier.barBackdropLayer()
-        }
-        Box(modifier = contentModifier) {
+        Box(modifier = Modifier.barBackdropLayer()) {
             FavoritesContent(
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,
                 onUpdatesClick = onUpdatesClick,
             )
-            if (scrimEnabled) {
-                // 遮罩：屏幕顶端 → 状态栏最底部这一段完全不透明，从状态栏底边往下
-                // 一路线性渐隐到全透；高度多留 24dp，让标题栏下沿那一行也一起化掉
-                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-                val scrimHeight = statusTop + Spacing.centeredTopBarHeight + 24.dp
-                val solidEnd = statusTop.value / scrimHeight.value.coerceAtLeast(1f)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .height(scrimHeight)
-                        .barScrimBackground(barColor, solidEnd) { scrim.progress },
-                )
-            }
         }
     }
 }

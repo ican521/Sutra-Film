@@ -60,7 +60,6 @@ fun PersonalizationScreen(
     val viewModel = appViewModel { SettingsViewModel(this) }
     val blurEnabled by viewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by viewModel.glassEnabled.collectAsStateWithLifecycle()
-    val barScrimEnabled by viewModel.barScrimEnabled.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
@@ -126,13 +125,6 @@ fun PersonalizationScreen(
                         checked = blurEnabled,
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setBlurEnabled(it) },
-                    )
-                    SwitchPreference(
-                        title = "顶栏渐隐遮罩",
-                        summary = "只作用于收藏页顶栏：不模糊，顶部盖一层不透明底色、向下渐渐透明；" +
-                            "上滑时逐渐加深，回到顶部恢复淡态。与上面两个开关各自独立",
-                        checked = barScrimEnabled,
-                        onCheckedChange = { viewModel.setBarScrimEnabled(it) },
                     )
                     SwitchPreference(
                         title = "液态玻璃",

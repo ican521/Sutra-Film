@@ -125,20 +125,6 @@ class SettingsRepository(context: Context) {
         _glassEnabled.value = enabled
     }
 
-    /**
-     * 个性化：顶栏渐隐遮罩（默认关）。
-     *
-     * 与模糊/液态玻璃**互不影响**：本开关只决定「收藏页顶栏画不画遮罩」，
-     * 不写别的开关、也不被别的开关改写。两者同时开时由渲染处决定优先级（遮罩优先）。
-     */
-    private val _barScrimEnabled = MutableStateFlow(prefs.getBoolean(KEY_BAR_SCRIM_ENABLED, false))
-    val barScrimEnabled: StateFlow<Boolean> = _barScrimEnabled.asStateFlow()
-
-    fun setBarScrimEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BAR_SCRIM_ENABLED, enabled).apply()
-        _barScrimEnabled.value = enabled
-    }
-
     /** 检查更新开关（默认开；关掉后 App 完全不请求更新信息） */
     private val _checkUpdateEnabled = MutableStateFlow(prefs.getBoolean(KEY_CHECK_UPDATE, true))
     val checkUpdateEnabled: StateFlow<Boolean> = _checkUpdateEnabled.asStateFlow()
@@ -846,7 +832,6 @@ class SettingsRepository(context: Context) {
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
-        const val KEY_BAR_SCRIM_ENABLED = "bar_scrim_enabled"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
