@@ -1553,23 +1553,25 @@ private fun FilterSheetDialog(
             Column(
                 verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
                 modifier = Modifier
-                    .padding(
-                        start = Spacing.dialogContentMargin,
-                        end = Spacing.dialogContentMargin,
-                        bottom = Spacing.dialogContentMargin,
-                    )
+                    .padding(bottom = Spacing.dialogContentMargin)
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 category.filters.forEach { filter ->
+                    // 只有 chip 行通栏；维度标题仍保留正文缩进，和弹窗其它文字对齐
                     Text(
                         text = filter.name.ifBlank { filter.key },
                         style = MaterialTheme.typography.titleSmall,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.padding(horizontal = Spacing.dialogContentMargin),
                     )
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        // 左右留白放进滚动内容里（horizontalScroll 之后再 padding）：
+                        // chip 能一直滑到弹窗最左/最右边缘，首项缩进随滑动滑走
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = Spacing.dialogContentMargin),
                     ) {
                         filter.value.forEach { value ->
                             val selected = extend[filter.key] == value.v
