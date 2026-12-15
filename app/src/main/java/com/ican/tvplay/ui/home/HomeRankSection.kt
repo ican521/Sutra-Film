@@ -3,7 +3,6 @@ package com.ican.tvplay.ui.home
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -86,14 +85,15 @@ private fun PhoneRankCard(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val pillFill = MiuixTheme.colorScheme.surfaceContainerHigh
     val hairline = onSurface.copy(alpha = 0.08f)
-    // 手机榜单**不铺底色、不叠渐变、不加阴影**，只留 1px 描边 + 16dp 圆角
+    // 手机榜单：底色与设置页每一行同色（miuix 行底色 secondaryVariant），16dp 圆角，不描边不加阴影
+    val cardFill = MiuixTheme.colorScheme.secondaryVariant
     val shape = RoundedCornerShape(Spacing.corner)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .border(1.dp, hairline, shape),
+            .background(cardFill),
     ) {
         Column(
             modifier = Modifier
@@ -215,14 +215,15 @@ private fun TabletRankColumns(
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
-    val hairline = onSurface.copy(alpha = 0.08f)
+    // 平板榜单整体包一块方框（剧集榜/电影榜，无侧栏时连动漫榜一起包进来）：
+    // 底色与设置页每一行同色（secondaryVariant），16dp 圆角，不描边不加阴影
+    val cardFill = MiuixTheme.colorScheme.secondaryVariant
     val shape = RoundedCornerShape(Spacing.corner)
-    // 平板榜单整体包一个描边框（把剧集榜/电影榜，无侧栏时连动漫榜一起包进来）：
-    // 只加 1px 描边 + 16dp 圆角 + 16dp 内边距，不加底色也不加阴影
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .border(1.dp, hairline, shape)
+            .clip(shape)
+            .background(cardFill)
             .padding(Spacing.pageHorizontal),
     ) {
         Row(
