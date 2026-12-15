@@ -61,6 +61,7 @@ fun PersonalizationScreen(
     val blurEnabled by viewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by viewModel.glassEnabled.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
+    val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
 
     val horizontal = pageHorizontalPadding()
@@ -162,9 +163,25 @@ fun PersonalizationScreen(
                     )
                     SwitchPreference(
                         title = "历史按钮移到底栏",
-                        summary = "首页顶部历史按钮移到底栏，搜索栏自动拓宽",
+                        summary = if (mergeRecords) {
+                            "与「合并收藏与历史」互斥，先关掉它才能打开"
+                        } else {
+                            "首页顶部历史按钮移到底栏，搜索栏自动拓宽"
+                        },
                         checked = bottomBarHistory,
+                        enabled = !mergeRecords,
                         onCheckedChange = { viewModel.setBottomBarHistory(it) },
+                    )
+                    SwitchPreference(
+                        title = "合并收藏与历史",
+                        summary = if (bottomBarHistory) {
+                            "与「历史按钮移到底栏」互斥，先关掉它才能打开"
+                        } else {
+                            "底栏只留一个「我的」入口，页内用顶部 Tab 切收藏与历史；首页搜索栏自动拓宽"
+                        },
+                        checked = mergeRecords,
+                        enabled = !bottomBarHistory,
+                        onCheckedChange = { viewModel.setMergeRecords(it) },
                     )
                 }
             }

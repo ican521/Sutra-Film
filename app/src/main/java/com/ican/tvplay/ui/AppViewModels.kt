@@ -55,6 +55,8 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val themeColor: StateFlow<Int> = settings.themeColor
     /** 「历史按钮移到底栏」（底栏入口自定义） */
     val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
+    /** 「合并收藏与历史」：底栏只留一个「我的」入口（与上一项互斥） */
+    val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
     /** 个性化：顶栏/底栏模糊 */
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
@@ -776,6 +778,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val favoriteUpdatePopupMode: StateFlow<Int> = settings.favoriteUpdatePopupMode
     /** 「历史按钮移到底栏」（底栏入口自定义） */
     val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
+    /** 「合并收藏与历史」：底栏只留一个「我的」入口（与上一项互斥） */
+    val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
     /** 个性化：顶栏/底栏模糊 */
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
@@ -814,6 +818,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setFavoriteUpdatePeriod(period: Int) = settings.setFavoriteUpdatePeriod(period)
     fun setFavoriteUpdatePopupMode(mode: Int) = settings.setFavoriteUpdatePopupMode(mode)
     fun setBottomBarHistory(enabled: Boolean) = settings.setBottomBarHistory(enabled)
+    fun setMergeRecords(enabled: Boolean) = settings.setMergeRecords(enabled)
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
 

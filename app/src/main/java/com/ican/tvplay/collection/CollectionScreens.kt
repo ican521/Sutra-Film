@@ -61,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -131,6 +132,75 @@ fun FavoritesScreen(
                 onPlay = onPlay,
                 onUpdatesClick = onUpdatesClick,
             )
+        }
+    }
+}
+
+/**
+ * 合并页「我的」（「合并收藏与历史」开关打开时顶替单独的收藏页 / 历史页）：
+ * 顶栏原来那行居中大标题换成 miuix 官方 [TabRow]（收藏 / 历史），两个 Tab 的列表内容直接复用
+ * [FavoritesContent] / [HistoryContent]（两者本来就是按「Tab 内复用」写的，顶部留白传内边距即可）。
+ *
+ * 用不跨越页序的 HorizontalPager 承载：切 Tab 不重建列表、不丢滚动位置，左右滑动也能切。
+ * 页码不参与一级 pager 的页序（合并时一级只有 首页 / 我的 / 设置 三页），返回键仍由根级
+ * BackHandler 回首页 Tab。
+ */
+@Composable
+fun RecordsScreen(
+    onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
+    onUpdatesClick: () -> Unit = {},
+) {
+    val barColor = barContainerColor()
+    val tabs = listOf("收藏", "历史")
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { tabs.size })
+    // TabRow 的选中态跟着 pager 走（点击瞬间就切，不必等动画落位）
+    var selected by remember { mutableIntStateOf(0) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    LaunchedEffect(pagerState.currentPage) { selected = pagerState.currentPage }
+
+    Scaffold(
+        containerColor = MiuixTheme.colorScheme.surface,
+        topBar = {
+            // 顶栏高度 = TabRow 42dp + 上下各 5dp，与居中大标题顶栏的 52dp 对齐
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .barBlurBackground(barColor)
+                    .padding(WindowInsets.statusBars.asPaddingValues())
+                    .padding(vertical = 5.dp),
+            ) {
+                TabRow(
+                    tabs = tabs,
+                    selectedTabIndex = selected,
+                    onTabSelected = { index ->
+                        selected = index
+                        scope.launch { pagerState.animateScrollToPage(index) }
+                    },
+                    modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+                )
+            }
+        },
+        contentWindowInsets = WindowInsets.systemBars
+            .add(WindowInsets.displayCutout)
+            .only(WindowInsetsSides.Horizontal),
+    ) { innerPadding ->
+        Box(modifier = Modifier.barBackdropLayer()) {
+            androidx.compose.foundation.pager.HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize(),
+            ) { page ->
+                when (page) {
+                    0 -> FavoritesContent(
+                        topPadding = innerPadding.calculateTopPadding(),
+                        onPlay = onPlay,
+                        onUpdatesClick = onUpdatesClick,
+                    )
+                    else -> HistoryContent(
+                        topPadding = innerPadding.calculateTopPadding(),
+                        onPlay = onPlay,
+                    )
+                }
+            }
         }
     }
 }

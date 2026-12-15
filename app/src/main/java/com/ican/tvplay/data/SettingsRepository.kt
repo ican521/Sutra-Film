@@ -78,9 +78,33 @@ class SettingsRepository(context: Context) {
     private val _bottomBarHistory = MutableStateFlow(prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false))
     val bottomBarHistory: StateFlow<Boolean> = _bottomBarHistory.asStateFlow()
 
+    /**
+     * 「合并收藏与历史」：底栏只留一个「我的」入口，页内用顶部 Tab 切换收藏 / 历史。
+     * 与 [bottomBarHistory] 互斥（合并后历史不再单独占底栏），开启时自动关掉另一项。
+     */
+    private val _mergeRecords = MutableStateFlow(prefs.getBoolean(KEY_MERGE_RECORDS, false))
+    val mergeRecords: StateFlow<Boolean> = _mergeRecords.asStateFlow()
+
     fun setBottomBarHistory(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BOTTOM_BAR_HISTORY, enabled).apply()
+        val editor = prefs.edit().putBoolean(KEY_BOTTOM_BAR_HISTORY, enabled)
+        if (enabled) {
+            // 互斥：历史进底栏后收藏与历史就不再合并
+            editor.putBoolean(KEY_MERGE_RECORDS, false)
+            _mergeRecords.value = false
+        }
+        editor.apply()
         _bottomBarHistory.value = enabled
+    }
+
+    fun setMergeRecords(enabled: Boolean) {
+        val editor = prefs.edit().putBoolean(KEY_MERGE_RECORDS, enabled)
+        if (enabled) {
+            // 互斥：合并页已经把历史收进页内 Tab，底栏不再单独给历史留位
+            editor.putBoolean(KEY_BOTTOM_BAR_HISTORY, false)
+            _bottomBarHistory.value = false
+        }
+        editor.apply()
+        _mergeRecords.value = enabled
     }
 
     /** 个性化：顶栏/底栏模糊（默认关，关掉时与原视觉完全一致） */
@@ -734,6 +758,7 @@ class SettingsRepository(context: Context) {
         }.getOrDefault(ThemeMode.SYSTEM)
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
+        _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
                 prefs.getString(KEY_HOME_LAYOUT_SIZE, null) ?: HomeLayoutSize.MEDIUM.name,
@@ -795,6 +820,7 @@ class SettingsRepository(context: Context) {
         const val KEY_THEME = "theme_mode"
         const val KEY_THEME_COLOR = "theme_color"
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
+        const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"

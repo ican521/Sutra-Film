@@ -14,6 +14,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
+import top.yukonga.miuix.kmp.icon.extended.ListView
 
 /**
  * 图标集合：大部分手写矢量路径（不依赖 material-icons / Leanback），
@@ -60,6 +61,12 @@ object AppIcons {
 
     // 收藏爱心（澎湃OS MIUIX Normal 粗细）
     val Favorite: ImageVector = MiuixIcons.Normal.FavoritesFill
+
+    /**
+     * 底栏「我的」入口（收藏 + 历史合并页专用）：澎湃OS 官方清单图标，
+     * 与 [Favorite] 同为 Normal 字重，底栏三枚图标的线重才一致
+     */
+    val Mine: ImageVector = MiuixIcons.Normal.ListView
 
     val History: ImageVector = vector(
         "history",

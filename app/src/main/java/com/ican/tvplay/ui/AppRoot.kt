@@ -47,9 +47,11 @@ import com.ican.tvplay.data.AppUpdateInfo
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.collection.FavoritesScreen
 import com.ican.tvplay.ui.collection.HistoryScreen
+import com.ican.tvplay.ui.collection.RecordsScreen
 import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
+import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.BarBlurHost
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
 import com.ican.tvplay.ui.components.LocalBarBlurEnabled
@@ -102,6 +104,8 @@ fun AppRoot() {
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
     // 底栏入口自定义：「历史按钮移到底栏」
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
+    // 底栏入口自定义：「合并收藏与历史」（与上一项互斥；合并后底栏只留一个「我的」）
+    val mergeRecords by appViewModel.mergeRecords.collectAsStateWithLifecycle()
     // 个性化：顶栏/底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
     val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by appViewModel.glassEnabled.collectAsStateWithLifecycle()
@@ -235,8 +239,8 @@ fun AppRoot() {
         // 页序固定不重排（首页0/收藏1/历史2/设置3，见 mainPagerPages），「历史按钮移到底栏」开关
         // 只改「可见 Tab 列表」（Tab 下标 ↔ 页码映射见 bottomTabs）：开关切换不改页码含义，
         // 也就没有「同下标内容互换」「指示器初值越界」「滚动请求竞态」等联动问题
-        val tabPages = remember(bottomBarHistory) {
-            bottomTabs(bottomBarHistory)
+        val tabPages = remember(bottomBarHistory, mergeRecords) {
+            bottomTabs(bottomBarHistory, mergeRecords)
         }
         val pagerState = rememberPagerState(pageCount = { mainPagerPages.size })
         val mainPagerState = rememberMainPagerState(pagerState)
@@ -329,22 +333,35 @@ fun AppRoot() {
                                 },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onUrlPlayClick = { showUrlDialog = true },
-                                // 「历史按钮移到底栏」开启时首页顶部历史圆钮不渲染，搜索胶囊自动拓宽
-                                showHistoryButton = !bottomBarHistory,
+                                // 「历史按钮移到底栏」或「合并收藏与历史」开启时首页顶部历史圆钮不渲染，
+                                // 搜索胶囊自动拓宽（两个开关互斥，任一开着历史都已不在这里）
+                                showHistoryButton = !bottomBarHistory && !mergeRecords,
                                 // 对齐 fongmi：站源未就绪时首页只显示加载态，不出可点卡片
                                 siteReady = configReady,
                             )
 
-                            "favorites" -> FavoritesScreen(
-                                onPlay = { videoId, episodeIndex, flag, preInit ->
-                                    // 收藏记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                                    if (guardConfig()) {
-                                        openPlayer(videoId, episodeIndex, flag, preInit)
-                                    }
-                                },
-                                onUpdatesClick = { pushCardRouteThrottled(Route.Updates) },
-                                onBack = { mainPagerState.animateToPage(0) },
-                            )
+                            "favorites" -> if (mergeRecords) {
+                                // 合并页「我的」：同一页里用顶部 Tab 切收藏 / 历史
+                                RecordsScreen(
+                                    onPlay = { videoId, episodeIndex, flag, preInit ->
+                                        if (guardConfig()) {
+                                            openPlayer(videoId, episodeIndex, flag, preInit)
+                                        }
+                                    },
+                                    onUpdatesClick = { pushCardRouteThrottled(Route.Updates) },
+                                )
+                            } else {
+                                FavoritesScreen(
+                                    onPlay = { videoId, episodeIndex, flag, preInit ->
+                                        // 收藏记录自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                        if (guardConfig()) {
+                                            openPlayer(videoId, episodeIndex, flag, preInit)
+                                        }
+                                    },
+                                    onUpdatesClick = { pushCardRouteThrottled(Route.Updates) },
+                                    onBack = { mainPagerState.animateToPage(0) },
+                                )
+                            }
 
                             "history" -> HistoryScreen(
                                 onPlay = { videoId, episodeIndex, flag, preInit ->
@@ -474,6 +491,10 @@ fun AppRoot() {
                 ) { activateTab ->
                     tabPages.forEachIndexed { tab, pageIndex ->
                         val destination = mainPagerPages[pageIndex]
+                        // 合并模式下收藏页变成「我的」：标题与图标换成清单，
+                        // 页码/页序不变，只改这一项的外观（底栏仍是 首页 / 我的 / 设置）
+                        val merged = mergeRecords && destination.route == "favorites"
+                        val label = if (merged) "我的" else destination.label
                         FloatingBottomBarItem(
                             selected = mainPagerState.selectedPage == pageIndex,
                             onClick = { activateTab(tab) },
@@ -481,11 +502,11 @@ fun AppRoot() {
                         ) {
                             // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
                             Icon(
-                                imageVector = destination.icon,
-                                contentDescription = destination.label,
+                                imageVector = if (merged) AppIcons.Mine else destination.icon,
+                                contentDescription = label,
                             )
                             Text(
-                                text = destination.label,
+                                text = label,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
                                 maxLines = 1,

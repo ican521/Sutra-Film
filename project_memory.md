@@ -2,6 +2,22 @@
 
 ## Hard Constraints（不可回退的设计决定）
 
+- **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
+  - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，
+    摘要行说明「与另一项互斥，先关掉它才能打开」；仓库层 `setMergeRecords` / `setBottomBarHistory`
+    开一个就把另一个写回 false，`reloadFromPrefs` 也按同样语义读取，避免备份还原带回双开状态。
+  - 合并开启：`Destinations.bottomTabs(historyInBar, mergeRecords)` → 首页 / 收藏页 / 设置
+    （历史页页码 2 不再出现在底栏，但**页码含义仍固定**，四页常驻不变）；`AppRoot` 把页码 1
+    渲染成 `RecordsScreen`，底栏那一项标题改「我的」、图标改 `AppIcons.Mine`
+    （= `MiuixIcons.Normal.ListView`，与 `AppIcons.Favorite` 的 `Normal.FavoritesFill` 同字重）。
+    标签是「我的」不是「记录」，图标是清单不是心形/时钟——主人逐个比过，别再改。
+  - 合并页顶栏 = miuix 官方 `TabRow`（收藏 / 历史）：`height 42dp + 上下各 5dp = 52dp`，
+    与居中大标题顶栏对齐，左右按 `pageHorizontalPadding()`（16dp）铺开；内容直接复用
+    `FavoritesContent` / `HistoryContent`（顶部留白传 `innerPadding.top`），用 `HorizontalPager`
+    承载，切 Tab 不重建列表、不丢滚动位置。
+  - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，
+    搜索胶囊 `weight(1f)` 自动吃满到 16dp 边距，不要再单独写一套宽度逻辑。
+
 - **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
   （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，
   北京时间凌晨构建会算成前一天，而 `release.yml` 的 tag 用 `TZ=Asia/Shanghai` 生成 →
