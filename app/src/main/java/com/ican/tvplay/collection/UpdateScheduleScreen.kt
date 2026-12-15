@@ -1,5 +1,9 @@
 package com.ican.tvplay.collection
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,7 +74,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
     val orderedFavorites = orderIds.mapNotNull { favoritesById[it] } +
         favorites.filter { it.videoId !in orderIds }
 
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -79,7 +83,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(barColor)
+                        .barBlurBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -101,7 +105,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
             }
         },
     ) { innerPadding ->
-        Box {
+        Box(modifier = Modifier.barBackdropLayer()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(

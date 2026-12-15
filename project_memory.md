@@ -8,6 +8,19 @@
   APK 里 `versionName` 比 Release tag 旧一天，`AppUpdateChecker` 就会永远判定「有新版本」、装完还提示。
   踩过一次（2026.12.15 那次发布的包内显示 2026.12.14）。
 
+- **个性化外观两开关：顶栏/底栏模糊 + 底栏液态玻璃（都默认关，关掉时视觉与加入前完全一致）**
+  - 开关都在「设置 → 个性化定制」（`settings/PersonalizationScreen.kt`，`Route.Personalization`）；
+    主题色与「历史按钮移到底栏」也挪进了这一页，设置页只留一行入口，别再往设置页塞外观开关。
+  - 模糊 = 顶栏毛玻璃 + 底栏胶囊半透明；液态玻璃 = 底栏胶囊与指示器的折射/色散/高光，**依赖模糊**
+    （`blurEnabled == false` 时玻璃开关置灰，代码里也直接退化成不透明胶囊）。
+  - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurBackdrop` / `rememberBarBlurBackdrop` /
+    `barBackdropLayer()` / `barBlurBackground()`）＋ `ui/components/liquid/*`（Lens / InnerShadow /
+    CombinedBackdrop / Vibrancy，照搬 KernelSU manager）。
+    页面内容要挂 `.barBackdropLayer()`、顶栏底色用 `.barBlurBackground(barColor)`，两者必须成对出现，
+    否则顶栏会因为采样不到内容而画不出底色。
+  - 系统门槛：`isRuntimeShaderSupported()`（Android 13 及以上），低版本整条链路自动退化为原视觉。
+  - 首页顶栏没接（`HomeScreen` 悬浮搜索区的内容不从其下方穿过，毛玻璃无可采样内容，保持纯色）。
+
 - **缓存常开，最小 128MB，不提供「关闭缓存」**（对齐 fongmi PreloadSetting）。
   `SettingsRepository.MIN_CACHE_MB = 128`、`DEFAULT_CACHE_MB = 4096`；`PlaybackCache.limitBytes()` 用 `coerceAtLeast(128)`，
   旧数据里的 0 会在读取时被抬到 128。想关缓存只能改代码，不要再加回 0 = 关闭的语义。

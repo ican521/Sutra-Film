@@ -20,6 +20,11 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object ColorPalette : Route
 
+    /** 个性化定制页：顶栏/底栏模糊、液态玻璃、主题色、底栏入口 */
+    @Parcelize
+    @Serializable
+    data object Personalization : Route
+
     /** 播放设置页（设置页入口进入）：视频渲染等在设置页二级页里切换 */
     @Parcelize
     @Serializable

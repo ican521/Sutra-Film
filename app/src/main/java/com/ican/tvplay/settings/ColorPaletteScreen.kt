@@ -1,5 +1,9 @@
 package com.ican.tvplay.ui.settings
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,7 +75,7 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
 
     // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         // 整窗底色（含状态栏 / 导航条区域）与设置页一致
@@ -83,7 +87,7 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(barColor)
+                    .barBlurBackground(barColor)
                     .padding(WindowInsets.statusBars.asPaddingValues())
                     .height(Spacing.centeredTopBarHeight),
                 contentAlignment = Alignment.Center,
@@ -109,7 +113,8 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
             modifier = Modifier
                 .fillMaxSize()
                 // 页面底色与设置页一致（主题 background 的浅灰白），避免露出窗口纯白
-                .background(MiuixTheme.colorScheme.surface),
+                .background(MiuixTheme.colorScheme.surface)
+                .barBackdropLayer(),
         ) {
             val horizontal = pageHorizontalPadding()
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

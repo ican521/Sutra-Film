@@ -83,6 +83,24 @@ class SettingsRepository(context: Context) {
         _bottomBarHistory.value = enabled
     }
 
+    /** 个性化：顶栏/底栏模糊（默认关，关掉时与原视觉完全一致） */
+    private val _blurEnabled = MutableStateFlow(prefs.getBoolean(KEY_BLUR_ENABLED, false))
+    val blurEnabled: StateFlow<Boolean> = _blurEnabled.asStateFlow()
+
+    fun setBlurEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BLUR_ENABLED, enabled).apply()
+        _blurEnabled.value = enabled
+    }
+
+    /** 个性化：液态玻璃（底栏胶囊折射 + 高光，依赖模糊；默认关） */
+    private val _glassEnabled = MutableStateFlow(prefs.getBoolean(KEY_GLASS_ENABLED, false))
+    val glassEnabled: StateFlow<Boolean> = _glassEnabled.asStateFlow()
+
+    fun setGlassEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_GLASS_ENABLED, enabled).apply()
+        _glassEnabled.value = enabled
+    }
+
     /** 首页网格布局大小（默认中） */
     private val _homeLayoutSize = MutableStateFlow(
         runCatching {
@@ -777,6 +795,8 @@ class SettingsRepository(context: Context) {
         const val KEY_THEME = "theme_mode"
         const val KEY_THEME_COLOR = "theme_color"
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
+        const val KEY_BLUR_ENABLED = "blur_enabled"
+        const val KEY_GLASS_ENABLED = "glass_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"

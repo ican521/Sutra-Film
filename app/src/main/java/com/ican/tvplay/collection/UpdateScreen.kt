@@ -1,4 +1,8 @@
-﻿package com.ican.tvplay.ui.collection
+package com.ican.tvplay.ui.collection
+
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +96,7 @@ fun UpdateScreen(
         }
     }
 
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     fun play(item: FavoriteUpdateItem) {
         scope.launch {
@@ -122,7 +126,7 @@ fun UpdateScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(barColor)
+                        .barBlurBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -144,7 +148,7 @@ fun UpdateScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box {
+        Box(modifier = Modifier.barBackdropLayer()) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(

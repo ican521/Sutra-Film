@@ -1,5 +1,9 @@
 package com.ican.tvplay.ui.settings
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -81,13 +85,12 @@ import androidx.tv.material3.Icon
 
 @Composable
 fun SettingsScreen(
-    onColorPaletteClick: () -> Unit = {},
+    onPersonalizationClick: () -> Unit = {},
     onPlaybackSettingsClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
     val viewModel = appViewModel { SettingsViewModel(this) }
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
-    val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
     val favoriteUpdatePeriod by viewModel.favoriteUpdatePeriod.collectAsStateWithLifecycle()
     val favoriteUpdatePopupMode by viewModel.favoriteUpdatePopupMode.collectAsStateWithLifecycle()
     // 底栏入口自定义：历史按钮移到底栏
@@ -167,7 +170,7 @@ fun SettingsScreen(
 
     val horizontal = pageHorizontalPadding()
     // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -175,7 +178,7 @@ fun SettingsScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(barColor)
+                    .barBlurBackground(barColor)
                     .padding(WindowInsets.statusBars.asPaddingValues())
                     .height(Spacing.centeredTopBarHeight),
                 contentAlignment = Alignment.Center,
@@ -191,7 +194,7 @@ fun SettingsScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box {
+        Box(modifier = Modifier.barBackdropLayer()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize(),
@@ -219,8 +222,14 @@ fun SettingsScreen(
         }
 
         item {
-        // KernelSU 同款：miuix Card + preference 行组，卡片内无标题；外观两项（主题模式 / 主题色板）合并同一张卡
+        // KernelSU 同款：miuix Card + preference 行组，卡片内无标题；
+        // 主题色、底栏入口、模糊/液态玻璃都收进「个性化定制」二级页
         Card(modifier = Modifier.fillMaxWidth()) {
+            ArrowPreference(
+                title = "个性化定制",
+                summary = "顶栏/底栏模糊、液态玻璃、主题色、底栏入口",
+                onClick = onPersonalizationClick,
+            )
             OverlayDropdownPreference(
                 title = "主题模式",
                 items = listOf("跟随系统", "浅色", "深色"),
@@ -238,21 +247,6 @@ fun SettingsScreen(
                         },
                     )
                 },
-            )
-            ArrowPreference(
-                title = "主题色",
-                endActions = {
-                    Box(
-                        modifier = Modifier
-                            .padding(end = Spacing.colorDotEndGap)
-                            .size(14.dp)
-                            .background(
-                                if (themeColor == 0) MiuixTheme.colorScheme.primary else Color(themeColor),
-                                CircleShape,
-                            ),
-                    )
-                },
-                onClick = onColorPaletteClick,
             )
         }
         }
@@ -316,18 +310,6 @@ fun SettingsScreen(
                         if (index == 0) null else widePortItems[index].toIntOrNull(),
                     )
                 },
-            )
-        }
-        }
-
-        item {
-        // 底栏入口自定义：历史按钮移到底栏（首页顶部历史圆钮移除、搜索栏自动拓宽）
-        Card(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
-                title = "历史按钮移到底栏",
-                summary = "首页顶部历史按钮移到底栏，搜索栏自动拓宽",
-                checked = bottomBarHistory,
-                onCheckedChange = { viewModel.setBottomBarHistory(it) },
             )
         }
         }

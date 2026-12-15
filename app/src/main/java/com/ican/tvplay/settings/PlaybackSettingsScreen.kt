@@ -1,5 +1,9 @@
 package com.ican.tvplay.ui.settings
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -87,7 +91,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
         usedMb = ((PlaybackCache.usedBytes() + SegmentCache.usedBytes(context)) / (1024L * 1024L)).toInt()
     }
     val surface = render == SettingsRepository.RENDER_SURFACE
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         modifier = Modifier
@@ -98,7 +102,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(barColor)
+                    .barBlurBackground(barColor)
                     .padding(WindowInsets.statusBars.asPaddingValues())
                     .height(Spacing.centeredTopBarHeight),
                 contentAlignment = Alignment.Center,
@@ -125,7 +129,8 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surface),
+                .background(MiuixTheme.colorScheme.surface)
+                .barBackdropLayer(),
         ) {
             val horizontal = pageHorizontalPadding()
             LazyColumn(

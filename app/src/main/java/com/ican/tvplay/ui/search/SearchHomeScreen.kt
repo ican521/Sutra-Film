@@ -1,5 +1,9 @@
 package com.ican.tvplay.ui.search
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -115,7 +119,7 @@ fun SearchHomeScreen(
     }
 
     // 固定顶栏（不透明 surface 底色，搜索栏不适合折叠，保持固定高度）
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -125,7 +129,7 @@ fun SearchHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(barColor)
+                        .barBlurBackground(barColor)
                         .padding(topBarPadding())
                         // 状态栏下缘 → 搜索栏顶 16dp（与首页搜索栏一致）；
                         // 搜索栏底 → 顶栏底 16dp，顶栏底缘直接贴下方内容
@@ -207,6 +211,7 @@ fun SearchHomeScreen(
     ) { innerPadding ->
         Box(
             modifier = Modifier
+                .barBackdropLayer()
                 // 空白处点击（子项已消费的点击不受影响）→ 清焦点，输入法随之收起
                 .pointerInput(Unit) { detectTapGestures { focusManager.clearFocus() } },
         ) {

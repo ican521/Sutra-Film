@@ -51,6 +51,8 @@ import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.FloatingBottomBar
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
+import com.ican.tvplay.ui.components.LocalBarBlurBackdrop
+import com.ican.tvplay.ui.components.rememberBarBlurBackdrop
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
@@ -61,6 +63,7 @@ import com.ican.tvplay.ui.nav.rememberNavigator
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.search.SearchHomeScreen
 import com.ican.tvplay.ui.settings.ColorPaletteScreen
+import com.ican.tvplay.ui.settings.PersonalizationScreen
 import com.ican.tvplay.ui.settings.PlaybackSettingsScreen
 import com.ican.tvplay.ui.settings.SettingsScreen
 import com.ican.tvplay.ui.theme.LocalDarkTheme
@@ -95,6 +98,9 @@ fun AppRoot() {
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
     // 底栏入口自定义：「历史按钮移到底栏」
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
+    // 个性化：顶栏/底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
+    val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
+    val glassEnabled by appViewModel.glassEnabled.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
     val configReady by appViewModel.configReady.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -131,6 +137,10 @@ fun AppRoot() {
         ) {
         // miuix-nav 导航（照搬 KernelSU MainActivity：NavDisplay + 圆角裁剪 + 边缘滑动返回）
         val navigator = rememberNavigator(Route.Main)
+
+        // 顶栏/底栏模糊的内容层：开关关或系统不支持（Android 12 以下）时为 null，
+        // 整条链路退化成原来的不透明栏，一点副作用都没有
+        val barBlurBackdrop = rememberBarBlurBackdrop(blurEnabled)
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
@@ -169,6 +179,7 @@ fun AppRoot() {
         // 不提供则深色模式下导入配置弹窗输入文字为黑色
         CompositionLocalProvider(
             LocalContentColor provides MiuixTheme.colorScheme.onBackground,
+            LocalBarBlurBackdrop provides barBlurBackdrop,
         ) {
 
         // 通知栏点击 → 恢复播放页（后台续播场景）：播放页是独立 Activity，直接启动
@@ -321,12 +332,18 @@ fun AppRoot() {
                             )
 
                             "settings" -> SettingsScreen(
-                                onColorPaletteClick = { navigator.push(Route.ColorPalette) },
+                                onPersonalizationClick = { navigator.push(Route.Personalization) },
                                 onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
                                 onBack = { mainPagerState.animateToPage(0) },
                             )
                         }
                     }
+                }
+                entry<Route.Personalization>(swipeDismiss = NavSwipeDirection.None) {
+                    PersonalizationScreen(
+                        onBack = { navigator.pop() },
+                        onColorPaletteClick = { navigator.push(Route.ColorPalette) },
+                    )
                 }
                 entry<Route.ColorPalette>(swipeDismiss = NavSwipeDirection.None) {
                     ColorPaletteScreen(onBack = { navigator.pop() })
@@ -410,6 +427,9 @@ fun AppRoot() {
                         mainPagerState.animateToPage(tabPages[tab])
                     },
                     tabsCount = tabPages.size,
+                    backdrop = barBlurBackdrop,
+                    blurEnabled = blurEnabled,
+                    glassEnabled = glassEnabled,
                 ) { activateTab ->
                     tabPages.forEachIndexed { tab, pageIndex ->
                         val destination = mainPagerPages[pageIndex]

@@ -1,5 +1,9 @@
 package com.ican.tvplay.ui.collection
 
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.barContainerColor
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +99,7 @@ fun FavoritesScreen(
     onBack: () -> Unit = {},
 ) {
     // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -104,7 +108,7 @@ fun FavoritesScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(barColor)
+                        .barBlurBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -121,11 +125,13 @@ fun FavoritesScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        FavoritesContent(
-            topPadding = innerPadding.calculateTopPadding(),
-            onPlay = onPlay,
-            onUpdatesClick = onUpdatesClick,
-        )
+        Box(modifier = Modifier.barBackdropLayer()) {
+            FavoritesContent(
+                topPadding = innerPadding.calculateTopPadding(),
+                onPlay = onPlay,
+                onUpdatesClick = onUpdatesClick,
+            )
+        }
     }
 }
 
@@ -466,7 +472,7 @@ fun HistoryScreen(
     showBack: Boolean = true,
 ) {
     // 固定居中大标题顶栏（不透明 surface 底色）
-    val barColor = MiuixTheme.colorScheme.surface
+    val barColor = barContainerColor()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
@@ -475,7 +481,7 @@ fun HistoryScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(barColor)
+                        .barBlurBackground(barColor)
                         .padding(WindowInsets.statusBars.asPaddingValues())
                         .height(Spacing.centeredTopBarHeight),
                     contentAlignment = Alignment.Center,
@@ -498,10 +504,12 @@ fun HistoryScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        HistoryContent(
-            topPadding = innerPadding.calculateTopPadding(),
-            onPlay = onPlay,
-        )
+        Box(modifier = Modifier.barBackdropLayer()) {
+            HistoryContent(
+                topPadding = innerPadding.calculateTopPadding(),
+                onPlay = onPlay,
+            )
+        }
     }
 }
 
