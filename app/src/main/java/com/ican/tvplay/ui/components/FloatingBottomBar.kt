@@ -258,11 +258,11 @@ fun FloatingBottomBar(
     // 胶囊底色：
     // - 玻璃态取 KernelSU 原值 surfaceContainer 40%（玻璃本身有折射和高光撑着视觉厚度）；
     // - 纯毛玻璃态没有边缘折射，同样的 40% 在平板大屏上会显得「太透、像没底」，
-    //   这里提到 72%，视觉密度接近 KernelSU 加过 lens 之后的观感。
+    //   这里按主人口径提到 85%（视觉密度接近 KernelSU 加过 lens 之后的观感）。
     //   KernelSU 的参数是 0.4 + lens(24dp)，两者不可分开比较，所以这一档是我们自己的取值。
     val containerColor = when {
         glassActive -> opaqueContainerColor.copy(alpha = 0.4f)
-        frosted -> opaqueContainerColor.copy(alpha = 0.72f)
+        frosted -> opaqueContainerColor.copy(alpha = 0.85f)
         else -> opaqueContainerColor
     }
 

@@ -1,7 +1,6 @@
 package com.ican.tvplay.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -65,14 +64,13 @@ fun Modifier.barBackdropLayer(): Modifier {
 }
 
 /**
- * 顶栏底色：模糊开启时返回透明（由 [barBlurBackground] 自己叠 87% surface + 模糊），
- * 关闭时就是原来的不透明 surface，行为和加入模糊前一致。
+ * 顶栏底色：始终返回主题 surface 纯色，模糊与否由 [barBlurBackground] 决定怎么画。
  */
 @Composable
 fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 
 /**
- * 顶栏背景：模糊开 → 背景整块毛玻璃（surface 87% + blur 25），关 → 就是原来的 [baseColor] 纯色。
+ * 顶栏背景：模糊开 → 背景整块毛玻璃（surface 62% + blur 25），关 → 就是原来的 [baseColor] 纯色。
  * 用法和 `Modifier.background(baseColor)` 等价，只是多了一种毛玻璃可能。
  */
 @Composable
@@ -87,39 +85,11 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
             blurRadius = 25f,
             colors = BlurColors(
                 blendColors = listOf(
-                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.87f)),
+                    // 顶栏比底栏更透：0.87（KernelSU 原值）在这套页面上显得像一块实心条，
+                    // 降到 0.62 才看得出内容从下面滚过时的模糊
+                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.62f)),
                 ),
             ),
         )
-    }
-}
-
-/**
- * 顶栏毛玻璃容器（照搬 KernelSU `BlurExt.BlurredBar`）：
- * 背景取主题 surface 87% 叠在模糊底上，圆角矩形整块。
- * backdrop 为 null（开关关 / 系统不支持）时不加任何修饰。
- */
-@Composable
-fun BarBlur(
-    content: @Composable () -> Unit,
-) {
-    val backdrop = LocalBarBlurBackdrop.current
-    Box(
-        modifier = if (backdrop != null) {
-            Modifier.textureBlur(
-                backdrop = backdrop,
-                shape = RectangleShape,
-                blurRadius = 25f,
-                colors = BlurColors(
-                    blendColors = listOf(
-                        BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.87f)),
-                    ),
-                ),
-            )
-        } else {
-            Modifier
-        },
-    ) {
-        content()
     }
 }
