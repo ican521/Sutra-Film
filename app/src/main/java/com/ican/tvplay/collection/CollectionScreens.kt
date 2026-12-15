@@ -149,17 +149,17 @@ fun FavoritesScreen(
                 onUpdatesClick = onUpdatesClick,
             )
             if (scrimEnabled) {
-                // 遮罩：从屏幕最顶端开始，顶部 80% 不透明、越往下越透明，到遮罩下沿全透；
-                // 高度多留 24dp，让标题栏下沿那一行也一起化掉
+                // 遮罩：屏幕顶端 → 状态栏最底部这一段完全不透明，从状态栏底边往下
+                // 一路线性渐隐到全透；高度多留 24dp，让标题栏下沿那一行也一起化掉
+                val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+                val scrimHeight = statusTop + Spacing.centeredTopBarHeight + 24.dp
+                val solidEnd = statusTop.value / scrimHeight.value.coerceAtLeast(1f)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .fillMaxWidth()
-                        .height(
-                            WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
-                                Spacing.centeredTopBarHeight + 24.dp,
-                        )
-                        .barScrimBackground(barColor) { scrim.progress },
+                        .height(scrimHeight)
+                        .barScrimBackground(barColor, solidEnd) { scrim.progress },
                 )
             }
         }
