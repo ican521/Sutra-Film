@@ -26,6 +26,11 @@
     蜂米那边靠 `Server.get()` 的 file 路由兜底）；局域网里只有本 App 的「App 设备互投」也没抄，
     只做 DLNA 渲染器（电视/盒子）。
 
+- **首页榜单卡片底色 = miuix 行底色 `secondaryVariant`，并且不描边**（2026-12-15 主人指定）
+  - 手机那张卡片（`PhoneRankCard`）和平板三栏方框（`TabletRankColumns`）同一套：`secondaryVariant` 铺底
+    （浅 `#F0F0F0` / 深 `#434343`，与设置页 `ArrowPreference` 行同色）+ 16dp 圆角，原来那圈
+    `onSurface 8%` 的 1px 描边**已去掉**，别再只留描边不铺底。卡内分隔线、名次金银铜、海报占位色不动。
+
 - **「合并收藏与历史」与「历史按钮移到底栏」互斥**（`SettingsRepository.mergeRecords` / `KEY_MERGE_RECORDS`）
   - 两个开关都在「设置 → 个性化定制」的底栏入口卡里，**一个开着时另一个 `enabled = false` 并置灰**，
     摘要行说明「与另一项互斥，先关掉它才能打开」；仓库层 `setMergeRecords` / `setBottomBarHistory`
