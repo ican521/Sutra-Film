@@ -247,15 +247,23 @@ fun FloatingBottomBar(
     // 指示器：浅/深色统一用主题色 15% 透明（浅色叠在白底上约等于原 #E1ECFE 的观感，且跟随色板）
     val plainIndicatorColor = accentColor.copy(alpha = 0.15f)
 
-    // 模糊生效的前提：开关打开 + 拿到了内容层 backdrop
-    val activeBackdrop: Backdrop? = if (blurEnabled) backdrop else null
-    // 液态玻璃是「模糊之上」的叠加：两个都开时底栏走玻璃指示器；只开模糊时指示器仍是原来的主题色块
-    val glassActive = activeBackdrop != null && glassEnabled
-    // 模糊时胶囊要让背景透上来，底色压到 40%（KernelSU 同值）
-    val containerColor = if (activeBackdrop != null) {
-        opaqueContainerColor.copy(alpha = 0.4f)
-    } else {
-        opaqueContainerColor
+    // 两个开关互相独立：
+    // - 液态玻璃：只管底栏。开且拿到 backdrop → 底栏走玻璃（KernelSU 那套 vibrancy+blur+lens），
+    //   此时优先于毛玻璃，不再按「只模糊」那套半透明处理；
+    // - 模糊：管顶栏 + 底栏。玻璃没开时底栏就是一块毛玻璃。
+    val glassActive = glassEnabled && backdrop != null
+    val frosted = !glassActive && blurEnabled && backdrop != null
+    val hasBackdrop = glassActive || frosted
+
+    // 胶囊底色：
+    // - 玻璃态取 KernelSU 原值 surfaceContainer 40%（玻璃本身有折射和高光撑着视觉厚度）；
+    // - 纯毛玻璃态没有边缘折射，同样的 40% 在平板大屏上会显得「太透、像没底」，
+    //   这里提到 72%，视觉密度接近 KernelSU 加过 lens 之后的观感。
+    //   KernelSU 的参数是 0.4 + lens(24dp)，两者不可分开比较，所以这一档是我们自己的取值。
+    val containerColor = when {
+        glassActive -> opaqueContainerColor.copy(alpha = 0.4f)
+        frosted -> opaqueContainerColor.copy(alpha = 0.72f)
+        else -> opaqueContainerColor
     }
 
     val tabsBackdrop = rememberLayerBackdrop()
@@ -375,8 +383,8 @@ fun FloatingBottomBar(
     // 高光光源跟随重力：胶囊 -45°、指示器 +90°（与 KernelSU 完全一致）
     val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
     val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
-    val combinedBackdrop: Backdrop = if (activeBackdrop != null) {
-        rememberCombinedBackdrop(activeBackdrop, tabsBackdrop)
+    val combinedBackdrop: Backdrop = if (backdrop != null) {
+        rememberCombinedBackdrop(backdrop, tabsBackdrop)
     } else {
         tabsBackdrop
     }
@@ -404,9 +412,9 @@ fun FloatingBottomBar(
                     ),
                 )
                 .then(
-                    if (activeBackdrop != null) {
+                    if (hasBackdrop) {
                         Modifier.drawBackdrop(
-                            backdrop = activeBackdrop,
+                            backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
                                 padding = maxOf(padding, 40.dp.toPx())
@@ -509,7 +517,7 @@ fun FloatingBottomBar(
                         .layerBackdrop(tabsBackdrop)
                         .graphicsLayer { translationX = panelOffset }
                         .drawBackdrop(
-                            backdrop = activeBackdrop!!,
+                            backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
                                 vibrancy()

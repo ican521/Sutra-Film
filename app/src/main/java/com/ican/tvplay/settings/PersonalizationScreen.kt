@@ -127,13 +127,13 @@ fun PersonalizationScreen(
                     )
                     SwitchPreference(
                         title = "液态玻璃",
-                        summary = if (blurEnabled) {
-                            "底栏胶囊折射背后内容，带边缘高光与色散"
+                        summary = if (blurSupported) {
+                            "只作用于底栏：胶囊折射背后内容、带边缘高光与色散。开启后底栏优先走玻璃，不再显示毛玻璃"
                         } else {
-                            "需先开启「顶栏与底栏模糊」"
+                            "当前系统版本不支持（需要 Android 13 及以上）"
                         },
                         checked = glassEnabled,
-                        enabled = blurSupported && blurEnabled,
+                        enabled = blurSupported,
                         onCheckedChange = { viewModel.setGlassEnabled(it) },
                     )
                 }

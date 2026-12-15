@@ -146,15 +146,17 @@ fun AppRoot() {
         // 不能和页面顶栏共用同一份 LayerBackdrop —— 一个 backdrop 同一时刻只能被一个
         // layerBackdrop 修饰符登记，多页面同时登记会互相顶掉，表现为底栏整块变透明。
         // 所以这里单独一份给底栏，页面顶栏各用 BarBlurHost 里自己的那份。
-        val bottomBarBackdrop: LayerBackdrop? = if (blurEnabled && isRuntimeShaderSupported()) {
-            val surfaceForBackdrop = MiuixTheme.colorScheme.surface
-            rememberLayerBackdrop {
-                drawRect(surfaceForBackdrop)
-                drawContent()
+        // 两个开关独立：模糊只开也给底栏用，液态玻璃只开也照样要有采样层（玻璃优先于毛玻璃）
+        val bottomBarBackdrop: LayerBackdrop? =
+            if ((blurEnabled || glassEnabled) && isRuntimeShaderSupported()) {
+                val surfaceForBackdrop = MiuixTheme.colorScheme.surface
+                rememberLayerBackdrop {
+                    drawRect(surfaceForBackdrop)
+                    drawContent()
+                }
+            } else {
+                null
             }
-        } else {
-            null
-        }
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
