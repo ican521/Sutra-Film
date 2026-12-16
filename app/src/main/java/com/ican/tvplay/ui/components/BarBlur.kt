@@ -102,10 +102,11 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
         backdrop = backdrop,
         shape = { RectangleShape },
         effects = {
-            // 采样扩边 12dp（原 40dp）：8dp 模糊只要 ≥8dp 外扩就够，40dp 是把采样面积放大 3 倍多
+            // 采样扩边 12dp：4dp 模糊只需 ≥4dp 外扩，留 3 倍余量足够，不会出现边缘拉丝
             padding = 12.dp.toPx()
             vibrancy()
-            blur(8.dp.toPx(), 8.dp.toPx())
+            // 糊度 4dp：对齐 KernelSU 原值（原为 8dp，观感更糊但采样面积与像素量都更大）
+            blur(4.dp.toPx(), 4.dp.toPx())
         },
         onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
     )

@@ -424,12 +424,11 @@ fun FloatingBottomBar(
                             backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
-                                // 采样扩边 12dp：8dp 模糊只需要 ≥8dp 外扩就不出边缘拉丝，
-                                // 原来的 40dp 只是把采样面积放大 3 倍多，同等糊度下纯多花 GPU
+                                // 采样扩边 12dp：4dp 模糊只需要 ≥4dp 外扩就不出边缘拉丝
                                 padding = maxOf(padding, 12.dp.toPx())
                                 vibrancy()
-                                // 糊度 8dp（KernelSU 原值 4dp）：主人口径要更糊，滚过底栏的卡片只剩色块
-                                blur(8.dp.toPx(), 8.dp.toPx())
+                                // 糊度 4dp（对齐 KernelSU 原值，原 8dp 更糊但采样量更大）
+                                blur(4.dp.toPx(), 4.dp.toPx())
                                 // 胶囊边缘的折射（液态感）只在「液态玻璃」开启时叠加。
                                 // 只开模糊时就是一块干净的毛玻璃，没有玻璃边的那圈液态扭曲
                                 if (glassActive) {
@@ -531,8 +530,8 @@ fun FloatingBottomBar(
                             shape = { pillShape },
                             effects = {
                                 vibrancy()
-                                // 与主 backdrop 同步：8dp，两张图不一致会看出错位
-                                blur(8.dp.toPx(), 8.dp.toPx())
+                                // 与主 backdrop 同步：4dp，两张图不一致会看出错位
+                                blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(
                                     refractionHeight = 24.dp.toPx(),
                                     refractionAmount = 24.dp.toPx(),
