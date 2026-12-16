@@ -484,11 +484,14 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
         categoryName: String,
         sourceKey: String,
         sourceName: String,
+        recordConfigUrl: String,
         lineFlag: String = "",
     ): PreparedFavoritePlay? =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            // 对齐 fongmi 点历史/收藏：站点只从「已在内存的配置」取，点击链路里不重新下载配置
-            val located = repo.resolveSiteForPlayback(sourceKey) ?: return@withContext null
+            // 站点定位：记录带着自己的接口配置链接时，先把配置切到那一份再取站点；
+            // 老记录（链接为空）走当前配置 + 配置历史探测。站源已失效返回 null。
+            val located = repo.resolveSiteForPlayback(sourceKey, recordConfigUrl)
+                ?: return@withContext null
             val site = located.first
             val jarSpec = located.second
             // 元数据空壳：playSources/episodes 为空，触发播放页 needAsyncDetail 补详情
@@ -520,16 +523,16 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
         }.getOrDefault("")
         return preparePlayShell(
             entity.videoId, entity.title, entity.cover, entity.categoryName,
-            entity.sourceKey, entity.sourceName, rememberedFlag,
+            entity.sourceKey, entity.sourceName, entity.configUrl, rememberedFlag,
         )
     }
 
     /** 点击历史卡片：元数据先进播放页，详情页内补拉（续播进度播放页读历史表）。
-     *  恢复历史记录中保存的线路。 */
+     *  恢复历史记录中保存的线路；记录属于别的接口配置时先切回那份配置。 */
     suspend fun prepareHistoryPlay(entity: HistoryEntity): PreparedFavoritePlay? =
         preparePlayShell(
             entity.videoId, entity.title, entity.cover, entity.categoryName,
-            entity.sourceKey, entity.sourceName, entity.lineFlag,
+            entity.sourceKey, entity.sourceName, entity.configUrl, entity.lineFlag,
         )
 
     fun removeFavorite(videoId: String) {

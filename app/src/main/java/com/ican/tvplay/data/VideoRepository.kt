@@ -11,6 +11,7 @@ import com.ican.tvplay.data.model.VideoFilterValue
 import com.ican.tvplay.data.remote.JxParser
 import com.ican.tvplay.data.remote.LoadedSite
 import com.ican.tvplay.data.remote.SpiderManager
+import com.ican.tvplay.data.remote.TvBoxConfig
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodApiClient
 import com.ican.tvplay.data.remote.VodClass
@@ -809,16 +810,13 @@ class VideoRepository(
      * 按 sourceKey 直接定位站点与 jarSpec（只读配置缓存，不触发 ensureLoaded 的整站首页初始化）。
      * 供历史/收藏直达详情：跳过「配置刷新 + homeContent + 分类」的串行等待，与搜索卡片同链路。
      */
-    suspend fun findSiteForDirectDetail(sourceKey: String): Pair<TvBoxSite, String>? {
-        // 零网络快路径：冷启动 config_cache 已恢复当前站源，同站历史/收藏直接命中，
-        // 不必再发一次配置请求（否则会和首页 loadHomeSite 抢网络，点了十几秒没反应）
-        loadedSiteFor(sourceKey)?.let { return it }
-        val url = settingsRepository.configUrl.value
-        if (url.isBlank()) return null
-        val config = apiClient.loadConfig(url) ?: return null
-        val site = config.sites.firstOrNull { it.key == sourceKey } ?: return null
-        val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
-        return site to jarSpec
+    suspend fun findSiteForDirectDetail(
+        sourceKey: String,
+        recordConfigUrl: String = "",
+    ): Pair<TvBoxSite, String>? {
+        // 与点播入口同一套解析：记录属于别的配置时先切配置（含失败回滚），
+        // 老记录再靠配置历史探测兜底；这里只是换个名字给播放页的兜底分支用
+        return resolveSiteForPlayback(sourceKey, recordConfigUrl)
     }
 
     /**
@@ -834,25 +832,74 @@ class VideoRepository(
     }
 
     /**
-     * 点播入口的站点定位（历史 / 收藏 / 追番更新卡片点击统一走这里）：
-     * ① 当前已加载站点（冷启动由磁盘 config_cache 恢复，零网络）；
-     * ② 本次会话已下载过的完整配置（VodApiClient 内存缓存，零网络）；
-     * ③ 两处都没命中（老记录 / 该站源不在这份配置里）才下载一次配置。
-     * 与 fongmi 一致：点击链路上不因配置下载阻塞（配置站抖动时旧实现会干等 10s 超时失败）。
+     * 点播入口的站点定位（历史 / 收藏 / 追番更新卡片点击统一走这里）。
+     *
+     * [recordConfigUrl] 是这条记录保存时所在的接口配置链接（老数据为空）：
+     * - 与当前配置不同 → 先把接口配置切到那份链接（[switchConfigUrl] 自带失败回滚），
+     *   切成功后再在新配置里取站点；切失败返回 null，界面按「站源失效」提示。
+     *   这样播放页用的站点、spider jar、VIP flags 全部来自同一个配置，不会出现
+     *   「页面是 A、在播 B、flags 是 A」的混搭。
+     * - 与当前一致（或为空）→ 走当前配置快路径；老记录再从配置历史里逐份探测，命中就切过去。
+     *
+     * 注意：这里**不再**用「找不到就退回当前站源」兜底——那会把别的站的视频 ID
+     * 丢给当前站解析，必然详情为空、页面报错。
+     *
      * 返回 site + jarSpec；配置为空或找不到站点返回 null。
      */
-    suspend fun resolveSiteForPlayback(sourceKey: String): Pair<TvBoxSite, String>? {
+    suspend fun resolveSiteForPlayback(
+        sourceKey: String,
+        recordConfigUrl: String = "",
+    ): Pair<TvBoxSite, String>? {
         loadedSiteFor(sourceKey)?.let { return it }
+        val currentUrl = settingsRepository.configUrl.value
+        // ① 记录属于另一份接口配置：先切过去，再在新配置里取站点
+        if (recordConfigUrl.isNotBlank() && recordConfigUrl != currentUrl) {
+            if (sourceKey.isNotBlank()) settingsRepository.setSiteKey(sourceKey)
+            if (!switchConfigUrl(recordConfigUrl)) return null
+            return loadedSiteFor(sourceKey) ?: siteInCurrentConfig(sourceKey)
+        }
+        // ② 当前配置就是记录所属配置（或老数据没有配置信息）：原地解析，零切换
+        siteInCurrentConfig(sourceKey)?.let { return it }
+        if (recordConfigUrl.isNotBlank() || sourceKey.isBlank()) return null
+        // ③ 老记录（没存配置链接）：逐份探测别的接口链接，命中就切过去播
+        val found = findSiteInOtherConfigs(sourceKey, currentUrl) ?: return null
+        settingsRepository.setSiteKey(sourceKey)
+        if (!switchConfigUrl(found.configUrl)) return null
+        return found.site to found.jarSpec
+    }
+
+    /** 只读探测：在除 [excludeUrl] 之外的已保存接口链接里找 [sourceKey] 所属配置。不切换、不改当前缓存。 */
+    suspend fun findSiteInOtherConfigs(sourceKey: String, excludeUrl: String): CrossConfigSite? {
+        if (sourceKey.isBlank()) return null
+        for (url in settingsRepository.configUrlHistory.value) {
+            if (url == excludeUrl) continue
+            val config = apiClient.probeConfig(url) ?: continue
+            val site = config.sites.firstOrNull { it.key == sourceKey } ?: continue
+            return CrossConfigSite(url, site, jarSpecOf(site, config))
+        }
+        return null
+    }
+
+    /** 跨配置找到的站点：所属配置链接 + 站点 + 该配置下的 spider jar */
+    data class CrossConfigSite(
+        val configUrl: String,
+        val site: TvBoxSite,
+        val jarSpec: String,
+    )
+
+    /** 在当前配置里找站点（先内存缓存、再必要时下载一次）；找不到返回 null */
+    private suspend fun siteInCurrentConfig(sourceKey: String): Pair<TvBoxSite, String>? {
         val configUrl = settingsRepository.configUrl.value
         if (configUrl.isBlank()) return null
         com.ican.tvplay.data.remote.VodApiClient.cachedSite(configUrl, sourceKey)?.let { return it }
         val config = apiClient.loadConfig(configUrl) ?: return null
-        val site = config.sites.firstOrNull { it.key == sourceKey }
-            ?: config.sites.firstOrNull { it.key == settingsRepository.siteKey.value }
-            ?: return null
-        val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
-        return site to jarSpec
+        val site = config.sites.firstOrNull { it.key == sourceKey } ?: return null
+        return site to jarSpecOf(site, config)
     }
+
+    /** spider 站要带 jar：站点自己声明了用站点的，否则用配置级的 spider */
+    private fun jarSpecOf(site: TvBoxSite, config: TvBoxConfig): String =
+        if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
 
     suspend fun search(query: String): List<Video> {
         ensureLoaded()

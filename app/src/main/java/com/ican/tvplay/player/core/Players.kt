@@ -698,6 +698,8 @@ object Players {
                         endingMs = ctx.endingMs,
                         sourceKey = cachedVideo?.takeIf { it.video.id == ctx.video.id }?.siteKey ?: "",
                         sourceName = ctx.video.sourceName,
+                        // 记下这次播放所在的接口配置：以后点这条历史要切回同一份配置
+                        configUrl = container.settingsRepository.configUrl.value,
                     ),
                 )
             }
@@ -729,6 +731,8 @@ object Players {
                         endingMs = ctx.endingMs,
                         sourceKey = cachedVideo?.takeIf { it.video.id == ctx.video.id }?.siteKey ?: "",
                         sourceName = ctx.video.sourceName,
+                        // 记下这次播放所在的接口配置：以后点这条历史要切回同一份配置
+                        configUrl = app.container.settingsRepository.configUrl.value,
                     ),
                 )
             }

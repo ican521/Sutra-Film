@@ -35,6 +35,8 @@ data class FavoriteEntity(
     val lastCheckedAt: Long = 0,
     /** 用户配置的每周更新时间标记：1=周一 … 7=周日，0=不配置 */
     val updateWeekday: Int = 0,
+    /** 所属接口配置链接：点这条收藏时先切回它自己的配置再播（空 = 旧数据，靠配置历史探测兜底） */
+    val configUrl: String = "",
 )
 
 /** 播放历史（含播放进度） */
@@ -60,6 +62,8 @@ data class HistoryEntity(
     val sourceName: String = "",
     /** 上次播放所选线路 flag：从历史续播时恢复同一条线路 */
     val lineFlag: String = "",
+    /** 所属接口配置链接：点这条历史时先切回它自己的配置再播（空 = 旧数据，靠配置历史探测兜底） */
+    val configUrl: String = "",
 )
 
 /** 局域网同步设备（fongmi Device 精简版：uuid/name/ip/type，type 0=电视 1=手机） */
@@ -193,7 +197,7 @@ suspend fun HistoryDao.upsertKeepingCover(history: HistoryEntity) {
 
 @Database(
     entities = [FavoriteEntity::class, HistoryEntity::class, DeviceEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -278,6 +282,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** v9→v10：收藏/历史各加一列「所属接口配置链接」（旧数据留空，点击时靠配置历史探测兜底） */
+        private val MIGRATION_9_10 = object : androidx.room.migration.Migration(9, 10) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE favorites ADD COLUMN configUrl TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE history ADD COLUMN configUrl TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): AppDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -287,7 +299,7 @@ abstract class AppDatabase : RoomDatabase() {
                 .addMigrations(
                     MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4,
                     MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-                    MIGRATION_8_9,
+                    MIGRATION_8_9, MIGRATION_9_10,
                 )
                 .fallbackToDestructiveMigration()
                 .build()

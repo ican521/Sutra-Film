@@ -1297,6 +1297,8 @@ fun PlayerScreen(
                         // 记住当前所选线路：从历史续播时恢复同一条线路。
                         // lineFlag 优先（切换线路后状态即时更新），为空时兜底 playLine（首条线路）
                         lineFlag = lineFlag.takeIf { it.isNotBlank() } ?: playLine?.flag.orEmpty(),
+                        // 记下这条历史属于哪份接口配置：以后点击时要先切回同一份配置再播
+                        configUrl = container.settingsRepository.configUrl.value,
                     ),
                 )
             }.onFailure {
@@ -3617,6 +3619,8 @@ private fun FavoriteButton(v: Video) {
                                     ackEpisodeCount = episodeCount,
                                     lastUpdatedAt = 0L,
                                     lastCheckedAt = now,
+                                    // 记下这条收藏属于哪份接口配置：以后点击时要先切回同一份配置再播
+                                    configUrl = container.settingsRepository.configUrl.value,
                                 ),
                             )
                         } else {

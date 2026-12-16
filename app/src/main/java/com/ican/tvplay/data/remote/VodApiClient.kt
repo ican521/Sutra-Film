@@ -365,9 +365,36 @@ class VodApiClient(
         /** 保护 [inFlightConfig] 的登记/清理（只在极短的临界区持锁，不覆盖网络请求） */
         private val configLock = Mutex()
 
+        /**
+         * 「探测用」配置缓存：url → 配置。
+         * 与 [cachedConfig] 分开存放，因为探测别的接口链接只是想知道「某个站 key 在不在那份配置里」，
+         * 不能覆盖当前生效的配置，也不能顺带改 SpiderManager 的 VIP flags。
+         */
+        private val probedConfigs = java.util.concurrent.ConcurrentHashMap<String, TvBoxConfig>()
         /** 在途下载：同一 configUrl 的并发调用共享同一次网络往返（冷启动有多个入口同时要配置） */
         @Volatile
         private var inFlightConfig: Pair<String, CompletableDeferred<TvBoxConfig?>>? = null
+    }
+
+    /**
+     * 只读探测：下载并解析指定接口链接的配置，但**不写入**全局 [cachedConfig]、**不改** VIP flags。
+     *
+     * 用途：历史/收藏里的老记录没存配置链接，点播时要知道「这个站 key 属于哪份配置」——
+     * 若这里走 [loadConfig]，探测一份不匹配的配置就会把当前生效配置的缓存和 flags 顶掉。
+     * 探测结果按 url 缓存在内存，重复点击不再发请求。
+     */
+    suspend fun probeConfig(configUrl: String): TvBoxConfig? {
+        if (configUrl.isBlank()) return null
+        probedConfigs[configUrl]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val body = get(configUrl)
+                json.decodeFromString<TvBoxConfig>(Decoder.decode(body))
+            }
+                .onFailure { Log.w(TAG, "probeConfig fail: $configUrl ${it.javaClass.simpleName}") }
+                .getOrNull()
+                ?.also { probedConfigs[configUrl] = it }
+        }
     }
 
     /**
