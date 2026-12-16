@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,16 +51,18 @@ import com.ican.tvplay.ui.theme.SquircleShape
 import com.ican.tvplay.util.posterModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 首页 / 搜索 / 收藏复用的视频卡片（海报 + 角标 + 标题）。
  *
- * 容器为自绘 `Box`（16dp 统一圆角 [SquircleShape] + 卡片底色，底色兼作海报加载占位色）。
- * **不用 miuix `Card`**：它的 `cornerRadius` 走 `squircleSurface`，内部是 `drawWithCache` +
- * 一个 `GraphicsLayer` + SDF shader 四角遮罩，等于每张卡每帧过一遍 shader 遮罩和一层图层；
- * 卡片密集的页面（一屏十几二十张）这部分是滚动掉帧的主因。这里用同一条曲线公式的路径裁剪替代，
- * 圆角值、曲线、底色与 Card 完全一致，只是 AA 由 shader 变路径。
+ * 容器为 miuix `Card`（insideMargin=0，16dp 统一圆角：squircleSurface 曲线裁剪，
+ * 底色由 Card colors 提供，兼作海报加载占位色）。
+ * **实测结论（2026-12-16）**：不要试图用 `Box + clip(SquircleShape)` 替换 Card 的圆角——
+ * 自定义路径裁剪（`Outline.Generic`）在 HWUI 上没有快速抗锯齿路径，逐卡逐帧比
+ * squircleSurface（内部 GraphicsLayer + SDF shader 遮罩）更贵，实测从 130fps 掉到 100fps。
  *
  * 交互：全部走 [tvCardEffect] 的「按需图层」——
  * - 按压下沉（整卡缩到 0.96，spring(0.8f, 600f)，立即下沉）：`pressSinkAmount`，
@@ -107,26 +110,25 @@ fun VideoCard(
     Column(
         modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier),
     ) {
-        Box(
+        Card(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(aspectRatio)
                 // 不铺投影：轮廓靠页面底色（#EDEDED）与纯白卡片的亮度反差撑出来，
                 // 按压下沉时也不会出现投影原位残留的一圈灰
                 // 按压蒙层固定浅色模式同款浅黑(#15161D)：深色模式不再出现浅白按压块，两套模式完全一致
-                // 圆角裁剪由 tvCardEffect 的 clip 提供（SquircleShape 路径裁剪，替代 miuix Card 的
-                // squircleSurface：后者内部是 GraphicsLayer + SDF shader 四角遮罩，逐卡逐帧开销）；
-                // 按压下沉（缩到 0.96）与聚焦放大共用它的按需图层，静止时不留 RenderNode
+                // 按压下沉（缩到 0.96）与聚焦放大共用 tvCardEffect 的按需图层：
+                // 不再用 pressable(SinkFeedback)——它走 placeWithLayer，会给每张卡常驻一个 RenderNode
                 .tvCardEffect(
                     onClick = onClick,
                     shape = shape,
                     glow = false,
                     pressColor = LightOnSurface,
                     pressSinkAmount = 0.96f,
-                )
-                // 卡片底色（兼海报加载占位）：必须排在 tvCardEffect 之后 ——
-                // 这样它在圆角裁剪内侧、缩放图层内侧，按压下沉时跟着一起缩、四角跟着一起裁
-                .background(cardColor),
+                ),
+            cornerRadius = corner,
+            insideMargin = PaddingValues(0.dp),
+            colors = CardDefaults.defaultColors(color = cardColor),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // 海报区：占满「整卡高度 - 标题行」，卡片仍是 7:10 整体比例
