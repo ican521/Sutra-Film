@@ -26,13 +26,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.LocalDarkTheme
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.interfaces.HoldDownInteraction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
-
-/** 松手后继续保留裁剪的时长：覆盖按压蒙层渐隐，避免圆角外闪一下方角 */
-private const val CLIP_HOLD_AFTER_RELEASE_MS = 400L
 
 /**
  * 全局统一黑色 elevation 阴影（单点收口）：卡片/胶囊/圆钮/底栏共用同一实现。
@@ -82,34 +78,24 @@ fun Modifier.tvCardEffect(
     pressColor: Color? = null,
     /**
      * 内容裁剪开关：false 时不套 .clip(shape)。
-     * 仅用于「外层容器已经按同一圆角裁剪」的卡片（如 miuix Card 的 cornerRadius）——
+     * 仅用于「外层容器已经按同一圆角裁剪且这层 clip 排在调用方修饰链之内」的卡片
+     * （调用方的 clip 在外侧，按压蒙层/描边都已被它裁掉）——
      * 此时这层 clip 是重复裁剪，而 squircle 这类自定义路径在 HWUI 上没有快速抗锯齿裁剪路径，
      * 逐卡裁剪是滚动时实打实的开销。默认 true，其余调用方行为不变 */
     clipContent: Boolean = true,
     /**
-     * 裁剪只在「按下 + 蒙层渐隐期」挂上，其余时间不裁剪。
-     * 用于外层容器（miuix Card 的 cornerRadius / squircleSurface）已按同一圆角裁剪的卡片：
-     * 静止时那层 squircle 路径裁剪是逐卡逐帧的纯开销（滚动时每帧都要走一遍裁路径），
-     * 而按压蒙层是矩形绘制、会盖到圆角之外，所以按下期间必须保留裁剪；
-     * 松手后蒙层还有一段渐隐（[CLIP_HOLD_AFTER_RELEASE_MS]），裁剪要晚一点再摘，否则会闪一下方角。
+     * 按压下沉量：1f = 不缩放；小于 1f 时按下期间整块缩到该值、松手弹回。
+     * 用途是替代 miuix `pressable + SinkFeedback`——那套是 `placeWithLayer`，会给每个卡片
+     * 常驻一个 RenderNode（与聚焦缩放图层叠加，静止时也不释放）；
+     * 这里的缩放和聚焦放大共用同一个「按需图层」，静止时不挂图层。
+     * 动画参数与 SinkFeedback 默认值一致：spring(0.8f, 600f)、按下立即生效。
      */
-    clipWhilePressed: Boolean = false,
+    pressSinkAmount: Float = 1f,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    // 按下态：开关 clipWhilePressed 时用它决定这层圆角裁剪要不要挂
+    // 按下态：按压下沉动画的目标值靠它切换
     val pressed by interactionSource.collectIsPressedAsState()
-    var clipHeld by remember { mutableStateOf(false) }
-    LaunchedEffect(pressed, clipWhilePressed) {
-        if (!clipWhilePressed) {
-            clipHeld = false
-        } else if (pressed) {
-            clipHeld = true
-        } else if (clipHeld) {
-            delay(CLIP_HOLD_AFTER_RELEASE_MS)
-            clipHeld = false
-        }
-    }
 
     // 照抄 miuix HoldDownObserver：把 holdDownState 镜像到 interactionSource（HoldDown/Release），
     // 松开真实手指后由 HoldDown 接续保持按压色，状态归 false 后才释放渐隐
@@ -152,6 +138,12 @@ fun Modifier.tvCardEffect(
     LaunchedEffect(freezeScale) {
         frozenAt = if (freezeScale) animatedScale else null
     }
+    // 按压缩放（下沉）：参数与 miuix SinkFeedback 默认值一致（spring 0.8f/600f、按下立即生效）
+    val sinkScale by animateFloatAsState(
+        targetValue = if (pressed && pressSinkAmount != 1f) pressSinkAmount else 1f,
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+        label = "tvCardPressSink",
+    )
 
     val accent = MiuixTheme.colorScheme.primary
     val isDark = LocalDarkTheme.current
@@ -165,17 +157,17 @@ fun Modifier.tvCardEffect(
     val holdOverlayColor = pressIndicationColor
     val showHoldOverlay = holdDownState && isDark
 
-    // 未聚焦、也没有冻结时缩放恒为 1f：此时完全不下发 graphicsLayer。
+    // 未聚焦、也没有冻结、也没在按压下沉时缩放恒为 1f：此时完全不下发 graphicsLayer。
     // 滚动浏览时一屏十几二十张卡各挂一个 RenderNode，每帧都要把子内容记录进该图层，
-    // 是纯开销（scale = 1 没有任何视觉作用）。聚焦动画期间才挂上，观感与原来一致。
-    val scaleActive = frozenAt != null || animatedScale != 1f
+    // 是纯开销（scale = 1 没有任何视觉作用）。动画期间才挂上，观感与原来一致。
+    val scaleActive = frozenAt != null || animatedScale != 1f || sinkScale != 1f
 
     return this
         .then(
             if (scaleActive) {
                 // 动画值在 graphicsLayer lambda 内（绘制阶段）读取：缩放动画期间不再每帧触发重组
                 Modifier.graphicsLayer {
-                    val currentScale = frozenAt ?: animatedScale
+                    val currentScale = (frozenAt ?: animatedScale) * sinkScale
                     scaleX = currentScale
                     scaleY = currentScale
                 }
@@ -190,7 +182,7 @@ fun Modifier.tvCardEffect(
                 Modifier
             },
         )
-        .then(if (clipContent && (!clipWhilePressed || clipHeld)) Modifier.clip(shape) else Modifier)
+        .then(if (clipContent) Modifier.clip(shape) else Modifier)
         .combinedClickable(
             interactionSource = interactionSource,
             indication = if (pressEffect) pressIndication else null,
