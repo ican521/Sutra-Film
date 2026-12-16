@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -25,9 +26,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.interfaces.HoldDownInteraction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
+
+/** 松手后继续保留裁剪的时长：覆盖按压蒙层渐隐，避免圆角外闪一下方角 */
+private const val CLIP_HOLD_AFTER_RELEASE_MS = 400L
 
 /**
  * 全局统一黑色 elevation 阴影（单点收口）：卡片/胶囊/圆钮/底栏共用同一实现。
@@ -75,14 +80,36 @@ fun Modifier.tvCardEffect(
     /** 按压蒙层颜色覆盖：null 时取主题 onSurface（浅色深灰、深色浅白，随主题适配）。
      *  视频卡片等海报类组件固定传浅黑色，保证深色模式按压特效与浅色模式完全一致 */
     pressColor: Color? = null,
-    /** 内容裁剪开关：false 时不套 .clip(shape)。
-     *  仅用于「外层容器已经按同一圆角裁剪」的卡片（如 miuix Card 的 cornerRadius）——
-     *  此时这层 clip 是重复裁剪，而 squircle 这类自定义路径在 HWUI 上没有快速抗锯齿裁剪路径，
-     *  逐卡裁剪是滚动时实打实的开销。默认 true，其余调用方行为不变 */
+    /**
+     * 内容裁剪开关：false 时不套 .clip(shape)。
+     * 仅用于「外层容器已经按同一圆角裁剪」的卡片（如 miuix Card 的 cornerRadius）——
+     * 此时这层 clip 是重复裁剪，而 squircle 这类自定义路径在 HWUI 上没有快速抗锯齿裁剪路径，
+     * 逐卡裁剪是滚动时实打实的开销。默认 true，其余调用方行为不变 */
     clipContent: Boolean = true,
+    /**
+     * 裁剪只在「按下 + 蒙层渐隐期」挂上，其余时间不裁剪。
+     * 用于外层容器（miuix Card 的 cornerRadius / squircleSurface）已按同一圆角裁剪的卡片：
+     * 静止时那层 squircle 路径裁剪是逐卡逐帧的纯开销（滚动时每帧都要走一遍裁路径），
+     * 而按压蒙层是矩形绘制、会盖到圆角之外，所以按下期间必须保留裁剪；
+     * 松手后蒙层还有一段渐隐（[CLIP_HOLD_AFTER_RELEASE_MS]），裁剪要晚一点再摘，否则会闪一下方角。
+     */
+    clipWhilePressed: Boolean = false,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
+    // 按下态：开关 clipWhilePressed 时用它决定这层圆角裁剪要不要挂
+    val pressed by interactionSource.collectIsPressedAsState()
+    var clipHeld by remember { mutableStateOf(false) }
+    LaunchedEffect(pressed, clipWhilePressed) {
+        if (!clipWhilePressed) {
+            clipHeld = false
+        } else if (pressed) {
+            clipHeld = true
+        } else if (clipHeld) {
+            delay(CLIP_HOLD_AFTER_RELEASE_MS)
+            clipHeld = false
+        }
+    }
 
     // 照抄 miuix HoldDownObserver：把 holdDownState 镜像到 interactionSource（HoldDown/Release），
     // 松开真实手指后由 HoldDown 接续保持按压色，状态归 false 后才释放渐隐
@@ -163,7 +190,7 @@ fun Modifier.tvCardEffect(
                 Modifier
             },
         )
-        .then(if (clipContent) Modifier.clip(shape) else Modifier)
+        .then(if (clipContent && (!clipWhilePressed || clipHeld)) Modifier.clip(shape) else Modifier)
         .combinedClickable(
             interactionSource = interactionSource,
             indication = if (pressEffect) pressIndication else null,

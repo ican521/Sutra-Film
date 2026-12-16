@@ -127,6 +127,9 @@ fun VideoCard(
                     shape = SquircleShape(corner),
                     glow = false,
                     pressColor = LightOnSurface,
+                    // 外层 Card 的 cornerRadius（squircleSurface）已按同一曲线裁好轮廓，
+                    // 这层重复的 squircle 路径裁剪只在按下时挂上，滚动期不再逐卡裁路径
+                    clipWhilePressed = true,
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
