@@ -4,23 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import com.ican.tvplay.ui.components.liquid.vibrancy
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.blur
-import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 顶栏毛玻璃用的 backdrop（照搬 KernelSU `BlurExt.rememberBlurBackdrop`）。
+ * 顶栏毛玻璃用的 backdrop。
  *
  * 开关关掉、或系统不支持 RenderEffect（Android 12 以下）时返回 null，
  * 页面与顶栏保持原样，一点副作用都没有。
@@ -55,7 +54,7 @@ fun BarBlurHost(
 
 @Composable
 fun rememberBarBlurBackdrop(enabled: Boolean): LayerBackdrop? {
-    // 门禁与底栏一致：drawBackdrop 走 RuntimeShader，需要 API 33+
+    // 门禁与底栏一致：textureBlur 走 RuntimeShader，需要 API 33+
     if (!enabled || !isRuntimeShaderSupported()) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
     return rememberLayerBackdrop {
@@ -83,14 +82,16 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 /**
  * 顶栏背景：模糊开 → 整块毛玻璃，关 → 原来的 [baseColor] 纯色。
  *
- * **参数与底栏毛玻璃态逐项对齐**（`FloatingBottomBar.kt` 的 `drawBackdrop`）：
- * 采样扩边 40dp、`vibrancy()` 饱和度 1.5、`blur(8.dp)`、叠色 alpha 0.85——同一套 `drawBackdrop`
- * 管线，所以两栏的糊度/透度/色感是同一种材质。
+ * **参数严格照 MIUI X 示例的 `BlurredBar()` 普通态取**
+ * （`miuix-0.9.4/example/shared/.../utils/PageUtils.kt`，`blurStyle = 0`）：
+ * `textureBlur(blurRadius = 25dp)` + 叠色 `surface @ 0.8`，不做饱和度调整；
+ * 抗色带的噪声（`noiseCoefficient = 0.0045`）由 `textureBlur` 自带。
+ * 观感是「强糊 + 薄底」——能明显看见后面内容在流动，再盖一层 80% 底色。
  *
- * 唯一的刻意差异是**叠色色值**：这里必须用调用方原色 `baseColor`（= `surface`），
- * 底栏用 `surfaceContainer`。本项目色板里两者不同值
- * （`surface` = `#F7F7F7` 浅 / `#000000` 深；`surfaceContainer` = `#FFFFFF` / `#242424`），
- * 顶栏套 surfaceContainer 会在浅色下发白、深色下发灰，和页面底色脱节（踩过）。
+ * 旧实现是 KernelSU 那套底层 `drawBackdrop` 自调参数（4dp + vibrancy 1.5 + 0.85 叠色），
+ * 观感是「弱糊 + 厚底」、几乎像纯色，和 MIUI X 明显不同，已弃用。
+ *
+ * 采样扩边不用手写：`blur()` 会按核半径自己算 padding。
  */
 @Composable
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
@@ -98,16 +99,11 @@ fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     // 顶栏磨砂只跟「模糊」开关走：液态玻璃只控制底栏，
     // 采样层即使因为玻璃而存在，也不能让顶栏跟着变糊
     if (backdrop == null || !LocalBarBlurEnabled.current) return this.background(baseColor)
-    return this.drawBackdrop(
+    val blend = remember(baseColor) { listOf(BlendColorEntry(baseColor.copy(alpha = 0.8f))) }
+    return this.textureBlur(
         backdrop = backdrop,
-        shape = { RectangleShape },
-        effects = {
-            // 采样扩边 12dp：4dp 模糊只需 ≥4dp 外扩，留 3 倍余量足够，不会出现边缘拉丝
-            padding = 12.dp.toPx()
-            vibrancy()
-            // 糊度 4dp：对齐 KernelSU 原值（原为 8dp，观感更糊但采样面积与像素量都更大）
-            blur(4.dp.toPx(), 4.dp.toPx())
-        },
-        onDrawSurface = { drawRect(baseColor.copy(0.85f)) },
+        shape = RectangleShape,
+        blurRadius = 25f,
+        colors = BlurDefaults.blurColors(blendColors = blend),
     )
 }
