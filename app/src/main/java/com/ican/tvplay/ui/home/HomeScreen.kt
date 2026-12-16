@@ -2,6 +2,7 @@ package com.ican.tvplay.ui.home
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -95,7 +96,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
@@ -1057,27 +1057,37 @@ fun HomeScreen(
                                 }
                             },
                         ) { index, video ->
-                            // 逐个渐显：alpha 只挂在卡片自身的 modifier 上，不新增布局层，尺寸/位置/间距不变
-                            val cardAlpha by animateFloatAsState(
-                                targetValue = if (animateNewCards && index !in revealedCards) 0f else 1f,
-                                animationSpec = tween(CARD_FADE_IN_MILLIS),
-                                label = "homeCardFade",
-                            )
+                            // 逐个渐显：alpha 只在绘制层读取，淡入全程不重组卡片；
+                            // 动画播完把图层整层摘掉，静止滚动时每张卡不额外挂 RenderNode
+                            // （与 tvCardEffect 的缩放层同一套做法）。尺寸/位置/间距不变
+                            val revealed = !animateNewCards || index in revealedCards
+                            val fade = remember { Animatable(if (revealed) 1f else 0f) }
+                            var fading by remember { mutableStateOf(!revealed) }
+                            LaunchedEffect(revealed) {
+                                if (!revealed) return@LaunchedEffect
+                                if (fade.value < 1f) fade.animateTo(1f, tween(CARD_FADE_IN_MILLIS))
+                                fading = false
+                            }
+                            val fadeModifier = if (fading) {
+                                Modifier.graphicsLayer { alpha = fade.value }
+                            } else {
+                                Modifier
+                            }
                             when (cardShape) {
                                 HomeCardShape.LIST -> DriveRowItem(
                                     video = video,
                                     onClick = { onItemClick(video) },
-                                    modifier = Modifier.alpha(cardAlpha),
+                                    modifier = fadeModifier,
                                 )
                                 HomeCardShape.OVAL -> com.ican.tvplay.ui.components.CircleVideoCard(
                                     video = video,
                                     onClick = { onItemClick(video) },
-                                    modifier = Modifier.alpha(cardAlpha),
+                                    modifier = fadeModifier,
                                 )
                                 else -> VideoCardItem(
                                     video = video,
                                     onClick = { onItemClick(video) },
-                                    modifier = Modifier.alpha(cardAlpha),
+                                    modifier = fadeModifier,
                                     wide = cardShape == HomeCardShape.WIDE,
                                 )
                             }
