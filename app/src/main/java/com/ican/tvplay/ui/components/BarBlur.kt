@@ -3,6 +3,7 @@ package com.ican.tvplay.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,8 +39,15 @@ val LocalBarBlurEnabled = staticCompositionLocalOf { false }
  * 结果是采样不到内容、栏直接变透明（踩过）。每页一份互不干扰。
  */
 @Composable
-fun BarBlurHost(content: @Composable () -> Unit) {
-    val backdrop = rememberBarBlurBackdrop(LocalBarBlurEnabled.current)
+fun BarBlurHost(
+    /** 是否创建采样层。模糊或液态玻璃任一开启都要有：底栏玻璃复用同一份内容层 */
+    enabled: Boolean = LocalBarBlurEnabled.current,
+    /** 把创建出的采样层上报给外层，供底栏复用，避免同一页内容每帧被录制两遍 */
+    onBackdrop: (LayerBackdrop?) -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    val backdrop = rememberBarBlurBackdrop(enabled)
+    SideEffect { onBackdrop(backdrop) }
     CompositionLocalProvider(LocalBarBlurBackdrop provides backdrop) {
         content()
     }
@@ -87,12 +95,15 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
 @Composable
 fun Modifier.barBlurBackground(baseColor: Color): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
-    if (backdrop == null) return this.background(baseColor)
+    // 顶栏磨砂只跟「模糊」开关走：液态玻璃只控制底栏，
+    // 采样层即使因为玻璃而存在，也不能让顶栏跟着变糊
+    if (backdrop == null || !LocalBarBlurEnabled.current) return this.background(baseColor)
     return this.drawBackdrop(
         backdrop = backdrop,
         shape = { RectangleShape },
         effects = {
-            padding = 40.dp.toPx()
+            // 采样扩边 12dp（原 40dp）：8dp 模糊只要 ≥8dp 外扩就够，40dp 是把采样面积放大 3 倍多
+            padding = 12.dp.toPx()
             vibrancy()
             blur(8.dp.toPx(), 8.dp.toPx())
         },

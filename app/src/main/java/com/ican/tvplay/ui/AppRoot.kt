@@ -75,9 +75,6 @@ import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -149,21 +146,12 @@ fun AppRoot() {
         // miuix-nav 导航（照搬 KernelSU MainActivity：NavDisplay + 圆角裁剪 + 边缘滑动返回）
         val navigator = rememberNavigator(Route.Main)
 
-        // 底栏（悬浮胶囊）的采样层：只登记在一级页面的 Pager 上，一份到底。
-        // 不能和页面顶栏共用同一份 LayerBackdrop —— 一个 backdrop 同一时刻只能被一个
-        // layerBackdrop 修饰符登记，多页面同时登记会互相顶掉，表现为底栏整块变透明。
-        // 所以这里单独一份给底栏，页面顶栏各用 BarBlurHost 里自己的那份。
-        // 两个开关独立：模糊只开也给底栏用，液态玻璃只开也照样要有采样层（玻璃优先于毛玻璃）
-        val bottomBarBackdrop: LayerBackdrop? =
-            if ((blurEnabled || glassEnabled) && isRuntimeShaderSupported()) {
-                val surfaceForBackdrop = MiuixTheme.colorScheme.surface
-                rememberLayerBackdrop {
-                    drawRect(surfaceForBackdrop)
-                    drawContent()
-                }
-            } else {
-                null
-            }
+        // 底栏（悬浮胶囊）复用「当前页」的采样层：页面各自由 BarBlurHost 创建一份，
+        // 这里只记住每个一级页面的那一份，不再在 Pager 上额外登记。
+        // 原来两套采样层意味着滚动时整页内容每帧被离屏录制两遍，这是开玻璃后掉帧的主要来源。
+        // 每页一份仍然遵守「一个 backdrop 同时只能被一个 layerBackdrop 登记」，
+        // 只是把底栏的采样对象换成了当前页的那份。
+        val pageBackdrops = remember { androidx.compose.runtime.mutableStateMapOf<Int, LayerBackdrop>() }
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
@@ -303,23 +291,20 @@ fun AppRoot() {
                     }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            // 底栏胶囊采样这一层：登记在 Pager 上，四个 Tab 共用一份内容层
-                            .then(
-                                if (bottomBarBackdrop != null) {
-                                    Modifier.layerBackdrop(bottomBarBackdrop)
-                                } else {
-                                    Modifier
-                                },
-                            ),
+                        modifier = Modifier.fillMaxSize(),
                         userScrollEnabled = false,
                         // 四个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
                         // 切 Tab 回来时不重建页面、不重播卡片动画；页序固定后任意 Tab 跳转
                         //（如 设置页→收藏页相隔 2 页）也不会在滚动途中临时组合卡帧
                         beyondViewportPageCount = 4,
                     ) { page ->
-                        BarBlurHost {
+                        BarBlurHost(
+                            // 采样层：模糊或玻璃任一开启就建，底栏玻璃要用同一份
+                            enabled = blurEnabled || glassEnabled,
+                            onBackdrop = { created ->
+                                if (created != null) pageBackdrops[page] = created else pageBackdrops.remove(page)
+                            },
+                        ) {
                         when (mainPagerPages[page].route) {
                             "home" -> HomeScreen(
                                 // 卡片点击对齐 OK猫 GridFragment：有 id 直接进详情/播放页（当前站源），
@@ -493,7 +478,7 @@ fun AppRoot() {
                         mainPagerState.animateToPage(tabPages[tab])
                     },
                     tabsCount = tabPages.size,
-                    backdrop = bottomBarBackdrop,
+                    backdrop = pageBackdrops[pagerState.currentPage],
                     blurEnabled = blurEnabled,
                     glassEnabled = glassEnabled,
                 ) { activateTab ->

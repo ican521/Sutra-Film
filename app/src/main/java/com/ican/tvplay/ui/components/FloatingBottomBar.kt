@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
 import top.yukonga.miuix.kmp.blur.highlight.Highlight
 import top.yukonga.miuix.kmp.blur.highlight.LightPosition
@@ -363,21 +364,27 @@ fun FloatingBottomBar(
         dampedDragAnimation.animateToValue(index.toFloat())
     }
 
-    // 交互高光：手指按住时一团柔光跟着指针走（照搬 KernelSU，只在玻璃态挂）
+    // 交互高光：手指按住时一团柔光跟着指针走（照搬 KernelSU，只在玻璃态挂）。
+    // 构造时会创建 RuntimeShader（AGSL，Android 13 / API 33 起才有这个类）：
+    // 低版本必须在这里就门禁掉，否则首帧构造直接 NoClassDefFoundError 闪退（反馈过的低版本启动闪退）
     val interactiveHighlight = remember(animationScope, tabWidthPx, dampedDragAnimation) {
-        InteractiveHighlight(
-            animationScope = animationScope,
-            position = { size, _ ->
-                Offset(
-                    if (isLtr) {
-                        (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                    } else {
-                        size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
-                    },
-                    size.height / 2f,
-                )
-            },
-        )
+        if (!isRuntimeShaderSupported()) {
+            null
+        } else {
+            InteractiveHighlight(
+                animationScope = animationScope,
+                position = { size, _ ->
+                    Offset(
+                        if (isLtr) {
+                            (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
+                        } else {
+                            size.width - (dampedDragAnimation.value + 0.5f) * tabWidthPx + panelOffset
+                        },
+                        size.height / 2f,
+                    )
+                },
+            )
+        }
     }
 
     // 高光光源跟随重力：胶囊 -45°、指示器 +90°（与 KernelSU 完全一致）
@@ -417,7 +424,9 @@ fun FloatingBottomBar(
                             backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
-                                padding = maxOf(padding, 40.dp.toPx())
+                                // 采样扩边 12dp：8dp 模糊只需要 ≥8dp 外扩就不出边缘拉丝，
+                                // 原来的 40dp 只是把采样面积放大 3 倍多，同等糊度下纯多花 GPU
+                                padding = maxOf(padding, 12.dp.toPx())
                                 vibrancy()
                                 // 糊度 8dp（KernelSU 原值 4dp）：主人口径要更糊，滚过底栏的卡片只剩色块
                                 blur(8.dp.toPx(), 8.dp.toPx())
@@ -453,7 +462,7 @@ fun FloatingBottomBar(
                 .then(
                     if (glassActive) {
                         // 跟手高光也算液态玻璃的一部分，只开模糊时不挂
-                        interactiveHighlight.modifier.then(interactiveHighlight.gestureModifier)
+                        interactiveHighlight?.let { it.modifier.then(it.gestureModifier) } ?: Modifier
                     } else {
                         Modifier
                     },
@@ -531,7 +540,7 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = { drawRect(containerColor) },
                         )
-                        .then(interactiveHighlight.modifier)
+                        .then(interactiveHighlight?.modifier ?: Modifier)
                         // 节点尺寸照搬 KernelSU：56dp 高 + 只有横向 4dp 内衬。
                         // 之前写成 height(64dp)+四周 4dp 内衬，内容高度同样是 56dp（看不见的副本画面对）,
                         // 但登记给 tabsBackdrop 的图层是 64dp 高：指示器（56dp）采样它时纵向 UV 差 ~14%，
@@ -570,7 +579,9 @@ fun FloatingBottomBar(
                                 )
                             },
                             highlight = {
-                                pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress)
+                                // 静止时 alpha 恒为 0：直接返回 null，省掉一遍 BloomStroke AGSL
+                                val progress = dampedDragAnimation.pressProgress
+                                if (progress > 0.001f) pillHighlight.value.copy(alpha = progress) else null
                             },
                             // 指示器跟随按压缩放，并按拖动速度做一点挤压
                             layerBlock = {
@@ -595,11 +606,17 @@ fun FloatingBottomBar(
                             },
                         )
                         .innerShadow(shape = pillShape) {
-                            InnerShadow(
-                                radius = 8.dp * dampedDragAnimation.pressProgress,
-                                color = Color.Black.copy(alpha = 0.15f),
-                                alpha = dampedDragAnimation.pressProgress,
-                            )
+                            // 静止时 radius / alpha 都是 0，看不见却仍要录一层离屏图层：直接不给
+                            val progress = dampedDragAnimation.pressProgress
+                            if (progress > 0.001f) {
+                                InnerShadow(
+                                    radius = 8.dp * progress,
+                                    color = Color.Black.copy(alpha = 0.15f),
+                                    alpha = progress,
+                                )
+                            } else {
+                                null
+                            }
                         }
                         .height(56.dp)
                         .width(tabWidthDp),

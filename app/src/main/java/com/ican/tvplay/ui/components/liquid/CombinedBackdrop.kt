@@ -12,7 +12,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.unit.Density
 import top.yukonga.miuix.kmp.blur.Backdrop
 
-/** 把两块 backdrop 叠成一块：底栏胶囊自身的 glass 层 + 指示器需要叠在胶囊内容之上采样。 */
+/**
+ * 把两块 backdrop 叠成一块：底栏胶囊自身的 glass 层 + 指示器需要叠在胶囊内容之上采样。
+ */
 @Stable
 class CombinedBackdrop(
     val first: Backdrop,
