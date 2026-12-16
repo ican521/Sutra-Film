@@ -246,3 +246,15 @@
 - **名次配色两端统一**：1/2/3 一律金 `#F4BD62` / 银 `#D9D4CB` / 铜 `#CF9C74`，4 名起 32% 白，
   手机榜与平板三榜、hero 侧栏动漫榜同色（`rankNumberColor` 已去掉 `phone` 参数，别再按端区分）。
   hero 侧栏序号列 14dp 宽 + 右侧 10dp（原来 20+12，数字才 7dp 宽，周围全是白，主人否掉）。
+
+- **历史/收藏记录带自己的接口配置链接**（`configUrl` 列，DB v10，2026-12-17）：写入时记当前 `settingsRepository.configUrl`；
+  点击时 `VideoRepository.resolveSiteForPlayback(sourceKey, recordConfigUrl)` 若与当前配置不同，先 `switchConfigUrl`
+  （自带失败回滚）**并把 `siteKey` 设成记录的 sourceKey**，切成功再取站点播放。
+  ① 不要退回「找不到站点就用当前配置的 siteKey 顶替」那套兜底——会把别的站的 vodId 丢给当前站解析，必然详情为空报错；
+  ② 老记录 configUrl 为空时，用 `VodApiClient.probeConfig`（**不覆盖全局 cachedConfig、不改 VIP flags**）沿
+  `configUrlHistory`（≤10 条）探测，命中再切；③ 探测/切换一律走 `switchConfigUrl`，保证站点、spider jar、flags 同一份配置。
+- **「合并收藏与历史」开启时，历史 Tab 不做错峰渐显**（2026-12-17）：`skipStagger = mergeRecords` 时卡片初始即
+  `revealed = true`、不挂 `Modifier.alpha`、不设 120ms 起点延迟；关闭时保留原 40ms 错峰 + 200ms 淡入。
+- **设置页不再放卡片列数入口**（2026-12-17）：4 个列数下拉（普通/宽卡 × 横/竖屏）已移到「个性化定制」；
+  个性化定制卡片顺序为 ① 主题色（单独一卡、置顶）② 模糊/液态玻璃 ③ 底栏入口与合并开关 ④ 卡片列数 ⑤ 开销提示。
+  `columnOptions` 已从 private 改 internal 供两页共用，默认档算法不变。
