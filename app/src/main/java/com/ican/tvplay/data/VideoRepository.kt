@@ -835,10 +835,9 @@ class VideoRepository(
      * 点播入口的站点定位（历史 / 收藏 / 追番更新卡片点击统一走这里）。
      *
      * [recordConfigUrl] 是这条记录保存时所在的接口配置链接（老数据为空）：
-     * - 与当前配置不同 → 先把接口配置切到那份链接（[switchConfigUrl] 自带失败回滚），
-     *   切成功后再在新配置里取站点；切失败返回 null，界面按「站源失效」提示。
-     *   这样播放页用的站点、spider jar、VIP flags 全部来自同一个配置，不会出现
-     *   「页面是 A、在播 B、flags 是 A」的混搭。
+     * - 与当前配置不同 → 只把「接口配置链接」切到那份（[switchConfigUrl] 自带失败回滚），
+     *   **不动首页站源 `settings.siteKey`**，切成功后再在那份配置里按 [sourceKey] 取站点给播放页用。
+     *   这样播放页用的站点、spider jar、VIP flags 都来自同一份配置，首页站源也不会被这条视频顶掉。
      * - 与当前一致（或为空）→ 走当前配置快路径；老记录再从配置历史里逐份探测，命中就切过去。
      *
      * 注意：这里**不再**用「找不到就退回当前站源」兜底——那会把别的站的视频 ID
@@ -850,20 +849,24 @@ class VideoRepository(
         sourceKey: String,
         recordConfigUrl: String = "",
     ): Pair<TvBoxSite, String>? {
-        loadedSiteFor(sourceKey)?.let { return it }
         val currentUrl = settingsRepository.configUrl.value
-        // ① 记录属于另一份接口配置：先切过去，再在新配置里取站点
+        // 记录与当前就是同一份配置（或老数据没有配置信息）时，才允许用「已加载站点」快路径：
+        // 两份配置可能都有同名 key 的站点，先命中加载态会把别的站的 api 拿来播
+        val sameConfig = recordConfigUrl.isBlank() || recordConfigUrl == currentUrl
+        if (sameConfig) loadedSiteFor(sourceKey)?.let { return it }
+        // ① 记录属于另一份接口配置：只切配置链接，**不动首页站源（settings.siteKey）**。
+        //    切完在新配置里按记录的 sourceKey 取站点给播放页用即可；
+        //    首页继续按它自己选中的站源（若是默认档则由 loadHomeSite 自动挑），
+        //    不会因为点了别的站的视频就把首页站源顶成那个站。
         if (recordConfigUrl.isNotBlank() && recordConfigUrl != currentUrl) {
-            if (sourceKey.isNotBlank()) settingsRepository.setSiteKey(sourceKey)
             if (!switchConfigUrl(recordConfigUrl)) return null
-            return loadedSiteFor(sourceKey) ?: siteInCurrentConfig(sourceKey)
+            return siteInCurrentConfig(sourceKey) ?: loadedSiteFor(sourceKey)
         }
         // ② 当前配置就是记录所属配置（或老数据没有配置信息）：原地解析，零切换
         siteInCurrentConfig(sourceKey)?.let { return it }
         if (recordConfigUrl.isNotBlank() || sourceKey.isBlank()) return null
-        // ③ 老记录（没存配置链接）：逐份探测别的接口链接，命中就切过去播
+        // ③ 老记录（没存配置链接）：逐份探测别的接口链接，命中就只切配置链接再播
         val found = findSiteInOtherConfigs(sourceKey, currentUrl) ?: return null
-        settingsRepository.setSiteKey(sourceKey)
         if (!switchConfigUrl(found.configUrl)) return null
         return found.site to found.jarSpec
     }
