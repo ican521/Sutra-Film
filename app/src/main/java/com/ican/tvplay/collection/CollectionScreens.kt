@@ -601,6 +601,7 @@ private fun HistoryContent(
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val histories by viewModel.histories.collectAsStateWithLifecycle()
+    val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
     // 普通卡片列数跟随设置（横屏/竖屏各一份），与首页共用同一份偏好
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
@@ -665,16 +666,25 @@ private fun HistoryContent(
                     // 逐个渐显：每张卡片自己按时间戳等待（自己一个协程、只置自己的状态），
                     // 不再由列表级 Set 统一推进，避免每 40ms 整屏卡片一起重组。
                     // 初始值同步按时间判断：页面停留后新滚入的卡片直接全显，不会补一次淡入（与旧行为一致）
+                    //
+                    // 「合并收藏与历史」开启时完全不渐显：合并页是底栏一级入口，
+                    // 进页就该是完整列表，逐个淡入反而像卡顿。关掉时保留原来的错峰。
+                    val skipStagger = mergeRecords
                     val staggerIndex = index.coerceAtMost(HISTORY_CARD_FADE_MAX_STAGGER_INDEX)
-                    var revealed by remember(history.videoId) {
+                    var revealed by remember(history.videoId, skipStagger) {
                         val base = revealBase
                         mutableStateOf(
-                            base != 0L &&
-                                System.currentTimeMillis() >=
-                                base + staggerIndex * HISTORY_CARD_FADE_STAGGER_MILLIS,
+                            skipStagger ||
+                                (base != 0L &&
+                                    System.currentTimeMillis() >=
+                                    base + staggerIndex * HISTORY_CARD_FADE_STAGGER_MILLIS),
                         )
                     }
-                    LaunchedEffect(history.videoId, revealBase) {
+                    LaunchedEffect(history.videoId, revealBase, skipStagger) {
+                        if (skipStagger) {
+                            revealed = true
+                            return@LaunchedEffect
+                        }
                         if (revealed) return@LaunchedEffect
                         val base = revealBase.takeIf { it != 0L } ?: System.currentTimeMillis()
                         val wait = base + staggerIndex * HISTORY_CARD_FADE_STAGGER_MILLIS -
@@ -693,8 +703,9 @@ private fun HistoryContent(
                         editMode = editMode,
                         revealed = revealed,
                         // 渐显结束（alpha 已到 1f）后不再挂 alpha：否则每张卡常驻一个离屏图层，
-                        // 滚动时一层层合成纯属浪费；渐显进行中才挂，观感与原来一致
-                        modifier = if (cardAlpha < 1f) Modifier.alpha(cardAlpha) else Modifier,
+                        // 滚动时一层层合成纯属浪费；渐显进行中才挂，观感与原来一致。
+                        // 不渐显（合并页）时一次都不挂
+                        modifier = if (!skipStagger && cardAlpha < 1f) Modifier.alpha(cardAlpha) else Modifier,
                         onClick = {
                             // 编辑模式下点卡片本体不响应，仅右上角叉号可删除
                             if (!editMode) {

@@ -438,6 +438,9 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
     /** 收藏同步模式：0=双向 1=上传 2=下载（fongmi Setting.sync_mode） */
     val syncMode: StateFlow<Int> = settings.syncMode
 
+    /** 合并收藏与历史开关（记录页用它决定进页是否做错峰渐显） */
+    val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
+
     /** 分段按钮直接指定模式：0=双向 1=上传 2=下载 */
     fun setSyncMode(mode: Int) {
         settings.setSyncMode(mode)
