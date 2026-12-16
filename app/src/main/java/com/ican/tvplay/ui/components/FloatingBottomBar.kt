@@ -82,6 +82,8 @@ import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
@@ -92,6 +94,7 @@ import top.yukonga.miuix.kmp.blur.highlight.LightSource
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.sensor.rememberDeviceTilt
+import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -254,18 +257,21 @@ fun FloatingBottomBar(
     // - 模糊：管顶栏 + 底栏。玻璃没开时底栏就是一块毛玻璃。
     val glassActive = glassEnabled && backdrop != null
     val frosted = !glassActive && blurEnabled && backdrop != null
-    val hasBackdrop = glassActive || frosted
 
     // 胶囊底色：
     // - 玻璃态取 KernelSU 原值 surfaceContainer 40%（玻璃本身有折射和高光撑着视觉厚度）；
-    // - 纯毛玻璃态没有边缘折射，同样的 40% 在平板大屏上会显得「太透、像没底」，
-    //   这里按主人口径提到 85%（视觉密度接近 KernelSU 加过 lens 之后的观感）。
-    //   KernelSU 的参数是 0.4 + lens(24dp)，两者不可分开比较，所以这一档是我们自己的取值。
-    val containerColor = when {
-        glassActive -> opaqueContainerColor.copy(alpha = 0.4f)
-        frosted -> opaqueContainerColor.copy(alpha = 0.85f)
-        else -> opaqueContainerColor
+    // - 纯毛玻璃态不再自己铺一块半透明色，颜色交给 textureBlur 的 blendColors（见下），
+    //   与 MIUI X 悬浮胶囊同一套管线；
+    // - 两个开关都关：实心 surfaceContainer。
+    val containerColor = if (glassActive) opaqueContainerColor.copy(alpha = 0.4f) else opaqueContainerColor
+
+    // 毛玻璃态严格照 MIUI X 的悬浮导航栏（example/AppContent.kt 的 FloatingNavigationBar 分支）：
+    // textureBlur(25dp) + surfaceContainer @0.6 叠色 + GlassStrokeMiddle 描边高光（浅/深各一套）。
+    // 0.6 比旧实现的 0.85 透得多，这是 MIUI X 原值，观感是「强糊 + 薄底 + 一圈玻璃高光」。
+    val frostedBlend = remember(opaqueContainerColor) {
+        listOf(BlendColorEntry(opaqueContainerColor.copy(alpha = 0.6f)))
     }
+    val frostedHighlight = if (isInDark) Highlight.GlassStrokeMiddleDark else Highlight.GlassStrokeMiddleLight
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -419,8 +425,9 @@ fun FloatingBottomBar(
                     ),
                 )
                 .then(
-                    if (hasBackdrop) {
-                        Modifier.drawBackdrop(
+                    when {
+                        // 液态玻璃：KernelSU 那套 vibrancy + blur + lens + 跟手高光，参数不动
+                        glassActive -> Modifier.drawBackdrop(
                             backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
@@ -429,18 +436,12 @@ fun FloatingBottomBar(
                                 vibrancy()
                                 // 糊度 4dp（对齐 KernelSU 原值，原 8dp 更糊但采样量更大）
                                 blur(4.dp.toPx(), 4.dp.toPx())
-                                // 胶囊边缘的折射（液态感）只在「液态玻璃」开启时叠加。
-                                // 只开模糊时就是一块干净的毛玻璃，没有玻璃边的那圈液态扭曲
-                                if (glassActive) {
-                                    lens(
-                                        refractionHeight = 24.dp.toPx(),
-                                        refractionAmount = 24.dp.toPx(),
-                                    )
-                                }
+                                lens(
+                                    refractionHeight = 24.dp.toPx(),
+                                    refractionAmount = 24.dp.toPx(),
+                                )
                             },
-                            highlight = {
-                                if (glassActive) baseHighlight.value.copy(alpha = 0.75f) else null
-                            },
+                            highlight = { baseHighlight.value.copy(alpha = 0.75f) },
                             // 按住胶囊时整条微放大（照搬 KernelSU：+16dp 宽度占比，约 1.5%）
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
@@ -454,8 +455,15 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = { drawRect(containerColor) },
                         )
-                    } else {
-                        Modifier.background(containerColor, pillShape)
+                        // 毛玻璃（只开「模糊」）：MIUI X 悬浮胶囊参数，无折射、无跟手效果
+                        frosted -> Modifier.textureBlur(
+                            backdrop = backdrop!!,
+                            shape = pillShape,
+                            blurRadius = 25f,
+                            colors = BlurDefaults.blurColors(blendColors = frostedBlend),
+                            highlight = frostedHighlight,
+                        )
+                        else -> Modifier.background(containerColor, pillShape)
                     },
                 )
                 .then(
