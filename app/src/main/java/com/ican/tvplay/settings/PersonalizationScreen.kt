@@ -4,6 +4,7 @@ import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
+import android.content.res.Configuration
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,12 +30,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
+import com.ican.tvplay.ui.components.defaultPosterColumns
+import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.theme.Spacing
@@ -42,6 +46,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -63,6 +68,11 @@ fun PersonalizationScreen(
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
+    val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
+    val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
+    val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
+    val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
+    val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
 
     val horizontal = pageHorizontalPadding()
     // 固定居中大标题顶栏（不透明 surface 底色），与设置页/主题色板页同构
@@ -113,6 +123,31 @@ fun PersonalizationScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(Spacing.sectionSpacing),
         ) {
+            // ① 主题色单列一张卡、置顶：改动频率最高的一项，先给位置
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    ArrowPreference(
+                        title = "主题色",
+                        endActions = {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = Spacing.colorDotEndGap)
+                                    .size(14.dp)
+                                    .background(
+                                        if (themeColor == 0) {
+                                            MiuixTheme.colorScheme.primary
+                                        } else {
+                                            Color(themeColor)
+                                        },
+                                        CircleShape,
+                                    ),
+                            )
+                        },
+                        onClick = onColorPaletteClick,
+                    )
+                }
+            }
+
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
                     SwitchPreference(
@@ -142,25 +177,6 @@ fun PersonalizationScreen(
 
             item {
                 Card(modifier = Modifier.fillMaxWidth()) {
-                    ArrowPreference(
-                        title = "主题色",
-                        endActions = {
-                            Box(
-                                modifier = Modifier
-                                    .padding(end = Spacing.colorDotEndGap)
-                                    .size(14.dp)
-                                    .background(
-                                        if (themeColor == 0) {
-                                            MiuixTheme.colorScheme.primary
-                                        } else {
-                                            Color(themeColor)
-                                        },
-                                        CircleShape,
-                                    ),
-                            )
-                        },
-                        onClick = onColorPaletteClick,
-                    )
                     SwitchPreference(
                         title = "历史按钮移到底栏",
                         summary = if (mergeRecords) {
@@ -182,6 +198,69 @@ fun PersonalizationScreen(
                         checked = mergeRecords,
                         enabled = !bottomBarHistory,
                         onCheckedChange = { viewModel.setMergeRecords(it) },
+                    )
+                }
+            }
+
+            // ④ 首页/收藏/历史三处共用的卡片列数（从设置页搬过来，取值与默认档算法原样不动）
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    val conf = LocalConfiguration.current
+                    val isLandscape = conf.orientation == Configuration.ORIENTATION_LANDSCAPE
+                    val widthLand = if (isLandscape) conf.screenWidthDp else conf.screenHeightDp
+                    val widthPort = if (isLandscape) conf.screenHeightDp else conf.screenWidthDp
+                    val defaultPosterLand = defaultPosterColumns(widthLand, homeLayoutSize)
+                    val defaultPosterPort = defaultPosterColumns(widthPort, homeLayoutSize)
+                    val defaultWideLand = defaultWideColumns(widthLand, homeLayoutSize)
+                    val defaultWidePort = defaultWideColumns(widthPort, homeLayoutSize)
+                    val posterLandItems = columnOptions(defaultPosterLand, posterColumnsLand)
+                    val posterPortItems = columnOptions(defaultPosterPort, posterColumnsPort)
+                    val wideLandItems = columnOptions(defaultWideLand, wideColumnsLand)
+                    val widePortItems = columnOptions(defaultWidePort, wideColumnsPort)
+
+                    OverlayDropdownPreference(
+                        title = "普通卡片列数（横屏）",
+                        items = posterLandItems,
+                        selectedIndex = posterLandItems
+                            .indexOf(posterColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
+                        onSelectedIndexChange = { index ->
+                            viewModel.setPosterColumnsLandscape(
+                                if (index == 0) null else posterLandItems[index].toIntOrNull(),
+                            )
+                        },
+                    )
+                    OverlayDropdownPreference(
+                        title = "普通卡片列数（竖屏）",
+                        items = posterPortItems,
+                        selectedIndex = posterPortItems
+                            .indexOf(posterColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
+                        onSelectedIndexChange = { index ->
+                            viewModel.setPosterColumnsPortrait(
+                                if (index == 0) null else posterPortItems[index].toIntOrNull(),
+                            )
+                        },
+                    )
+                    OverlayDropdownPreference(
+                        title = "宽卡列数（横屏）",
+                        items = wideLandItems,
+                        selectedIndex = wideLandItems
+                            .indexOf(wideColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
+                        onSelectedIndexChange = { index ->
+                            viewModel.setWideColumnsLandscape(
+                                if (index == 0) null else wideLandItems[index].toIntOrNull(),
+                            )
+                        },
+                    )
+                    OverlayDropdownPreference(
+                        title = "宽卡列数（竖屏）",
+                        items = widePortItems,
+                        selectedIndex = widePortItems
+                            .indexOf(wideColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
+                        onSelectedIndexChange = { index ->
+                            viewModel.setWideColumnsPortrait(
+                                if (index == 0) null else widePortItems[index].toIntOrNull(),
+                            )
+                        },
                     )
                 }
             }

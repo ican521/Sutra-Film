@@ -224,14 +224,12 @@ fun SettingsScreen(
         }
 
         item {
-        // KernelSU 同款：miuix Card + preference 行组，卡片内无标题；
-        // 主题色、底栏入口、模糊/液态玻璃都收进「个性化定制」二级页
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ArrowPreference(
-                title = "个性化定制",
-                summary = "顶栏/底栏模糊、液态玻璃、主题色、底栏入口",
-                onClick = onPersonalizationClick,
-            )
+            Card(modifier = Modifier.fillMaxWidth()) {
+                ArrowPreference(
+                    title = "个性化定制",
+                    summary = "主题色、模糊与液态玻璃、底栏入口、卡片列数",
+                    onClick = onPersonalizationClick,
+                )
             OverlayDropdownPreference(
                 title = "主题模式",
                 items = listOf("跟随系统", "浅色", "深色"),
@@ -247,69 +245,6 @@ fun SettingsScreen(
                             1 -> ThemeMode.LIGHT
                             else -> ThemeMode.DARK
                         },
-                    )
-                },
-            )
-        }
-        }
-
-        item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            // 默认档的实际列数（随屏幕/布局档位自动变化）：候选列表在此基础上下各加 3 档，最小 2 列
-            val conf = LocalConfiguration.current
-            val isLandscape = conf.orientation == Configuration.ORIENTATION_LANDSCAPE
-            val widthLand = if (isLandscape) conf.screenWidthDp else conf.screenHeightDp
-            val widthPort = if (isLandscape) conf.screenHeightDp else conf.screenWidthDp
-            val defaultPosterLand = defaultPosterColumns(widthLand, homeLayoutSize)
-            val defaultPosterPort = defaultPosterColumns(widthPort, homeLayoutSize)
-            val defaultWideLand = defaultWideColumns(widthLand, homeLayoutSize)
-            val defaultWidePort = defaultWideColumns(widthPort, homeLayoutSize)
-            val posterLandItems = columnOptions(defaultPosterLand, posterColumnsLand)
-            val posterPortItems = columnOptions(defaultPosterPort, posterColumnsPort)
-            val wideLandItems = columnOptions(defaultWideLand, wideColumnsLand)
-            val widePortItems = columnOptions(defaultWidePort, wideColumnsPort)
-
-            OverlayDropdownPreference(
-                title = "普通卡片列数（横屏）",
-                items = posterLandItems,
-                selectedIndex = posterLandItems
-                    .indexOf(posterColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setPosterColumnsLandscape(
-                        if (index == 0) null else posterLandItems[index].toIntOrNull(),
-                    )
-                },
-            )
-            OverlayDropdownPreference(
-                title = "普通卡片列数（竖屏）",
-                items = posterPortItems,
-                selectedIndex = posterPortItems
-                    .indexOf(posterColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setPosterColumnsPortrait(
-                        if (index == 0) null else posterPortItems[index].toIntOrNull(),
-                    )
-                },
-            )
-            OverlayDropdownPreference(
-                title = "宽卡列数（横屏）",
-                items = wideLandItems,
-                selectedIndex = wideLandItems
-                    .indexOf(wideColumnsLand?.toString() ?: "默认").coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setWideColumnsLandscape(
-                        if (index == 0) null else wideLandItems[index].toIntOrNull(),
-                    )
-                },
-            )
-            OverlayDropdownPreference(
-                title = "宽卡列数（竖屏）",
-                items = widePortItems,
-                selectedIndex = widePortItems
-                    .indexOf(wideColumnsPort?.toString() ?: "默认").coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setWideColumnsPortrait(
-                        if (index == 0) null else widePortItems[index].toIntOrNull(),
                     )
                 },
             )
@@ -984,7 +919,7 @@ private fun FavoriteSyncDialog(
  * 「普通卡片列数」/「宽卡列数」的候选列表：首项固定「默认」（自动按屏幕宽度算），
  * 其余为默认值上下各 3 档，最小 2 列；已存值若不在该区间也并进来，避免下拉显示「默认」但其实仍生效。
  */
-private fun columnOptions(default: Int, current: Int?): List<String> {
+internal fun columnOptions(default: Int, current: Int?): List<String> {
     val from = (default - 3).coerceAtLeast(2)
     val to = default + 3
     val values = (from..to).toMutableSet()
