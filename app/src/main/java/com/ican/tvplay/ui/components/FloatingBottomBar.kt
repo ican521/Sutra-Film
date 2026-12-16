@@ -426,11 +426,6 @@ fun FloatingBottomBar(
                             effects = {
                                 // 采样扩边 12dp：4dp 模糊只需要 ≥4dp 外扩就不出边缘拉丝
                                 padding = maxOf(padding, 12.dp.toPx())
-                                // 采样降采样：玻璃一帧要对底下的内容做多遍离屏重录（主胶囊 + 供指示器
-                                // 采样的隐形副本 + 指示器自己的 combined），底下压着卡片时每遍都要把
-                                // 卡片的 squircle 遮罩和位图重画一次 —— 是底栏压着卡片就掉帧的根因。
-                                // 模糊本来就有 4dp，采样降到 1/2 分辨率视觉几乎无差，像素量降到 1/4
-                                downscaleFactor = 2
                                 vibrancy()
                                 // 糊度 4dp（对齐 KernelSU 原值，原 8dp 更糊但采样量更大）
                                 blur(4.dp.toPx(), 4.dp.toPx())
@@ -534,8 +529,6 @@ fun FloatingBottomBar(
                             backdrop = backdrop!!,
                             shape = { pillShape },
                             effects = {
-                                // 与主 backdrop 完全同步（含降采样），两张图不一致会看出错位
-                                downscaleFactor = 2
                                 vibrancy()
                                 // 与主 backdrop 同步：4dp，两张图不一致会看出错位
                                 blur(4.dp.toPx(), 4.dp.toPx())
@@ -573,8 +566,6 @@ fun FloatingBottomBar(
                             backdrop = combinedBackdrop,
                             shape = { pillShape },
                             effects = {
-                                // 指示器同样降采样，与主胶囊保持同一套采样精度
-                                downscaleFactor = 2
                                 // 关键：液态参数全部乘 pressProgress（照搬 KernelSU）。
                                 // 静止时 progress = 0 → lens 直接返回、什么都不做，指示器只是一层平涂；
                                 // 按住 / 拖动时才浮出折射与色散，松手再化回平涂
