@@ -113,15 +113,17 @@ fun HomeHeroCarousel(
     onItemClick: (String) -> Unit,
     onSideItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
+    // 侧栏位是否先占住（冷启动榜单还没到）：尺寸允许时右侧按真实侧栏外壳留空位，
+    // 否则 hero 会先撑满整宽、数据到达再收窄，形态会跳一次
+    sidePlaceholder: Boolean = false,
     // 卡片（含右侧榜单侧栏）在窗口里的矩形，交给首页根节点的「手势闸门」判断按下点是否落在卡内；
     // 卡片离开组合时回调 null
     onBoundsChanged: (Rect?) -> Unit = {},
 ) {
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
-    val showSide = heroShowsSideBoard(container) &&
-        sideBoard != null &&
-        sideBoard.items.isNotEmpty()
+    val sideReady = sideBoard != null && sideBoard.items.isNotEmpty()
+    val showSide = heroShowsSideBoard(container) && (sideReady || sidePlaceholder)
 
     DisposableEffect(Unit) {
         onDispose { onBoundsChanged(null) }
@@ -141,13 +143,21 @@ fun HomeHeroCarousel(
                     .weight(1f)
                     .height(HeroTabletHeight),
             )
-            HeroSideBoard(
-                board = sideBoard!!,
-                onItemClick = onSideItemClick,
-                modifier = Modifier
-                    .width(HeroSideWidth)
-                    .height(HeroTabletHeight),
-            )
+            if (sideReady) {
+                HeroSideBoard(
+                    board = sideBoard!!,
+                    onItemClick = onSideItemClick,
+                    modifier = Modifier
+                        .width(HeroSideWidth)
+                        .height(HeroTabletHeight),
+                )
+            } else {
+                HeroSideBoardPlaceholder(
+                    modifier = Modifier
+                        .width(HeroSideWidth)
+                        .height(HeroTabletHeight),
+                )
+            }
         }
     } else {
         HeroPager(
@@ -554,6 +564,63 @@ private fun HeroSideBoard(
                                 maxLines = 1,
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 侧栏位占位（冷启动榜单还没到）：外壳与 [HeroSideBoard] 完全一致——
+ * 同宽高、同 `surfaceContainer` 底色、同 16dp 圆角、同 `pageHorizontal` 内边距；
+ * 内部只留尺寸：14sp 榜名位（透明文字只为拿行高）、同款分割线、5 行等高
+ * （行高由 24dp 宽 5:7 的缩略图位撑起，与真实行一致），不画文字、不加载图片。
+ */
+@Composable
+private fun HeroSideBoardPlaceholder(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(Spacing.corner)
+    val hairline = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainer),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(Spacing.pageHorizontal),
+        ) {
+            Text(
+                text = "占位",
+                modifier = Modifier.fillMaxWidth(),
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.Transparent,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(hairline),
+            )
+            Spacer(Modifier.height(6.dp))
+            Column(modifier = Modifier.fillMaxSize()) {
+                repeat(5) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .heightIn(min = 36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(24.dp).aspectRatio(5f / 7f))
+                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.weight(1f))
                     }
                 }
             }

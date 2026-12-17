@@ -319,3 +319,10 @@
      不画任何文字与海报。平板横屏且 `heroShowsSideBoard` 为 true 时按**两栏**占位（侧栏会拿走一个榜），否则三栏；
      手机固定 3 个 Tab 位 + 5 行。首轮请求失败（`boards` 仍空且 `pending` 已结束）时整块不渲染，离线不留灰底。
      不要再把渲染条件写成「只判断 `rankBoards.isNotEmpty()`」：那样冷启动会整块后插入，把下方卡片整体顶下去。
+     **hero 右侧侧栏同样要占位**（2026-12-17 追加）：侧栏位置不能只按 `sideBoard.items.isNotEmpty()` 判断，
+     否则冷启动时侧栏不参与布局、hero 撑满整宽，页面只有两块，与数据到达后的三块（hero 窄卡 / 动漫榜侧栏 /
+     下方榜单整卡）不同形。口径统一为「尺寸满足 `heroShowsSideBoard` 且（有数据 或 首轮请求未收尾）」，
+     `HomeHeroCarousel` 的 `sidePlaceholder` 收这个状态，空数据时画 `HeroSideBoardPlaceholder`：
+     同宽 260dp、同 `HeroTabletHeight` 高、同 `surfaceContainer` 底 + 16dp 圆角 + `pageHorizontal` 内边距、
+     同 10dp + 1dp 分割线 + 6dp 头部节奏，5 行等高（行高由 24dp 宽 5:7 缩略图位撑起），不画文字不加载图片。
+     拉取失败时侧栏占位与榜单占位一起消失、hero 回整宽。

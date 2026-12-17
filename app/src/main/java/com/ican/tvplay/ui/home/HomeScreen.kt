@@ -259,8 +259,12 @@ fun HomeScreen(
     val heroSideBoard = remember(rankBoards) {
         rankBoards.firstOrNull { it.title == "动漫榜" } ?: rankBoards.lastOrNull()
     }
-    val heroSideEnabled =
-        heroShowsSideBoard(LocalWindowInfo.current.containerDpSize) && heroSideBoard != null
+    // 侧栏位：尺寸允许（平板横屏宽屏）就先留出；真实侧栏要等榜单数据
+    val heroSideSlot = heroShowsSideBoard(LocalWindowInfo.current.containerDpSize)
+    val heroSideEnabled = heroSideSlot && heroSideBoard != null
+    // 侧栏占位：尺寸允许、榜单还没到、首轮请求也没收尾 → 右侧先画空侧栏，
+    // 让冷启动首帧就是「hero 窄卡 + 侧栏 + 下方榜单」三块，数据到达就地替换
+    val heroSidePlaceholder = heroSideSlot && !heroSideEnabled && rankPending
     val pageRankBoards =
         if (heroSideEnabled) rankBoards.filterNot { it === heroSideBoard } else rankBoards
     // 首页列数自定义（null = 默认自适应）：普通卡 / 宽卡，横屏与竖屏各自一套
@@ -1030,6 +1034,7 @@ fun HomeScreen(
                                 HomeHeroCarousel(
                                     items = heroItems,
                                     sideBoard = if (heroSideEnabled) heroSideBoard else null,
+                                    sidePlaceholder = heroSidePlaceholder,
                                     onItemClick = onRankTitleClick,
                                     onSideItemClick = onRankTitleClick,
                                     modifier = Modifier.fillMaxWidth(),
