@@ -61,13 +61,125 @@ fun HomeRankSection(
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (boards.isEmpty()) return
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
+    // 冷启动占位（首轮榜单还没拉到）：按真实布局占住位置，只留底色、不画文字与海报，
+    // 数据到达就地替换，下方卡片不下跳；拉取失败时上游已把整块摘掉，不会走到这里。
+    // 栏数与真实渲染保持一致：平板横屏且 hero 右侧带侧栏时，侧栏拿走一个榜，只画两栏
+    if (boards.isEmpty()) {
+        if (phone) {
+            PhoneRankPlaceholder(modifier)
+        } else {
+            TabletRankPlaceholder(
+                slots = if (heroShowsSideBoard(container)) 2 else 3,
+                modifier = modifier,
+            )
+        }
+        return
+    }
     if (phone) {
         PhoneRankCard(boards, onItemClick, modifier)
     } else {
         TabletRankColumns(boards, onItemClick, modifier)
+    }
+}
+
+/** 每个榜固定 5 行（与真实榜单条数一致，占位高度才对得上） */
+private const val RANK_ROWS = 5
+
+/**
+ * 手机版占位：外壳与 [PhoneRankCard] 完全相同（同样的 surfaceContainer 底色、16dp 圆角、
+ * 12dp 内边距），内部只留尺寸：32dp 的胶囊 Tab 位、同款分隔线、5 行（行高由 38dp 宽 5:7
+ * 的缩略图位撑起，与真实行一致），不绘制任何文字、图片或色块。
+ */
+@Composable
+private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
+    val cardFill = MiuixTheme.colorScheme.surfaceContainer
+    val hairline = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    val shape = RoundedCornerShape(Spacing.corner)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardFill),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+        ) {
+            Spacer(Modifier.height(32.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp, bottom = 4.dp)
+                    .height(1.dp)
+                    .background(hairline),
+            )
+            repeat(RANK_ROWS) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Spacer(Modifier.width(22.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(38.dp).aspectRatio(5f / 7f))
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 平板 / 宽屏版占位：外壳与 [TabletRankColumns] 相同（同底色、16dp 圆角、页面边距），
+ * 内部按 [slots] 栏并排，每栏一个 20sp 榜名位 + 5 行（行高由 44dp 宽 5:7 的缩略图位撑起），
+ * 不绘制任何内容。
+ */
+@Composable
+private fun TabletRankPlaceholder(slots: Int, modifier: Modifier = Modifier) {
+    val cardFill = MiuixTheme.colorScheme.surfaceContainer
+    val shape = RoundedCornerShape(Spacing.corner)
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(cardFill)
+            .padding(Spacing.pageHorizontal),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            repeat(slots) {
+                Column(modifier = Modifier.weight(1f)) {
+                    // 榜名位：透明文字，只为拿到与真实榜名（20sp）完全一致的行高
+                    Text(
+                        text = "占位",
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.Transparent,
+                        maxLines = 1,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    repeat(RANK_ROWS) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Spacer(Modifier.width(32.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(44.dp).aspectRatio(5f / 7f))
+                            Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

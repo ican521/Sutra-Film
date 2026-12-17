@@ -219,6 +219,14 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     /** 榜单是否正在请求：同一时刻只发一轮，避免切 Tab/下拉刷新连环触发 */
     private var rankLoading = false
 
+    /**
+     * 「首轮榜单请求还没结束」：冷启动为 true，第一轮请求收尾（无论成功失败）后置 false。
+     * 首页据此在结果未到期间先画占位块（与 hero 的空海报同一思路），避免数据到达时
+     * 整块插入把下方卡片顶下去；一旦失败就不再占位，恢复「拉不到就整块不渲染」。
+     */
+    private val _rankPending = MutableStateFlow(true)
+    val rankPending: StateFlow<Boolean> = _rankPending.asStateFlow()
+
     /** 拉取榜单：[force] = true 时绕过数据源的 10 分钟缓存（下拉刷新用） */
     fun refreshRanks(force: Boolean = false) {
         if (rankLoading) return
@@ -230,6 +238,8 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
                 }
             } finally {
                 rankLoading = false
+                // 首轮结果已落定（成功则 _rankBoards 非空，失败则保持空）：占位到此收起
+                _rankPending.value = false
             }
         }
     }

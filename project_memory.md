@@ -312,3 +312,10 @@
      圆角裁剪交给外层 miuix `Card` 的 `squircleSurface`（DstIn 遮罩，一次合成）。
      注意：关 `LocalSquircleEnabled` 无效，因为 `SquircleShape` 是项目自带 shape，不走该开关（已实测排除）。
      做 A/B 时先确认 trace 抓的是哪个包（`pm dump` 看 lastUpdateTime），否则结论会错配。
+  ⑤ **首页「豆瓣三榜」冷启动占位（2026-12-17）**：`AppViewModel.rankPending`（首轮榜单请求没收尾）为 true 时，
+     榜单 item 恒定留在网格里；`HomeRankSection` 收到空 `boards` 就按真实布局画占位块——外壳
+     （surfaceContainer 底、16dp 圆角、`Spacing.pageHorizontal` / 12dp 内边距）、栏间距、每行高度全部照抄真实行
+     （行高由 38dp（手机）/ 44dp（平板）宽的 5:7 缩略图位撑起，榜名用同字号透明 `Text` 只为拿行高），
+     不画任何文字与海报。平板横屏且 `heroShowsSideBoard` 为 true 时按**两栏**占位（侧栏会拿走一个榜），否则三栏；
+     手机固定 3 个 Tab 位 + 5 行。首轮请求失败（`boards` 仍空且 `pending` 已结束）时整块不渲染，离线不留灰底。
+     不要再把渲染条件写成「只判断 `rankBoards.isNotEmpty()`」：那样冷启动会整块后插入，把下方卡片整体顶下去。

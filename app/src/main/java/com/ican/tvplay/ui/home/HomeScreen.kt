@@ -250,6 +250,8 @@ fun HomeScreen(
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
     // 豆瓣三榜（剧集/电影/动漫）：异步拉取，空列表时首页不留空白
     val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
+    // 首轮榜单请求是否还没收尾：未收尾时先按真实布局画占位块，拉取失败才整块消失
+    val rankPending by viewModel.rankPending.collectAsStateWithLifecycle()
     // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
     val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
     // 平板横屏时 hero 右侧会占用一榜（动漫榜；缺失时退到最后一个榜）：
@@ -1039,8 +1041,10 @@ fun HomeScreen(
                         }
                         // 「推荐」页插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与其他分类不显示。
                         // 平板横屏时被 hero 侧栏占用的一榜已从 pageRankBoards 里剔除；
-                        // 榜单数据拉不到时列表为空 → 整块不渲染，首页推荐照常
-                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID && pageRankBoards.isNotEmpty()) {
+                        // 首轮请求未收尾时先占位（列表位置不跳），拉取失败（空且已收尾）才整块不渲染
+                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID &&
+                            (pageRankBoards.isNotEmpty() || rankPending)
+                        ) {
                             item(
                                 key = "home_rank_boards",
                                 contentType = "rank_boards",
