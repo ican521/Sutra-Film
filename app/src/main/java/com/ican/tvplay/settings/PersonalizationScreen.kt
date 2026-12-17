@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.defaultPosterColumns
@@ -42,9 +43,11 @@ import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.theme.Spacing
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -73,6 +76,7 @@ fun PersonalizationScreen(
     val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
     val wideColumnsLand by viewModel.wideColumnsLandscape.collectAsStateWithLifecycle()
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
+    val doubanShelfOrder by viewModel.doubanShelfOrder.collectAsStateWithLifecycle()
 
     val horizontal = pageHorizontalPadding()
     // 固定居中大标题顶栏（不透明 surface 底色），与设置页/主题色板页同构
@@ -262,6 +266,50 @@ fun PersonalizationScreen(
                             )
                         },
                     )
+                }
+            }
+
+            // ⑤ 豆瓣内容显示顺序：首页五块片单与「豆瓣（内置）」站源顶部 Tab 共用这一份顺序
+            item {
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    doubanShelfOrder.forEachIndexed { index, key ->
+                        BasicComponent(
+                            title = "${index + 1}. ${DoubanChannels.titleOf(key)}",
+                            summary = if (index == 0) {
+                                "首页片单与「豆瓣（内置）」站源顶部 Tab 同步按此顺序显示"
+                            } else {
+                                null
+                            },
+                            endActions = {
+                                TextButton(
+                                    text = "上移",
+                                    enabled = index > 0,
+                                    minWidth = 44.dp,
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    onClick = {
+                                        val next = doubanShelfOrder.toMutableList()
+                                        next.removeAt(index)
+                                        next.add(index - 1, key)
+                                        viewModel.setDoubanShelfOrder(next)
+                                    },
+                                )
+                                TextButton(
+                                    text = "下移",
+                                    enabled = index < doubanShelfOrder.size - 1,
+                                    minWidth = 44.dp,
+                                    minHeight = 32.dp,
+                                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    onClick = {
+                                        val next = doubanShelfOrder.toMutableList()
+                                        next.removeAt(index)
+                                        next.add(index + 1, key)
+                                        viewModel.setDoubanShelfOrder(next)
+                                    },
+                                )
+                            },
+                        )
+                    }
                 }
             }
 

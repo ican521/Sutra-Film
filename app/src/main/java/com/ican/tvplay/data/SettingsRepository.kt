@@ -1,6 +1,7 @@
 package com.ican.tvplay.data
 
 import android.content.Context
+import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.data.remote.TvBoxSite
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -130,6 +131,22 @@ class SettingsRepository(context: Context) {
     fun setBuiltinHomeEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BUILTIN_HOME, enabled).apply()
         _builtinHomeEnabled.value = enabled
+    }
+
+    /**
+     * 豆瓣内容（首页五块片单 + 「豆瓣（内置）」站源顶部 Tab）的显示顺序，存频道 key 的逗号串。
+     * 默认：动漫 → 电影 → 剧集 → 综艺 → 纪录片（[DoubanChannels.DEFAULT_ORDER]）。
+     * 首页片单、「更多」跳转与站源 Tab 共用这一份顺序，个性化定制页可上下调整。
+     */
+    private val _doubanShelfOrder = MutableStateFlow(
+        DoubanChannels.parseOrder(prefs.getString(KEY_DOUBAN_SHELF_ORDER, null)),
+    )
+    val doubanShelfOrder: StateFlow<List<String>> = _doubanShelfOrder.asStateFlow()
+
+    fun setDoubanShelfOrder(order: List<String>) {
+        val normalized = DoubanChannels.normalizeOrder(order)
+        prefs.edit().putString(KEY_DOUBAN_SHELF_ORDER, normalized.joinToString(",")).apply()
+        _doubanShelfOrder.value = normalized
     }
 
     fun setGlassEnabled(enabled: Boolean) {
@@ -780,6 +797,7 @@ class SettingsRepository(context: Context) {
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
         _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
+        _doubanShelfOrder.value = DoubanChannels.parseOrder(prefs.getString(KEY_DOUBAN_SHELF_ORDER, null))
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
                 prefs.getString(KEY_HOME_LAYOUT_SIZE, null) ?: HomeLayoutSize.MEDIUM.name,
@@ -845,6 +863,7 @@ class SettingsRepository(context: Context) {
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
         const val KEY_BUILTIN_HOME = "builtin_home_enabled"
+        const val KEY_DOUBAN_SHELF_ORDER = "douban_shelf_order"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"

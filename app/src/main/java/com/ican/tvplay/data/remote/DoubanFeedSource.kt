@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -26,11 +27,11 @@ data class FeedItem(
     /** 豆瓣 subject id（只用于列表 key，不参与站源详情请求） */
     val id: String,
     val title: String,
-    /** 海报地址（豆瓣 pic.large，走 PosterImages 的 Referer 处理） */
+    /** 海报地址（豆瓣 pic.large → pic.normal → cover.url，走 PosterImages 的 Referer 处理） */
     val poster: String,
     /** 年份（豆瓣没给时按 0 处理，界面不画年份角标） */
     val year: Int,
-    /** 类型（card_subtitle 第 3 段的第一个词，如「剧情」），空 = 没给 */
+    /** 类型（第一个正式类型词，如「剧情」），空 = 没给 */
     val genre: String,
     /** 豆瓣评分（0 = 豆瓣没给分，界面不画） */
     val score: Double,
@@ -38,13 +39,22 @@ data class FeedItem(
 
 /** 首页一块内置片单：界面上「一块标题 + 一排海报卡」 */
 data class FeedShelf(
-    /** 稳定 key（shelf 前缀，列表 key 用） */
+    /** 稳定 key：与内置豆瓣站源的频道 key 一致（见 [DoubanChannels]），顺序设置与「更多」跳转都按它对齐 */
     val key: String,
     val title: String,
     val items: List<FeedItem>,
 )
 
-private data class ShelfSpec(val key: String, val title: String, val collection: String)
+private data class ShelfSpec(
+    val key: String,
+    val title: String,
+    /** 非空 = 走豆瓣 subject_collection 集合片单；空 = 走 recommend 频道热榜 */
+    val collection: String = "",
+    /** 集合片单一次拉多少条（最新电影照熊猫拉 20 条再取前 14） */
+    val fetchCount: Int = 14,
+    /** 失败重试（照熊猫 again()：综艺 / 动漫 / 纪录片重试两次，间隔 2s、6s） */
+    val retry: Boolean = false,
+)
 
 @Serializable
 private data class FeedResp(
@@ -75,13 +85,18 @@ private data class FeedPic(val large: String = "", val normal: String = "")
 private data class FeedRating(val value: Double = 0.0)
 
 /**
- * 首页「推荐」的内置内容源（对齐熊猫项目 `src/main/data/douban.ts` 的 `HOME_SHELVES`）：
+ * 首页内置「首页」的五块片单，取数口径完全对齐熊猫项目 `src/main/data/douban.ts` 的 `readHome`：
  *
- * - 五个豆瓣片单并发拉取：`tv_hot`（剧集）、`movie_latest`（最新电影）、
- *   `tv_variety_show`（综艺）、`tv_animation`（动漫）、`tv_documentary`（纪录片）；
- * - 每块取 [COUNT] 条，界面上按块分组、每块带标题（与熊猫首页 shelf 同形态）；
+ * - 热播剧集：`listChannel('tv')` 热榜前 14（recommend `tv/recommend?sort=U&tags=电视剧`，失败退 `tv_hot`）；
+ * - 最新电影：`movie_latest` 集合拉 20 条取前 14；
+ * - 综艺、动漫、纪录片：同样走 recommend 频道热榜（动漫 / 纪录片为 tv + movie 双路交替合并），
+ *   失败时照熊猫重试两次（2s、6s），再失败退各自的集合片单；
+ * - 标题也照熊猫：热播剧集 / 最新电影 / 综艺 / 动漫 / 纪录片；
  * - 内存缓存 [TTL_MS]（10 分钟），下拉刷新时 force 绕过；
  * - **任何失败都静默降级**：某一块拉不到就少一块，五块全空返回 null。
+ *
+ * 返回顺序固定为「剧集、电影、综艺、动漫、纪录片」这一规范顺序，
+ * 界面显示顺序由调用方按用户设置（`SettingsRepository.doubanShelfOrder`）重排。
  *
  * 这条链路**完全不依赖站源配置**：没配站源时首页也有内容可看，
  * 点击卡片按片名去跨站源搜索页现搜（与 hero / 榜单同一条路径）。
@@ -90,17 +105,23 @@ object DoubanFeedSource {
 
     private const val BASE = "https://m.douban.com/rexxar/api/v2/subject_collection"
 
-    /** 五块内置片单：key 用于列表 key 前缀，title 是界面上的块标题，collection 是豆瓣片单名 */
-    private val SHELVES = listOf(
-        ShelfSpec("tv", "剧集热榜", "tv_hot"),
-        ShelfSpec("movie", "最新电影", "movie_latest"),
-        ShelfSpec("variety", "综艺热榜", "tv_variety_show"),
-        ShelfSpec("anime", "动漫热榜", "tv_animation"),
-        ShelfSpec("doc", "纪录片", "tv_documentary"),
-    )
-
-    /** 每块请求条数：一屏 5 列时约 3 行（照熊猫 shelf 的 14 条） */
+    /** 每块展示条数：一屏 5 列时约 3 行（照熊猫 shelf 的 14 条） */
     private const val COUNT = 14
+
+    /** 照熊猫 again() 的重试间隔：最多两次 */
+    private val RETRY_DELAYS = longArrayOf(2_000L, 6_000L)
+
+    /**
+     * 五块内置片单：key 与内置豆瓣站源频道 key 一致（[DoubanChannels]），
+     * title 照熊猫的块标题，collection 非空 = 集合片单，否则 = recommend 频道热榜。
+     */
+    private val SHELVES = listOf(
+        ShelfSpec(DoubanChannels.TV, "热播剧集"),
+        ShelfSpec(DoubanChannels.MOVIE, "最新电影", collection = "movie_latest", fetchCount = 20),
+        ShelfSpec(DoubanChannels.VARIETY, "综艺", retry = true),
+        ShelfSpec(DoubanChannels.ANIME, "动漫", retry = true),
+        ShelfSpec(DoubanChannels.DOC, "纪录片", retry = true),
+    )
 
     /** 缓存有效期：10 分钟（与榜单/hero 同一口径） */
     private const val TTL_MS = 10 * 60_000L
@@ -129,8 +150,8 @@ object DoubanFeedSource {
     private var cache: Pair<Long, List<FeedShelf>>? = null
 
     /**
-     * 取五块片单；[force] = true 时忽略 10 分钟缓存（下拉刷新用）。
-     * 全部为空返回 null，调用方据此让推荐页只留 hero 与榜单。
+     * 取五块片单（规范顺序）；[force] = true 时忽略 10 分钟缓存（下拉刷新用）。
+     * 全部为空返回 null，调用方据此让首页只留 hero 与榜单。
      */
     suspend fun fetch(force: Boolean = false): List<FeedShelf>? {
         cache?.let { (at, value) ->
@@ -140,8 +161,8 @@ object DoubanFeedSource {
             coroutineScope {
                 SHELVES.map { spec ->
                     async {
-                        val items = runCatching { fetchShelf(spec.collection) }
-                            .onFailure { Log.e(FEED_TAG, "fetch ${spec.collection} fail", it) }
+                        val items = runCatching { fetchShelf(spec) }
+                            .onFailure { Log.e(FEED_TAG, "fetch ${spec.key} fail", it) }
                             .getOrDefault(emptyList())
                         FeedShelf(spec.key, spec.title, items)
                     }
@@ -153,8 +174,30 @@ object DoubanFeedSource {
         return fresh
     }
 
-    private suspend fun fetchShelf(collection: String): List<FeedItem> {
-        val url = "$BASE/$collection/items?start=0&count=$COUNT"
+    private suspend fun fetchShelf(spec: ShelfSpec): List<FeedItem> {
+        if (spec.collection.isNotEmpty()) {
+            return fetchCollection(spec.collection, spec.fetchCount).take(COUNT)
+        }
+        val delays = if (spec.retry) RETRY_DELAYS else longArrayOf()
+        return retrying(delays) { DoubanChannelSource.hot(spec.key, COUNT) }
+    }
+
+    /** 照熊猫 again()：失败按 [delays] 依次等待后重试，全部用完仍失败则抛出 */
+    private suspend fun <T> retrying(delays: LongArray, block: suspend () -> T): T {
+        var attempt = 0
+        while (true) {
+            try {
+                return block()
+            } catch (e: Throwable) {
+                if (attempt >= delays.size) throw e
+                delay(delays[attempt])
+                attempt++
+            }
+        }
+    }
+
+    private fun fetchCollection(collection: String, count: Int): List<FeedItem> {
+        val url = "$BASE/$collection/items?start=0&count=$count"
         val request = Request.Builder()
             .url(url)
             .header("Accept", "application/json, text/plain, */*")
