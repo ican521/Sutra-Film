@@ -290,10 +290,12 @@
   `DOUBLE_TAP_TIMEOUT_MS = 180L`——双击进全屏（`locked` 时不响应）、超时未等来第二下才当单击显隐控制层；
   底栏右侧展开钮同样保留。
   别再为了「单击抬手即响应」把双击判掉：2026-12-14 的 `60ff35f` 就是这么删的，用户又要回来了。
-  单击近零延迟靠「抬手即显示 + 双击撤回」：按下后前 `PREVIEW_PRESS_SHOW_DELAY_MS = 80L` 只观察，
-  轻点抬手的那一刻就把控制层显出来（**不能**再等 `DOUBLE_TAP_TIMEOUT_MS`，否则单击实测就是 180ms，
-  用户 2026-12-17 直接否掉）；按住超过 80ms 也先显出来；随后 180ms 内等来第二下就判双击，
-  把刚显出的控制层立刻收回再进全屏（所以双击有 60–120ms 轻微闪现，是零延迟的已知代价）。
+  单击近零延迟靠**对齐熊猫 PandaTv**（`src/renderer/player-gestures.ts`）的不对称设计：
+  控制层隐着时抬手**立刻显示**（零延迟，不等判窗）；控制层显着时单击**不立刻隐藏**，等判窗内没第二下才隐藏；
+  判窗内来第二下就**直接进全屏、不撤回已显示的控制层**（交给 `expandTransition` 覆盖，转场期间只渲染纯视频）。
+  别再写「先显示、双击时再收回」那套：用户 2026-12-17 实测后明确不接受那个 60–120ms 的收回闪。
+  参考结论：fongmi（`BaseInput.onSingleTapConfirmed`）与 CatTV（`VideoGestureHandler.TAP_PENDING` +
+  `postDelayed(doubleTapTimeoutMs)`）都是硬等 300ms 才响应单击，只有熊猫是零延迟且不闪。
   实现上别想起协程延时显示：`PointerInputScope` 没有 launch，用 `withTimeoutOrNull` 包住事件等待表达时间窗口。
 
 - **165Hz 平板首页掉帧优化：静止不逐帧重绘 + 去常驻 graphicsLayer**（2026-12-17）：

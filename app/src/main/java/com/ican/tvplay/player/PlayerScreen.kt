@@ -3171,10 +3171,10 @@ private fun PreviewPlayerArea(
     Box(
         modifier = modifier.pointerInput(locked) {
             // 单击 = 显隐控制层，双击 = 进全屏（底栏右侧展开钮保留，两条路都通）。
-            // 双击窗口用 DOUBLE_TAP_TIMEOUT_MS（180ms，与全屏手势层统一）。
-            // 单击不再等双击超时：手指按下先只观察 [PREVIEW_PRESS_SHOW_DELAY_MS]，
-            // 轻点抬手比它快就在抬手瞬间响应；按住超过它（说明不是轻点）就先把控制层显出来；
-            // 80ms 内等来第二下则判为双击，把已显出来的控制层立刻收回再进全屏。
+            // 交互对齐熊猫 PandaTv（src/renderer/player-gestures.ts）：显示零延迟、双击不撤回。
+            //  · 控制层隐着：抬手那一刻立刻显示，不再等判窗；判窗内来第二下就直接进全屏，
+            //    控件保持在显示状态由 expandTransition 覆盖（转场期间只渲染纯视频），不做「显了又收回」。
+            //  · 控制层显着：单击不立刻隐藏，等判窗内没有第二下才隐藏；来第二下直接进全屏。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -3196,46 +3196,26 @@ private fun PreviewPlayerArea(
                     return moved
                 }
 
-                var shownByPress = false
-                // 显示控制层的唯一入口：只在原本是「隐」的时候显一次，避免后面误 toggle 回去
-                fun showControlsOnce() {
-                    if (!controlsVisibleNow && !shownByPress) {
-                        shownByPress = true
-                        onToggleControls()
-                    }
-                }
-
-                // 阶段一：按下后的前 80ms 只看不收尾。轻点在这一段抬手 → 抬手那一刻就把控制层显出来
-                // （响应时刻 = 抬手，不再等双击窗口，所以单击是真零延迟）
-                val releasedEarly = withTimeoutOrNull(PREVIEW_PRESS_SHOW_DELAY_MS) {
-                    var done = false
-                    while (!done) done = drain()
-                    true
-                } == true
+                var done = false
+                while (!done) done = drain()
                 if (moved || consumedByChild) return@awaitEachGesture
-                // 抬手（轻点）或按住超过 80ms 都先显出来；双击由第二下按下时撤回
-                showControlsOnce()
-                if (!releasedEarly) {
-                    // 按住超过 80ms 还没抬手：继续等这次抬手/移出
-                    var done = false
-                    while (!done) done = drain()
-                    if (moved || consumedByChild) return@awaitEachGesture
-                }
+                // 抬起的第一时间先把「隐 → 显」做掉，单击因此零延迟
+                val canToggle = playerState.error == null
+                val revealed = canToggle && !controlsVisibleNow
+                if (revealed) onToggleControls()
                 val second = withTimeoutOrNull(DOUBLE_TAP_TIMEOUT_MS) {
                     awaitFirstDown(requireUnconsumed = false)
                 }
                 if (second != null) {
-                    // 双击：把刚才显出来的控制层立刻收回，再等第二次抬起进全屏
-                    // （全屏转场只渲染纯视频，观感上不会留下多余的工具栏）
-                    if (shownByPress) onToggleControls()
+                    // 双击：等第二次抬起就进全屏（锁定时不响应），已显示的控制层不收回
                     while (true) {
                         val e2 = awaitPointerEvent()
                         if (e2.changes.all { !it.pressed }) break
                     }
                     if (!locked) onEnterFullscreen()
-                } else {
-                    // 单击：控制层本来显着（shownByPress == false）才需要收起
-                    if (playerState.error == null && !shownByPress) onToggleControls()
+                } else if (canToggle && !revealed) {
+                    // 单击且控制层本来是显着的：判窗内没来第二下，这时候才收起
+                    onToggleControls()
                 }
             }
         },
@@ -6605,13 +6585,6 @@ private const val SIDE_SHEET_EXIT_MS = 260
  * 代价是双击两次点击必须落在 180ms 内，稍慢会被判成两次单击。
  */
 private const val DOUBLE_TAP_TIMEOUT_MS = 180L
-
-/**
- * 预览小窗「按下即预备显示控制层」的去抖时长：手指按下先挂 80ms 延时，
- * 这 80ms 内等来了第二下（双击）就撤回，所以单击几乎零延迟、双击不留工具栏闪烁。
- * 调大更不闪、单击稍慢；调小则相反。
- */
-private const val PREVIEW_PRESS_SHOW_DELAY_MS = 80L
 
 // ========== 视频加载失败全屏错误态 ==========
 
