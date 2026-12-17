@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 豆瓣卡片 → 内置线路的聚合播放（对齐熊猫「点豆瓣条目直接进线路播放」的体验）。
@@ -58,9 +59,16 @@ object DoubanRoutePlay {
     fun titleOf(id: String): String =
         if (id.startsWith(ID_PREFIX)) id.removePrefix(ID_PREFIX).trim() else ""
 
-    private data class CacheEntry(val agg: Aggregated, val at: Long)
+    private data class CacheEntry(val agg: Aggregated, val at: Long, val ranged: Boolean = false)
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
+
+    /** 长番区间（[DoubanAliases] 回来后才登记）：全集先放行、区间后到时用它把缓存改成裁好的版本 */
+    private val knownRange =
+        java.util.concurrent.ConcurrentHashMap<String, DoubanAliases.Range>()
+
+    /** 裁集时等区间的那一小段：区间请求与采集搜索并行，这里只等它最后一步 */
+    private const val ALIAS_WAIT_MS = 900L
 
     /** 聚合结果：可播放的合成影片 + 首条线路的站点信息（缓存进 Players 用） */
     data class Aggregated(
@@ -112,6 +120,14 @@ object DoubanRoutePlay {
         val hits = java.util.concurrent.ConcurrentHashMap<String, Hit>()
         val remaining = java.util.concurrent.atomic.AtomicInteger(sites.size)
 
+        // 长番区间（豆瓣别名「第177-228集」）：与下面的采集站搜索完全并行开跑，
+        // 只在最后挑完线路、要裁集时才等它，所以不拖慢点击
+        val rangeTask = scope.async {
+            runCatching { DoubanAliases.rangeOf(keyword) }.getOrNull()?.also {
+                knownRange[keyword] = it
+            }
+        }
+
         // 这些任务**故意不挂在 coroutineScope 下**：hitOf 里是阻塞式 OkHttp 调用，
         // 协程取消掐不断它（只会等到全局 callTimeout），结构化等待会让整次点击等满 30 秒
         // （实测日志 `hit 云初令 cost=30026ms` 正是这个原因）。挂到常驻 scope 上，
@@ -131,8 +147,13 @@ object DoubanRoutePlay {
         val deadlineAt = System.currentTimeMillis() + TOTAL_BUDGET_MS
         while (remaining.get() > 0 && System.currentTimeMillis() < deadlineAt) delay(25)
 
+        // 区间（豆瓣别名）通常比采集站先回；万一还没回再多等一小段，不影响已拿到的线路
+        val range = knownRange[keyword]
+            ?: runCatching { withTimeoutOrNull(ALIAS_WAIT_MS) { rangeTask.await() } }.getOrNull()
+                ?.also { knownRange[keyword] = it }
+
         // 保持 PandaRoutes 的优先级顺序（sites 已排序），线路 chip 也按这个顺序排
-        val ordered = sites.mapNotNull { hits[it.key] }
+        val ordered = sites.mapNotNull { hits[it.key] }.map { it.withRange(range) }
         if (ordered.isEmpty()) {
             Log.w(
                 TAG,
@@ -142,26 +163,32 @@ object DoubanRoutePlay {
             return@withContext null
         }
         val agg = aggregate(keyword, ordered)
-        cache[keyword] = CacheEntry(agg, System.currentTimeMillis())
+        cache[keyword] = CacheEntry(agg, System.currentTimeMillis(), range != null)
         Log.d(
             TAG,
             "hit $keyword cost=${System.currentTimeMillis() - startedAt}ms " +
-                "lines=${agg.video.playSources.joinToString { it.flag }} pending=${remaining.get()}",
+                "lines=${agg.video.playSources.joinToString { it.flag }} " +
+                "eps=${agg.video.playSources.firstOrNull()?.episodes?.size} " +
+                "range=${range?.let { "${it.first}-${it.last}" } ?: "-"} pending=${remaining.get()}",
         )
         agg
     }
 
     /**
-     * 全部线路都跑完后（可能晚于预算），如果比缓存里的更全就覆盖缓存：
-     * 同一部片第二次点、切集回来时直接是全量线路，且 0 等待。
+     * 全部线路都跑完后（可能晚于预算），如果比缓存里的更全（或这次才拿到区间）就覆盖缓存：
+     * 同一部片第二次点、切集回来时直接是全量线路 + 正确那一段，且 0 等待。
      */
     private fun publishComplete(keyword: String, sites: List<TvBoxSite>, hits: Map<String, Hit>) {
         runCatching {
-            val ordered = sites.mapNotNull { hits[it.key] }
+            val range = knownRange[keyword]
+            val ordered = sites.mapNotNull { hits[it.key] }.map { it.withRange(range) }
             if (ordered.isEmpty()) return
-            if (ordered.size <= (cached(keyword)?.lineCount ?: 0)) return
-            cache[keyword] = CacheEntry(aggregate(keyword, ordered), System.currentTimeMillis())
-            Log.d(TAG, "publishComplete $keyword lines=${ordered.size}")
+            val cachedAgg = cached(keyword)
+            val more = ordered.size > (cachedAgg?.lineCount ?: 0)
+            val rangedNow = range != null && cache[keyword]?.ranged != true
+            if (!more && !rangedNow) return
+            cache[keyword] = CacheEntry(aggregate(keyword, ordered), System.currentTimeMillis(), range != null)
+            Log.d(TAG, "publishComplete $keyword lines=${ordered.size} ranged=${range != null}")
         }
     }
 
@@ -219,6 +246,37 @@ object DoubanRoutePlay {
         val updatedAt: String,
         val episodes: List<Episode>,
     )
+
+    /**
+     * 长番区间裁剪：把整部记录的选集裁到别名指明的那一段，并重新从 1 编号
+     * （照熊猫 `runOf`：播放页看到的是这一段的第 1 集，实际地址仍指向采集站的第 177 集）。
+     *
+     * 三道保护，任一不过就退回全集，宁可播第 1 集也不给一段对不上的选集：
+     * ① 带集号的条目要占九成以上（混着「90分钟结局」「导演剪辑版」的线路照熊猫规则跳过）；
+     * ② 最大集号不能离谱（`条目数 × 3 + 10` 之外说明这条线路根本不是按整部编号）；
+     * ③ 重复编号的集剔除（分不清哪一条才是）。
+     */
+    private fun cutRange(episodes: List<Episode>, range: DoubanAliases.Range): List<Episode> {
+        if (episodes.isEmpty()) return emptyList()
+        val numbered = episodes.mapNotNull { episode ->
+            com.ican.tvplay.data.EpisodeNumber.parse(episode.title)?.let { it to episode }
+        }
+        if (numbered.isEmpty() || numbered.size < episodes.size * 0.9) return emptyList()
+        if (numbered.maxOf { it.first } > episodes.size * 3 + 10) return emptyList()
+        val times = numbered.groupingBy { it.first }.eachCount()
+        return numbered
+            .filter { times[it.first] == 1 && it.first in range.first..range.last }
+            .mapIndexed { index, (_, episode) ->
+                Episode(index = index, title = episode.title, playUrl = episode.playUrl)
+            }
+    }
+
+    /** 命中线路按区间裁一次；没有区间、或裁不出来时原样返回 */
+    private fun Hit.withRange(range: DoubanAliases.Range?): Hit {
+        if (range == null) return this
+        val cut = cutRange(episodes, range)
+        return if (cut.isEmpty()) this else copy(episodes = cut)
+    }
 
     /** 视频直链的扩展名（采集站里「分享页 / html 播放页」不能直接喂播放器，会报「格式不支持」） */
     private val PLAYABLE_EXTS = listOf(".m3u8", ".mp4", ".flv", ".ts", ".mkv", ".mov", ".mpd", ".avi")
@@ -357,7 +415,7 @@ object DoubanRoutePlay {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun stripSeasonSuffix(raw: String): String {
+    internal fun stripSeasonSuffix(raw: String): String {
         var text = raw.trim()
         // 循环剥：「凡人修仙传 年番4 第2季」这类叠写要走两轮
         while (true) {
@@ -368,7 +426,7 @@ object DoubanRoutePlay {
     }
 
     /** 去空格、去常见分隔符、全角转半角、小写，便于片名比较 */
-    private fun normalize(raw: String): String = raw.lowercase()
+    internal fun normalize(raw: String): String = raw.lowercase()
         .replace(" ", "")
         .replace("　", "")
         .replace("：", ":")

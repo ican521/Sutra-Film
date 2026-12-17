@@ -425,4 +425,10 @@
      `DoubanRoutePlay.isDirectPlayable` 按 path 扩展名（m3u8/mp4/flv/ts/mkv/mov/mpd/avi）判断，
      整条线路一集直链都没有就整条丢弃；同站多条可用线路比较「直链集数」再比「总集数」。
      `pickBest` 也不许回退搜索结果首条（点 A 播 B）。
+   - **长番集数区间**（`data/remote/DoubanAliases.kt`，2026-12-18）：豆瓣把超长连载番每一段单独做成条目，
+     段落写在别名里（「凡人修仙传 第177-228集」），采集站只有一条整部记录从第 1 集编号。
+     链路：标题 → `search/movie?q=` 取 subject → `{tv|movie}/<id>` 取 `aka` → 解析区间
+     → `DoubanRoutePlay.cutRange` 把命中线路裁到这一段并**重新从 1 编号**（地址仍指向真实第 177 集，照熊猫 `runOf`）。
+     只在标题带季数/年番后缀时才查（不带后缀就是第一段），且与采集站搜索并行开跑，不占点击关键路径。
+     `cutRange` 三道保护：带集号条目 ≥90%、最大集号 ≤ 条目数×3+10、重复编号剔除；任一不过退回全集，宁播第 1 集不给错段。
    - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。
