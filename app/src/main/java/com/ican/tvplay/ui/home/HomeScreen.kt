@@ -669,6 +669,9 @@ fun HomeScreen(
             // ④ setStyle()：isList() → 单列，isLand()（rect 且 ratio>1）→ 宽卡，其余 → 5:7 竖卡网格。
             // 以前按 type_flag、目录卡、外链 id 去猜形状的规则全部删除 —— 那会把真影视内容误切成 4:3 宽卡
             val folderPage = folderStack.value.isNotEmpty()
+            // 内置「首页」：hero 大卡、三榜、五块片单各有自己的灰色占位（数据到了原地替换），
+            // 这一页不再叠居中转圈 —— 只有这一页，站源分类页仍然靠转圈做首次加载反馈
+            val builtinHomePage = pageCategory?.id == HOME_BUILTIN_CATEGORY_ID && !folderPage
             val categoryStyle = remember(pageCategory?.cardStyleType, pageCategory?.cardStyleRatio) {
                 pageCategory
                     ?.takeIf { it.cardStyleType.isNotBlank() }
@@ -730,9 +733,10 @@ fun HomeScreen(
                 mutableStateMapOf<String, List<Video>>()
             }
             // 该页是否正在加载：显示居中等待动画，数据到达后关闭。
-            // 不能用 folderStack 做 key：退栈会把它重置成 true，于是返回时必转一次圈
+            // 不能用 folderStack 做 key：退栈会把它重置成 true，于是返回时必转一次圈。
+            // 内置「首页」从不走站源加载（内容由豆瓣片单铺），初始就不必置 true
             var pageLoading by remember(page, pageCategory?.id, currentSiteKey) {
-                mutableStateOf(true)
+                mutableStateOf(pageCategory?.id != HOME_BUILTIN_CATEGORY_ID)
             }
             // 空态「重新加载」的触发计数：自增后重跑下方加载 LaunchedEffect
             var reloadToken by remember(page, pageCategory?.id, currentSiteKey) {
@@ -1299,8 +1303,9 @@ fun HomeScreen(
                         },
                     )
                 }
-                // 等待动画：一直显示到第一张卡片淡入完成（pageLoading 会在首卡淡入结束后才关闭）
-                if (pageLoading) {
+                // 等待动画：一直显示到第一张卡片淡入完成（pageLoading 会在首卡淡入结束后才关闭）。
+                // 内置首页不画：它已经有 hero / 榜单 / 片单占位在显示「正在加载」
+                if (pageLoading && !builtinHomePage) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -1353,8 +1358,11 @@ fun HomeScreen(
         }
         }
 
-        // 切站缓冲中的整页转圈：内容层此时 alpha=0，这里独立显示，保证等待期间有明确反馈
-        if (switching && showSwitchSpinner) {
+        // 切站缓冲中的整页转圈：内容层此时 alpha=0，这里独立显示，保证等待期间有明确反馈。
+        // 内置首页除外：它的占位本身就在页面上，切过来时不需要再转一个圈。
+        // （这里在页外，取不到页内的 pageCategory，按 pager 当前页直接看 tabs）
+        val onBuiltinHomePage = tabs.getOrNull(pagerState.currentPage)?.id == HOME_BUILTIN_CATEGORY_ID
+        if (switching && showSwitchSpinner && !onBuiltinHomePage) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 ArcStretchSpinner()
             }
