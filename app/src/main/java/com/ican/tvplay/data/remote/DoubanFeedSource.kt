@@ -107,8 +107,15 @@ object DoubanFeedSource {
 
     private const val BASE = "https://m.douban.com/rexxar/api/v2/subject_collection"
 
-    /** 每块展示条数：一屏 5 列时约 3 行（照熊猫 shelf 的 14 条） */
-    private const val COUNT = 14
+    /**
+     * 每块取多少条：30。界面按当前网格列数截断到「整行」显示（至少留 3 行），
+     * 所以这里要按最大列数多备一点——平板 7 列 × 3 行 = 21，30 条够用；
+     * 单路一次请求就是 30 条（`DoubanChannelSource.LANE_COUNT`），不会因此多发请求。
+     */
+    private const val COUNT = 30
+
+    /** 首页片单块固定显示几行（尾行不满时按列数截断，保证最后一行排满） */
+    const val SHELF_ROWS = 3
 
     /** 照熊猫 again() 的重试间隔：最多两次 */
     private val RETRY_DELAYS = longArrayOf(2_000L, 6_000L)
@@ -119,7 +126,7 @@ object DoubanFeedSource {
      */
     private val SHELVES = listOf(
         ShelfSpec(DoubanChannels.TV, "热播剧集"),
-        ShelfSpec(DoubanChannels.MOVIE, "最新电影", collection = "movie_latest", fetchCount = 20),
+        ShelfSpec(DoubanChannels.MOVIE, "最新电影", collection = "movie_latest", fetchCount = COUNT),
         ShelfSpec(DoubanChannels.VARIETY, "综艺", retry = true),
         ShelfSpec(DoubanChannels.ANIME, "动漫", retry = true),
         ShelfSpec(DoubanChannels.DOC, "纪录片", retry = true),

@@ -131,6 +131,7 @@ import com.ican.tvplay.data.HOME_REC_CATEGORY_ID
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.data.model.VideoCategory
 import com.ican.tvplay.data.remote.DoubanChannels
+import com.ican.tvplay.data.remote.DoubanFeedSource
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodStyle
 import com.ican.tvplay.ui.HomeViewModel
@@ -1038,7 +1039,17 @@ fun HomeScreen(
                             if (landscape) posterColumnsLand else posterColumnsPort,
                         )
                 }
-                // 下拉刷新（Miuix 自带指示器：一个圆 + 圆内小点转圈）：
+                // 网格的真实列数（Int）：自适应列数与 GridCells.Adaptive 同一套公式，
+                // 首页豆瓣片单块要按它把每块裁成「整行」，否则尾行会缺格子
+                val autoPosterCols = com.ican.tvplay.ui.components.defaultPosterColumns(homeLayoutSize)
+                val autoWideCols = com.ican.tvplay.ui.components.defaultWideColumns(homeLayoutSize)
+                val gridColumnCount = when (cardShape) {
+                    HomeCardShape.LIST -> 1
+                    HomeCardShape.WIDE ->
+                        (if (landscape) wideColumnsLand else wideColumnsPort) ?: autoWideCols
+                    HomeCardShape.GRID, HomeCardShape.OVAL ->
+                        (if (landscape) posterColumnsLand else posterColumnsPort) ?: autoPosterCols
+                }
                 // 只包住可滚动网格本身，空态 / 居中等待动画仍在外层，互不干扰。
                 // contentPadding 在 Miuix 里只用于把指示器整体下移（不改变内容布局）——
                 // 这里传顶栏高度，让圆点落在毛玻璃顶区下沿，不会被挡住。
@@ -1114,7 +1125,22 @@ fun HomeScreen(
                         // 内置「首页」卡片墙 = 豆瓣片单（按块渲染：一块标题 + 该块卡片行），
                         // 完全不依赖站源；点卡片按片名去跨站源搜索页现搜（与 hero/榜单同路径）
                         if (!folderPage && pageCategory?.id == HOME_BUILTIN_CATEGORY_ID) {
+                            // 片单块按当前网格真实列数取「整行」显示：5 列 × 3 行 = 15 条，
+                            // 而不是固定 14 条把尾行缺一格（列数随屏宽/设置变化，见 gridColumnCount）
                             doubanShelves.forEach { shelf ->
+                                val limit = gridColumnCount * DoubanFeedSource.SHELF_ROWS
+                                val taken = minOf(shelf.videos.size, limit)
+                                // 尾行排满：按列数向下取整（连一整行都凑不满时原样显示）
+                                val filled = if (taken >= gridColumnCount) {
+                                    taken / gridColumnCount * gridColumnCount
+                                } else {
+                                    taken
+                                }
+                                val shelfVideos = if (filled >= shelf.videos.size) {
+                                    shelf.videos
+                                } else {
+                                    shelf.videos.subList(0, filled)
+                                }
                                 // 「更多 ›」只在当前站源是「豆瓣（内置）」时显示：
                                 // 只切到该站源顶部 Tab 的对应分类，不自动切站源（普通站源下不显示）
                                 val moreIndex = if (currentSiteKey == BUILTIN_DOUBAN_SITE_KEY) {
@@ -1137,7 +1163,7 @@ fun HomeScreen(
                                     )
                                 }
                                 gridItemsIndexed(
-                                    shelf.videos,
+                                    shelfVideos,
                                     key = { index, v -> "${shelf.key}|${v.id}#$index" },
                                     contentType = { _, _ -> "douban" },
                                 ) { _, video ->
