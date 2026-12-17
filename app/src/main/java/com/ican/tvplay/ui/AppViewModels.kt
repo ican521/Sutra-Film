@@ -124,10 +124,14 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         .map { it?.site?.name?.takeIf { n -> n.isNotBlank() } ?: "未配置" }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "未配置")
 
-    /** 当前站源 key（用于站点选择对话框高亮） */
+    /**
+     * 当前站源 key（用于站点选择对话框高亮）。
+     * 初始值取设置里的站源 key（默认「豆瓣（内置）」），这样冷启动首帧就能按内置站源排 Tab，
+     * 不会先闪一帧「该站源暂无内容」；站点加载完成后以实际加载到的 key 为准
+     */
     val currentSiteKey: StateFlow<String> = repo.currentSite
-        .map { it?.site?.key.orEmpty() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+        .map { it?.site?.key.orEmpty().ifEmpty { settings.siteKey.value } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), settings.siteKey.value)
 
     /**
      * 当前站源是否网盘类：只有网盘源才把目录卡渲染成单列行（driveStyle）。

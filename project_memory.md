@@ -329,15 +329,18 @@
      真实侧栏的线不动。拉取失败时侧栏占位与榜单占位一起消失、hero 回整宽。
 6. **内置「首页」是独立一页，不占用站源的「推荐」位**（2026-12-17，二次调整后的最终口径）：数据来自
    `data/remote/DoubanFeedSource.kt`——五个豆瓣片单
-   `tv_hot` / `movie_latest` / `tv_variety_show` / `tv_animation` / `tv_documentary`（各 14 条，10 分钟内存缓存，
+   `tv_hot` / `movie_latest` / `tv_variety_show` / `tv_animation` / `tv_documentary`（各 30 条取整行、10 分钟内存缓存，
    对齐熊猫 `src/main/data/douban.ts` 的 `HOME_SHELVES`），界面按块渲染「20sp SemiBold 块标题 + 该块海报卡」。
    四条不能回退的写法：① 分类 id 用 `HOME_BUILTIN_CATEGORY_ID = "builtin_home"`（Tab 文案「首页」），
    排在 `tabs` 第一位；`HOME_REC_CATEGORY_ID = "my0"` 是**站源** homeContent 的推荐位，仍归站源、照旧走
    `refreshHomeContent` / `getCategoryVideos`，不要再用它承载内置内容；② **内置「首页」页只属于「豆瓣（内置）」站源**
-   （2026-12-17 三次调整，原 `builtinHomeEnabled` 开关已删除，不要再加回来）：`tabs` 里只有
-   `currentSiteKey == BUILTIN_DOUBAN_SITE_KEY` 或 `currentSiteKey` 为空（冷启动站源未就绪，先保留避免首帧闪空态）
-   时才插入内置页；普通配置站源下 `tabs` 是纯站源分类，首屏没有豆瓣大卡与三榜；
-   `tabs` 变化后若 `selectedCategory` 已不在列表里要回落到第一项（切到普通站源时内置页自动让位）；③ 内置页不受 `siteReady` 拦截、`pageVideos` 恒空，
+   （2026-12-17 四改，原 `builtinHomeEnabled` 开关已删除，不要再加回来）：`tabs` 里只有
+   `currentSiteKey == BUILTIN_DOUBAN_SITE_KEY` 时才插入内置页；**默认站源就是「豆瓣（内置）」**
+   （`SettingsRepository` 里 `siteKey` 缺省/空串一律回落到 `BUILTIN_DOUBAN_SITE_KEY`，`HomeViewModel.currentSiteKey`
+   初始值也取它），所以冷启动首帧就有内置首页，**不要再加「`currentSiteKey` 为空时凭空补一页首页」的兜底**
+   （那会在什么都没配时出现一个孤零零的「首页」Tab，用户明确要求删掉）；普通配置站源下 `tabs` 是纯站源分类，
+   首屏没有豆瓣大卡与三榜；`tabs` 变化后若 `selectedCategory` 已不在列表里要回落到第一项（切到普通站源时内置页自动让位）；
+   ③ 内置页不受 `siteReady` 拦截、`pageVideos` 恒空，
    卡片只走 `doubanShelves`；hero / 三榜 / 片单的渲染条件都必须判断 `HOME_BUILTIN_CATEGORY_ID`；④ 豆瓣卡片点按走
    `onRankTitleClick(title)`，即按片名进跨站源搜索页现搜，与 hero / 榜单同一条路径，绝不进站源详情。
    站源只负责站源分类、详情与播放。
@@ -346,6 +349,10 @@
      选中不发任何网络/配置请求，`VideoRepository.applyBuiltinDoubanState()` 直接把 `_categories` 发布成豆瓣五分类
      `douban_<key>`（key：tv/movie/variety/anime/doc，见 `DoubanChannels`）。`ensureLoaded` / `refreshFromNetwork` /
      `switchSite` 三处都先判内置 key；导入配置（`reload`）时若仍在内置站源，只保存新配置不离开内置站源。
+     **唯一的例外是「首次配置链接」**：`switchConfigUrl` 里当 `oldUrl` 为空、当前又是默认的豆瓣内置站源时，
+     先把 `siteKey` 清空让 reload 按配置里的默认站点走（`refreshFromNetwork` 加载成功后把实际站点 key 写回
+     `settingsRepository`，失败则连同 siteKey 一起回滚）。否则用户配完链接页面毫无变化，会以为没生效。
+     有配置之后再手动选豆瓣内置，就按上一条一直停留。
      站源选择弹窗里内置项**不画**搜索/换源两个开关图标（`searchable=0/changeable=0`）；分类页点卡片（id 前缀 `douban-`）
      走 `onRankTitleClick` 按片名跨站源搜索，绝不进站源详情。
    - **豆瓣频道数据源** `data/remote/DoubanChannelSource.kt`：照熊猫 `listChannel` 默认态，

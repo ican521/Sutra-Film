@@ -304,10 +304,18 @@ class VideoRepository(
         val oldSite = _currentSite.value
         val oldCategories = _categories.value
         val oldSpider = currentSpider
+        val oldSiteKey = settingsRepository.siteKey.value
         settingsRepository.setConfigUrl(url)
+        // 首次配置链接（之前一条都没配过）且当前停在默认的「豆瓣（内置）」站源：
+        // 清掉站源 key，让 reload 按新配置里的默认站点走。否则用户配完链接页面毫无变化，
+        // 会以为配置没生效（之后想回豆瓣内置，在站源列表里再选一次即可）
+        if (oldUrl.isBlank() && oldSiteKey == BUILTIN_DOUBAN_SITE_KEY) {
+            settingsRepository.setSiteKey("")
+        }
         val ok = reload()
         if (!ok) {
             settingsRepository.setConfigUrl(oldUrl)
+            settingsRepository.setSiteKey(oldSiteKey)
             _currentSite.value = oldSite
             _categories.value = oldCategories
             currentSpider = oldSpider
@@ -368,6 +376,9 @@ class VideoRepository(
             return false
         }
         _currentSite.value = loaded
+        // siteKey 为空表示「跟着配置走、用配置里的默认站点」：把实际选中的站点 key 记下来，
+        // 否则下次冷启动会再回落到默认的「豆瓣（内置）」站源
+        if (settingsRepository.siteKey.value.isBlank()) settingsRepository.setSiteKey(loaded.site.key)
         if (loaded.site.isSpider()) {
             // spider 站：先加载 spider，再用 homeContent 拿分类
             Log.d("Startup", "reload: getSpider begin")

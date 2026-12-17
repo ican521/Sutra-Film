@@ -264,8 +264,14 @@ class SettingsRepository(context: Context) {
         HostDbCompat.syncAsync(appContext, url)
     }
 
-    /** 用户手动选择的站点 key；空表示按默认策略自动选择 */
-    private val _siteKey = MutableStateFlow(prefs.getString(KEY_SITE_KEY, null).orEmpty())
+    /**
+     * 用户手动选择的站点 key。
+     * 没选过（没有记录 / 空串）时默认「豆瓣（内置）」——首次安装、没配任何链接也有内容可看，
+     * 不必先手动去站源列表里选一次。
+     */
+    private val _siteKey = MutableStateFlow(
+        prefs.getString(KEY_SITE_KEY, null).orEmpty().ifEmpty { BUILTIN_DOUBAN_SITE_KEY },
+    )
     val siteKey: StateFlow<String> = _siteKey.asStateFlow()
 
     fun setSiteKey(key: String) {
@@ -804,7 +810,7 @@ class SettingsRepository(context: Context) {
         _configUrlHistory.value = runCatching {
             decodeSearchHistory(prefs.getString(KEY_CONFIG_URL_HISTORY, null))
         }.getOrDefault(emptyList())
-        _siteKey.value = prefs.getString(KEY_SITE_KEY, null).orEmpty()
+        _siteKey.value = prefs.getString(KEY_SITE_KEY, null).orEmpty().ifEmpty { BUILTIN_DOUBAN_SITE_KEY }
         _playerSpeed.value = prefs.getFloat(KEY_PLAYER_SPEED, 1.0f)
         _playerScale.value = prefs.getString(KEY_PLAYER_SCALE, null).orEmpty()
         _playerAutoNext.value = prefs.getBoolean(KEY_PLAYER_AUTO_NEXT, true)
