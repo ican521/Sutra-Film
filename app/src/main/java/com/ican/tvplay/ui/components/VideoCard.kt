@@ -125,6 +125,11 @@ fun VideoCard(
                     glow = false,
                     pressColor = LightOnSurface,
                     pressSinkAmount = 0.96f,
+                    // 外层 Card 的 squircleSurface 已按同一圆角裁剪内容，这层 clip 是重复裁剪。
+                    // 而 SquircleShape 是 Outline.Generic（贝塞尔路径），HWUI 对路径裁剪没有快速
+                    // 抗锯齿通道，只能 saveLayer + mask 合成：滚动时每张可见卡每帧重做一次整卡
+                    // 离屏光栅再上传（atrace 实测每帧 11 张 767x548 纹理上传、约 18MB/帧）。
+                    clipContent = false,
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
