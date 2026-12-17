@@ -9,6 +9,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -54,6 +57,13 @@ private data class FeedSubject(
     val title: String = "",
     val year: String = "",
     val pic: FeedPic? = null,
+    /**
+     * 部分片单（`movie_latest`）不给 `pic`，海报放在 `cover` 里：
+     * 可能是对象（`{ "url": ... }`）也可能是纯字符串，所以按 [JsonElement] 收。
+     * 见熊猫 `src/main/data/normalize.ts` 第 80–82 行的同一条取值链。
+     */
+    val cover: JsonElement? = null,
+    @SerialName("cover_url") val coverUrl: String = "",
     val rating: FeedRating? = null,
     @SerialName("card_subtitle") val cardSubtitle: String = "",
 )
@@ -161,16 +171,35 @@ object DoubanFeedSource {
     private fun FeedSubject.toFeedItem(): FeedItem? {
         val name = title.trim()
         if (name.isEmpty()) return null
-        val cover = pic?.large.orEmpty().ifBlank { pic?.normal.orEmpty() }
         val segments = cardSubtitle.split("/").map { it.trim() }.filter { it.isNotEmpty() }
         return FeedItem(
             id = id.trim().ifEmpty { "douban-$name" },
             title = name,
-            poster = withImageHeaders(cover),
+            poster = withImageHeaders(posterUrl()),
             year = (year.trim().ifEmpty { segments.getOrNull(0).orEmpty() }).toIntOrNull() ?: 0,
             genre = segments.getOrNull(2)?.split(" ")?.firstOrNull()?.trim().orEmpty(),
             score = (rating?.value ?: 0.0).coerceIn(0.0, 10.0),
         )
+    }
+
+    /**
+     * 海报地址：剧集/综艺/动漫/纪录片这些片单给 `pic.large`（或 `pic.normal`），
+     * 而 `movie_latest` 只给 `cover.url`（旧数据是 `cover` 字符串或 `cover_url`），
+     * 所以按熊猫 `normalize.ts` 的顺序全部兜一遍，缺了它「最新电影」整块就没图。
+     */
+    private fun FeedSubject.posterUrl(): String {
+        pic?.large?.takeIf { it.isNotBlank() }?.let { return it }
+        pic?.normal?.takeIf { it.isNotBlank() }?.let { return it }
+        coverUrl.takeIf { it.isNotBlank() }?.let { return it }
+        cover?.asImageUrl()?.takeIf { it.isNotBlank() }?.let { return it }
+        return ""
+    }
+
+    /** `cover` 既可能是 `{ "url": ... }` 也可能是字符串，统一取出图片地址；其他形状一律当空 */
+    private fun JsonElement.asImageUrl(): String = when (this) {
+        is JsonPrimitive -> if (isString) content else ""
+        is JsonObject -> this["url"]?.asImageUrl().orEmpty()
+        else -> ""
     }
 
     /**
