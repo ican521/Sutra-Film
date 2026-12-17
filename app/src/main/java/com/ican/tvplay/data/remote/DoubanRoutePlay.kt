@@ -240,7 +240,13 @@ object DoubanRoutePlay {
         // 内置线路全是采集站，直接打 `ac=videolist&wd=`：一次请求就带 vod_play_url。
         // 通用 search() 先试 fongmi 风格、空了再退回老式参数，等于两次串行请求，是点击慢的主因。
         // 单次调用超时交给 OkHttp（协程取消掐不断阻塞中的 execute）
-        val items = api.quickSearch(site, keyword, timeoutMs = SITE_TIMEOUT_MS)
+        // 搜索词按熊猫 [searchTerms] 的思路降级：「凡人修仙传 年番4」先搜最独特的「凡人修仙传」，
+        // 没有结果才退回带后缀的原词 —— 采集站基本不长豆瓣那种季数后缀。
+        var items = emptyList<VodItem>()
+        for (term in searchTerms(keyword)) {
+            items = api.quickSearch(site, term, timeoutMs = SITE_TIMEOUT_MS)
+            if (items.isNotEmpty()) break
+        }
 
         if (items.isEmpty()) return@runCatching null
         val best = pickBest(items, keyword) ?: return@runCatching null
@@ -296,27 +302,53 @@ object DoubanRoutePlay {
     private fun pickBest(items: List<VodItem>, keyword: String): VodItem? {
         val key = normalize(keyword)
         if (key.isEmpty()) return items.firstOrNull()
-        val names = items.map { it to normalize(it.vodName) }
-        names.firstOrNull { it.second == key }?.let { return it.first }
-        // 豆瓣标题的季数/年番/年份后缀：采集站普遍不带
         val base = normalize(stripSeasonSuffix(keyword))
-        if (base.isNotEmpty() && base != key) {
-            names.firstOrNull { it.second == base }?.let { return it.first }
+        val names = items.map { it to normalize(it.vodName) }
+        // 同层里先避开真人版/剧版：豆瓣动漫条目的「凡人修仙传」旁边常年躺着「凡人修仙传真人版」，
+        // 只有真人版可用时才退回去用它
+        fun pick(accept: (String) -> Boolean): VodItem? {
+            val candidates = names.filter { accept(it.second) }
+            if (candidates.isEmpty()) return null
+            return (candidates.firstOrNull { !VARIANT_SUFFIX.containsMatchIn(it.second) } ?: candidates.first()).first
         }
-        names.firstOrNull { it.second.startsWith(key) }?.let { return it.first }
-        if (base.isNotEmpty() && base != key) {
-            names.firstOrNull { it.second.startsWith(base) }?.let { return it.first }
-        }
-        names.firstOrNull { it.second.contains(key) }?.let { return it.first }
-        if (base.isNotEmpty() && base != key) {
-            names.firstOrNull { it.second.contains(base) }?.let { return it.first }
-        }
+        pick { it == key }?.let { return it }
+        if (base.isNotEmpty() && base != key) pick { it == base }?.let { return it }
+        pick { it.startsWith(key) }?.let { return it }
+        if (base.isNotEmpty() && base != key) pick { it.startsWith(base) }?.let { return it }
+        pick { it.contains(key) }?.let { return it }
+        if (base.isNotEmpty() && base != key) pick { it.contains(base) }?.let { return it }
         // 反向包含：站名比关键词更短（最贴近的那条），取最长的站名避免"凡人"这种短名乱撞
         if (base.length >= 3) {
             names.filter { it.second.length >= 3 && base.contains(it.second) }
                 .maxByOrNull { it.second.length }?.let { return it.first }
         }
         return null
+    }
+
+    /** 明确不是同一版本的尾缀（豆瓣动漫条目 vs 采集站真人剧） */
+    private val VARIANT_SUFFIX = Regex("真人|剧版|电视剧版")
+
+    /**
+     * 搜索词序列（照熊猫 `searchTerms`，从最容易搜到到最严格）：
+     * 1. 剥掉季数后缀后按分隔符切块，取最长的那块 —— 「凡人修仙传 年番4」→「凡人修仙传」；
+     * 2. 剥季数但保留整句 —— 「凡人修仙传 年番」；
+     * 3. 原样 —— 「凡人修仙传 年番4」。
+     */
+    private fun searchTerms(title: String): List<String> {
+        val whole = title.trim()
+        if (whole.isEmpty()) return emptyList()
+        val seasonless = stripSeasonSuffix(whole)
+        val longest = seasonless
+            .split(Regex("[\\s·・:：!！?？,，。'\"“”‘’《》【】\\[\\]（）()_\\-—~△]+"))
+            .filter { it.isNotBlank() }
+            .maxByOrNull { it.length }
+        val distinctive = longest != null &&
+            if (Regex("[\\u3400-\\u9fff]").containsMatchIn(longest)) longest.length >= 2 else longest.length >= 4
+        return buildList {
+            if (distinctive) add(longest!!)
+            if (seasonless != whole) add(seasonless)
+            add(whole)
+        }.distinct()
     }
 
     /** 豆瓣的季数/年番/年份后缀：「 年番4」「 第五季」「 第2部」「 Season 3」「 (2025)」 */
