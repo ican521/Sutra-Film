@@ -72,6 +72,9 @@ import kotlin.math.abs
 /** hero 自动切换停留时长：7 秒（熊猫 `--hero-interval`） */
 private const val HERO_INTERVAL_MS = 7_000f
 
+/** 进度条状态刷新间隔（纳秒）：约 30Hz，避免静止时每帧（165Hz）整页重绘 */
+private const val PROGRESS_REFRESH_NANOS = 33_000_000L
+
 /** hero 卡高度（平板）：熊猫 `clamp(180px, 30vh, 280px)` 的中值 */
 private val HeroTabletHeight = 260.dp
 
@@ -338,29 +341,43 @@ private fun HeroPager(
         }
 
         // 7 秒进度驱动自动切页：进度跑完才翻页，按住时进度与切换一起停
+        // 进度条只有 5×24dp、7 秒才走满：按约 30Hz 刷新肉眼完全连续，
+        // 同时把「静止首页也被进度条驱动着每帧整页重绘（165 次/秒）」压到约 30 次/秒
         LaunchedEffect(items.size) {
             if (items.size <= 1) return@LaunchedEffect
             var elapsed = 0f
             var lastFrame = 0L
+            var lastEmit = 0L
+            var lastPressed = false
             var index = currentIndex
             while (true) {
+                var flip = false
                 withFrameNanos { now ->
                     if (currentIndex != index) {
                         index = currentIndex
                         elapsed = 0f
+                        progress = 0f
+                        lastFrame = 0L
                     }
                     val delta = if (lastFrame == 0L) 0f else (now - lastFrame) / 1_000_000f
                     lastFrame = now
                     if (!pressed) {
                         elapsed = (elapsed + delta / HERO_INTERVAL_MS).coerceAtMost(1f)
                     }
-                    progress = elapsed
+                    flip = elapsed >= 1f
+                    val pressedChanged = pressed != lastPressed
+                    lastPressed = pressed
+                    if (flip || pressedChanged || lastEmit == 0L || now - lastEmit >= PROGRESS_REFRESH_NANOS) {
+                        progress = elapsed
+                        lastEmit = now
+                    }
                 }
-                if (elapsed >= 1f) {
+                if (flip) {
                     elapsed = 0f
                     progress = 0f
                     currentIndex = (currentIndex + 1) % items.size
                     lastFrame = 0L
+                    lastEmit = 0L
                 }
             }
         }

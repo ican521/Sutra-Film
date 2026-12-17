@@ -290,3 +290,12 @@
   的双击窗口——双击进全屏（`locked` 时不响应）、超时未等来第二下才当单击显隐控制层；底栏右侧展开钮同样保留。
   别再为了「单击抬手即响应」把双击判掉：2026-12-14 的 `60ff35f` 就是这么删的，用户又要回来了。
   全屏手势层仍是 `DOUBLE_TAP_TIMEOUT_MS = 200L`，两处窗口值不统一是有意为之。
+
+- **165Hz 平板首页掉帧优化：静止不逐帧重绘 + 去常驻 graphicsLayer**（2026-12-17）：
+  atrace + framestats 实测（联想 Y700，165Hz，关模糊/液态玻璃也掉帧），瓶颈不是模糊：
+  ① `HomeHeroCarousel` 的 7s 进度条 `LaunchedEffect` 每帧写 `progress` state → 即使静止首页也是 165 次/秒整页重绘；
+     现改为约 30Hz 节流（`PROGRESS_REFRESH_NANOS = 33_000_000L`，到点翻页/按压变化立即刷），视觉进度条仍连续；
+  ② `HomeScreen` 内容层 `contentSwitchAlpha`、分类 Tab 层 `tabsSwitchAlpha`、Tab 文字 `textScale`，
+     `FloatingBottomBar` 的 tab 项 `scale` 与两处 `panelOffset` 平移，原本 alpha=1/scale=1/offset=0 也常驻 `graphicsLayer`
+     （每个图层每帧多一次离屏记录+合成+纹理上传）；现统一用 `derivedStateOf` 判「真在动画/非恒等」才挂 `Modifier.graphicsLayer`；
+  ③ 新挂图层必须沿用此模式：`graphicsLayer { alpha = 动画值 }` 恒挂比「不加图层」贵，静止态一律不挂。

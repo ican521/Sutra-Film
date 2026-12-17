@@ -186,6 +186,8 @@ fun RowScope.FloatingBottomBarItem(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scale = LocalFloatingBottomBarTabScale.current
+    // 静止时缩放恒为 1f：不挂 graphicsLayer，避免每个 tab 常驻一个 RenderNode 图层每帧参与绘制
+    val scaled by remember(scale) { derivedStateOf { scale() != 1f } }
     Column(
         modifier
             .semantics(mergeDescendants = true) {
@@ -207,11 +209,17 @@ fun RowScope.FloatingBottomBarItem(
             .focusable()
             .fillMaxHeight()
             .weight(1f)
-            .graphicsLayer {
-                val s = scale()
-                scaleX = s
-                scaleY = s
-            },
+            .then(
+                if (scaled) {
+                    Modifier.graphicsLayer {
+                        val s = scale()
+                        scaleX = s
+                        scaleY = s
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content
@@ -293,6 +301,8 @@ fun FloatingBottomBar(
             }
         }
     }
+    // 只有拖到两端回弹（offset != 0）时才挂平移图层；静止时整条胶囊/内容层不再常驻 graphicsLayer
+    val panelOffsetting by remember { derivedStateOf { panelOffset != 0f } }
 
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
@@ -414,7 +424,13 @@ fun FloatingBottomBar(
                     tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
                 }
                 .selectableGroup()
-                .graphicsLayer { translationX = panelOffset }
+                .then(
+                    if (panelOffsetting) {
+                        Modifier.graphicsLayer { translationX = panelOffset }
+                    } else {
+                        Modifier
+                    },
+                )
                 // 阴影照搬 KernelSU：dropShadow 一圈对称模糊（radius 10dp，黑，浅色 0.1 / 深色 0.2）
                 .dropShadow(
                     shape = pillShape,
@@ -532,7 +548,13 @@ fun FloatingBottomBar(
                         .clearAndSetSemantics {}
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
-                        .graphicsLayer { translationX = panelOffset }
+                        .then(
+                            if (panelOffsetting) {
+                                Modifier.graphicsLayer { translationX = panelOffset }
+                            } else {
+                                Modifier
+                            },
+                        )
                         .drawBackdrop(
                             backdrop = backdrop!!,
                             shape = { pillShape },

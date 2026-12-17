@@ -293,6 +293,10 @@ fun HomeScreen(
         animationSpec = tween(150),
         label = "contentSwitchAlpha",
     )
+    // 只有淡入淡出真正在播（alpha != 1）时才挂 graphicsLayer：
+    // 平时 alpha=1 挂着的图层纯属每帧多一次离屏记录 + 合成的开销
+    val contentFading by remember { derivedStateOf { contentSwitchAlpha != 1f } }
+    val tabsFading by remember { derivedStateOf { tabsSwitchAlpha != 1f } }
 
     // 卡片逐条渐显只在「App 启动首次加载」和「切换站源后的首次加载」播放；
     // 分类 Tab 切换（点击 chip 翻页 / 手势滑动）不播：pager 一旦发生用户滚动就关闭，
@@ -563,7 +567,13 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .barBackdropLayer()
-                .graphicsLayer { alpha = contentSwitchAlpha },
+                .then(
+                    if (contentFading) {
+                        Modifier.graphicsLayer { alpha = contentSwitchAlpha }
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
 
         // 内容区 pager：相邻页预渲染（beyondViewportPageCount=1）；
@@ -1324,7 +1334,17 @@ fun HomeScreen(
                                     }
                                 }
                                 // 1：固定分类 Tab：通栏可滑至屏幕最左/最右缘，静止时首个/末个 Tab 由内部 contentPadding 对齐卡片圆角/直线交界处（左右对称）
-                                Box(modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = tabsSwitchAlpha }) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (tabsFading) {
+                                                Modifier.graphicsLayer { alpha = tabsSwitchAlpha }
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                ) {
                                     CategoryChips(
                                         categories = categories,
                                         pagerState = pagerState,
@@ -2062,6 +2082,8 @@ private fun UnderlineTabRow(
                             animationSpec = tween(TAB_TEXT_ANIM_MS),
                             label = "tabTextScale",
                         )
+                        // 未缩放的 tab 不挂 graphicsLayer：一屏所有 tab 各挂一层纯属每帧多一次图层绘制
+                        val textScaled by remember { derivedStateOf { textScale != 1f } }
                         val textColor by animateColorAsState(
                             targetValue = if (selected) {
                                 // 选中态用主题蓝（主色），未选中保持次要文字色
@@ -2079,11 +2101,16 @@ private fun UnderlineTabRow(
                             color = textColor,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .graphicsLayer {
-                                    scaleX = textScale
-                                    scaleY = textScale
+                            modifier = Modifier.then(
+                                if (textScaled) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = textScale
+                                        scaleY = textScale
+                                    }
+                                } else {
+                                    Modifier
                                 },
+                            ),
                         )
                     }
                 }
