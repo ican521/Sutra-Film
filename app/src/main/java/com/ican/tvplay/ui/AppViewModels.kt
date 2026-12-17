@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ican.tvplay.data.AppContainer
 import com.ican.tvplay.data.FavoriteCoverRepair
+import com.ican.tvplay.data.HOME_REC_CATEGORY_ID
 import com.ican.tvplay.data.SettingsRepository
 import com.ican.tvplay.data.ThemeMode
 import com.ican.tvplay.data.local.FavoriteEntity
@@ -35,6 +36,16 @@ import kotlinx.coroutines.sync.withLock
 
 /** 热搜榜不可用（无缓存/首次启动/离线）时的兜底推荐词 */
 private val DEFAULT_HOT_WORDS = listOf("仙逆", "狂飙", "三体", "庆余年", "繁花", "凡人修仙传", "长风渡")
+
+/**
+ * 首页「推荐」里的一块内置片单（见 [com.ican.tvplay.data.remote.DoubanFeedSource]）：
+ * 界面按块渲染「标题 + 该块的卡片行」，卡片点按片名去跨站源搜索。
+ */
+data class HomeDoubanShelf(
+    val key: String,
+    val title: String,
+    val videos: List<Video>,
+)
 
 /** 全局：主题模式 / 主题色板 / 全局模糊 / 接口配置状态 */
 class AppViewModel(container: AppContainer) : ViewModel() {
@@ -244,6 +255,57 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         }
     }
 
+    // ===== 首页「推荐」内置内容（豆瓣片单，不依赖任何站源）=====
+    // 与 hero / 榜单同一套豆瓣片区（见 DoubanFeedSource）：没配站源时首页也有内容可看。
+    // 拉不到就是空列表，推荐页只留 hero 与榜单，其他分类不受影响。
+    private val _doubanShelves = MutableStateFlow<List<HomeDoubanShelf>>(emptyList())
+    val doubanShelves: StateFlow<List<HomeDoubanShelf>> = _doubanShelves.asStateFlow()
+
+    /** 首轮片单请求是否还没收尾（与 [rankPending] 同义，占位/加载态用） */
+    private val _feedPending = MutableStateFlow(true)
+    val feedPending: StateFlow<Boolean> = _feedPending.asStateFlow()
+
+    /** 片单是否正在请求：同一时刻只发一轮 */
+    private var feedLoading = false
+
+    /** 拉取首页内置片单：[force] = true 时绕过 10 分钟缓存（下拉刷新用） */
+    fun refreshDoubanFeed(force: Boolean = false) {
+        if (feedLoading) return
+        feedLoading = true
+        viewModelScope.launch {
+            try {
+                // 失败（null）时保留上一次的内容，避免一次弱网把整页刷空
+                com.ican.tvplay.data.remote.DoubanFeedSource.fetch(force)?.let { shelves ->
+                    _doubanShelves.value = shelves.map { shelf ->
+                        HomeDoubanShelf(
+                            key = shelf.key,
+                            title = shelf.title,
+                            videos = shelf.items.map { it.toVideo() },
+                        )
+                    }
+                }
+            } finally {
+                feedLoading = false
+                _feedPending.value = false
+            }
+        }
+    }
+
+    /** 豆瓣条目 → 首页卡片模型：只带展示字段，播放走「按片名搜索」 */
+    private fun com.ican.tvplay.data.remote.FeedItem.toVideo(): Video = Video(
+        id = "douban-$id",
+        title = title,
+        cover = poster,
+        categoryId = HOME_REC_CATEGORY_ID,
+        categoryName = "推荐",
+        year = year,
+        rating = if (score > 0.0) String.format(java.util.Locale.US, "%.1f", score) else "",
+        region = "",
+        description = "",
+        tags = if (genre.isBlank()) emptyList() else listOf(genre),
+        episodes = emptyList(),
+    )
+
     // ===== 首页顶部 hero 轮播（剧集热榜前 3 + 最新电影前 2，横图从豆瓣补）=====
     // 与榜单同源同套路（见 DoubanHeroSource）：拉不到就是空列表，界面画空海报占位，位置不跳。
     private val _heroItems =
@@ -275,9 +337,10 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     private val categoryCacheLock = Mutex()
 
     init {
-        // 首页一进来就拉榜单与顶部轮播（异步，不阻塞推荐流）
+        // 首页一进来就拉榜单、顶部轮播与内置片单（异步，不阻塞推荐流）
         refreshRanks()
         refreshHero()
+        refreshDoubanFeed()
         // 站源真正发生变化时：重新开启一次逐条渐显，并丢掉上一个站的已访问分类缓存
         viewModelScope.launch {
             var lastKey = ""

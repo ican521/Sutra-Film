@@ -105,6 +105,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -252,6 +253,8 @@ fun HomeScreen(
     val rankBoards by viewModel.rankBoards.collectAsStateWithLifecycle()
     // 首轮榜单请求是否还没收尾：未收尾时先按真实布局画占位块，拉取失败才整块消失
     val rankPending by viewModel.rankPending.collectAsStateWithLifecycle()
+    // 推荐页的内置片单（豆瓣，见 DoubanFeedSource）：不依赖站源，没配站源也有内容
+    val doubanShelves by viewModel.doubanShelves.collectAsStateWithLifecycle()
     // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
     val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
     // 平板横屏时 hero 右侧会占用一榜（动漫榜；缺失时退到最后一个榜）：
@@ -310,9 +313,18 @@ fun HomeScreen(
     val animateNewCards by viewModel.animateCards.collectAsStateWithLifecycle()
 
     // 「全部」页已删除：分类就绪后默认选中第一个分类
-    LaunchedEffect(categories) {
-        if (selectedCategory == null && categories.isNotEmpty()) {
-            viewModel.selectCategory(categories.first().id)
+    // 首页 Tab 列表：没有站源（分类为空 / 站源加载失败）时仍保留内置的「推荐」，
+    // 推荐页卡片来自豆瓣片单，所以没配站源也有内容可看，不再整页空态
+    val tabs = remember(categories) {
+        if (categories.isEmpty()) {
+            listOf(VideoCategory(id = HOME_REC_CATEGORY_ID, name = "推荐"))
+        } else {
+            categories
+        }
+    }
+    LaunchedEffect(tabs) {
+        if (selectedCategory == null && tabs.isNotEmpty()) {
+            viewModel.selectCategory(tabs.first().id)
         }
     }
 
@@ -347,7 +359,7 @@ fun HomeScreen(
     }
 
     // 顶部分类 pager：每个分类一页（第 0 页 = 第一个分类）
-    val pagerState = rememberPagerState(pageCount = { categories.size })
+    val pagerState = rememberPagerState(pageCount = { tabs.size })
 
     // 用户一旦滚动 / 翻页 pager（点 chip 或手势），本次会话就不再播放逐条渐显
     LaunchedEffect(pagerState) {
@@ -359,7 +371,7 @@ fun HomeScreen(
     // pager 滑动停止后 → 同步分类选中态到 ViewModel
     LaunchedEffect(pagerState.settledPage) {
         val index = pagerState.settledPage
-        val id = categories.getOrNull(index)?.id
+        val id = tabs.getOrNull(index)?.id
         if (id != selectedCategory) {
             viewModel.selectCategory(id)
         }
@@ -390,8 +402,8 @@ fun HomeScreen(
     // 每个分类当前生效的筛选条件（fongmi extend）。key = "站点key|分类id"，切站/切分类互不干扰；
     // 没有记录时回落到站点声明的 init 默认值（fongmi 进分类即带 init）
     val filterExtends = remember { mutableStateMapOf<String, Map<String, String>>() }
-    val currentCategory = remember(categories, selectedCategory) {
-        categories.firstOrNull { it.id == selectedCategory }
+    val currentCategory = remember(tabs, selectedCategory) {
+        tabs.firstOrNull { it.id == selectedCategory }
     }
 
     val density = LocalDensity.current
@@ -609,7 +621,7 @@ fun HomeScreen(
 
             // 每页对应一个分类：按 page 直接取 categories，独立加载该分类数据
             // key 含 currentSiteKey：切站后分类 id 相同时也强制重载新站内容
-            val pageCategory = categories.getOrNull(page)
+            val pageCategory = tabs.getOrNull(page)
             val pageVideos = remember(page, pageCategory?.id, currentSiteKey) {
                 mutableStateOf<List<Video>>(emptyList())
             }
@@ -753,9 +765,12 @@ fun HomeScreen(
                     refreshing = false
                     return@LaunchedEffect
                 }
+                // 推荐页 = 内置豆瓣片单（见 DoubanFeedSource），不依赖站源：
+                // 站源没就绪也要能铺内容，不能像其他分类那样卡在加载态
+                val recPage = pageCategory.id == HOME_REC_CATEGORY_ID
                 // 冷启动站源未就绪（fongmi VodFragment.homeContent 的 showProgress + setCategories(empty)）：
                 // 不铺缓存卡片、不发请求，只保持加载态；站源就绪后 currentSiteKey 变化会重启本 effect 再取数
-                if (!siteReady) {
+                if (!siteReady && !recPage) {
                     pageLoading = true
                     refreshing = false
                     pageVideos.value = emptyList()
@@ -764,6 +779,17 @@ fun HomeScreen(
                 // 本次是否强制走网络：下拉刷新 / 空态重试都置了这个标记，消费一次即清
                 val forceNetwork = bypassCache
                 bypassCache = false
+                // 推荐页不取站源推荐位：卡片由 doubanShelves 按块渲染，这里只负责收掉加载态
+                if (recPage) {
+                    if (forceNetwork) viewModel.refreshDoubanFeed(force = true)
+                    pageVideos.value = emptyList()
+                    pageLoading = false
+                    pageIndex = 1
+                    hasMore = false
+                    if (forceNetwork && currentCoroutineContext().isActive) refreshing = false
+                    if (page == 0) firstPageReady = true
+                    return@LaunchedEffect
+                }
                 val folder = folderStack.value.lastOrNull()
                 val pathKey = folderStack.value.joinToString("/") { it.first }
                 // 主动刷新时把该层旧数据作废（含之前写进去的空列表），保证重试 / 刷新真的重新请求
@@ -802,7 +828,6 @@ fun HomeScreen(
                 if (!forceNetwork) pageLoading = true
                 val startedAt = System.currentTimeMillis()
                 try {
-                    val recTab = pageCategory.id == HOME_REC_CATEGORY_ID
                     var pageCount = 0
                     val list = when {
                         // 网盘目录：与分类页同款分页（fongmi FolderFragment → TypeFragment）
@@ -811,14 +836,7 @@ fun HomeScreen(
                             pageCount = p.pageCount
                             p.videos
                         }
-                        // 「推荐」是虚拟分类（卡片来自 homeContent），下拉刷新要重拉 homeContent；
-                        // 普通分类下拉则绕开已访问缓存真发一次 categoryContent（对齐 fongmi）
-                        recTab && forceNetwork -> viewModel.refreshHomeContent()
-                        recTab -> viewModel.getCategoryVideos(
-                            pageCategory.id,
-                            refresh = forceNetwork,
-                            extend = pageExtend,
-                        )
+                        // 普通分类（含下拉刷新）：绕开已访问缓存真发一次 categoryContent（对齐 fongmi）
                         else -> {
                             val p = viewModel.getCategoryVideosPage(pageCategory.id, 1, pageExtend)
                             pageCount = p.pageCount
@@ -827,7 +845,7 @@ fun HomeScreen(
                     }
                     // 第一页落地：重置页码，按 pageCount 决定是否还能继续翻（0 = 未给出，可继续）
                     pageIndex = 1
-                    hasMore = !recTab && pageCount != 1
+                    hasMore = pageCount != 1
                     // 刷新拿到空结果（网络异常 / 源本身返回空）：保留旧卡片不清屏，
                     // 与「刷新时不清空」的既有观感一致
                     if (forceNetwork && list.isEmpty() && pageVideos.value.isNotEmpty()) {
@@ -1003,9 +1021,10 @@ fun HomeScreen(
                             refreshing = true
                             bypassCache = true
                             reloadToken++
-                            // 榜单与顶部轮播一起刷：force 绕过数据源的 10 分钟缓存
+                            // 榜单、顶部轮播与推荐片单一起刷：force 绕过数据源的 10 分钟缓存
                             viewModel.refreshRanks(force = true)
                             viewModel.refreshHero(force = true)
+                            viewModel.refreshDoubanFeed(force = true)
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -1062,6 +1081,31 @@ fun HomeScreen(
                                 )
                             }
                         }
+                        // 「推荐」页卡片墙 = 内置豆瓣片单（按块渲染：一块标题 + 该块卡片行），
+                        // 完全不依赖站源；点卡片按片名去跨站源搜索页现搜（与 hero/榜单同路径）
+                        if (!folderPage && pageCategory?.id == HOME_REC_CATEGORY_ID) {
+                            doubanShelves.forEach { shelf ->
+                                item(
+                                    key = "shelf_h_${shelf.key}",
+                                    contentType = "shelf_header",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    DoubanShelfHeader(shelf.title)
+                                }
+                                gridItemsIndexed(
+                                    shelf.videos,
+                                    key = { index, v -> "${shelf.key}|${v.id}#$index" },
+                                    contentType = { _, _ -> "douban" },
+                                ) { _, video ->
+                                    VideoCardItem(
+                                        video = video,
+                                        onClick = {
+                                            if (video.title.isNotBlank()) onRankTitleClick(video.title)
+                                        },
+                                    )
+                                }
+                            }
+                        } else {
                         gridItemsIndexed(
                             pageVideos.value,
                             // key 必须唯一：部分源首页推荐位的 vod_id 为空或重复，纯 id 做 key 会直接抛
@@ -1110,6 +1154,7 @@ fun HomeScreen(
                                     wide = cardShape == HomeCardShape.WIDE,
                                 )
                             }
+                        }
                         }
                         // 触底加载更多：底部一行三圆点呼吸动画（占整行，与卡片同边距）。
                         // 只在追加请求进行中显示；没有更多时整行移除，不留空白
@@ -1195,7 +1240,8 @@ fun HomeScreen(
         // 切站期间不渲染（那时分类已被乐观清空），只有切换结束且分类仍为空才显示。
         // 支持下拉刷新重试：PullToRefresh 靠子容器的嵌套滚动接手势，所以内部放一个
         // 单条目、占满可视区的 LazyColumn（内容在顶栏与底栏之间居中，与原来位置一致）
-        if (!switching && categories.isEmpty()) {
+        // 注意：判断用 [tabs] 而不是 categories —— 后者为空时首页靠内置「推荐」兜底，不再走这块空态
+        if (!switching && tabs.isEmpty()) {
             PullToRefresh(
                 isRefreshing = emptyRefreshing,
                 onRefresh = {
@@ -1355,7 +1401,7 @@ fun HomeScreen(
                                         ),
                                 ) {
                                     CategoryChips(
-                                        categories = categories,
+                                        categories = tabs,
                                         pagerState = pagerState,
                                         tappedIndex = tappedChipIndex,
                                         onSelect = onChipClick,
@@ -2260,4 +2306,22 @@ private fun BreathingDots(modifier: Modifier = Modifier) {
             )
         }
     }
+}
+
+/**
+ * 「推荐」页内置片单的分块标题（剧集热榜 / 最新电影 / 综艺热榜 / 动漫热榜 / 纪录片）。
+ * 字号与豆瓣三榜的榜名一致（20sp SemiBold），让分块标题与榜单标题同层级。
+ */
+@Composable
+private fun DoubanShelfHeader(title: String) {
+    androidx.compose.material3.Text(
+        text = title,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = Spacing.pageHorizontal, bottom = 0.dp),
+        fontSize = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = MiuixTheme.colorScheme.onSurface,
+        maxLines = 1,
+    )
 }

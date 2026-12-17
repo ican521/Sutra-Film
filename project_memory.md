@@ -327,3 +327,11 @@
      同 10dp + 1dp 分割线 + 6dp 头部节奏，5 行等高（行高由 24dp 宽 5:7 缩略图位撑起），不画文字不加载图片。
      **占位期不画那条分割线**（空块里它是唯一可见内容，太扎眼），改用等高的 1dp 透明空位保持头部总高，
      真实侧栏的线不动。拉取失败时侧栏占位与榜单占位一起消失、hero 回整宽。
+6. **首页「推荐」是内置内容，不依赖站源**（2026-12-17）：数据来自 `data/remote/DoubanFeedSource.kt`——五个豆瓣片单
+   `tv_hot` / `movie_latest` / `tv_variety_show` / `tv_animation` / `tv_documentary`（各 14 条，10 分钟内存缓存，
+   对齐熊猫 `src/main/data/douban.ts` 的 `HOME_SHELVES`），界面按块渲染「20sp SemiBold 块标题 + 该块海报卡」。
+   配套三条不能回退的写法：① `HomeScreen` 的 Tab 列表用 `tabs`（`categories` 为空时兜底一个 `VideoCategory(HOME_REC_CATEGORY_ID, "推荐")`），
+   空态判断也看 `tabs`，所以没配站源时首页照样有内容、不走「该站源暂无内容」整页空态；② 推荐页不受 `siteReady` 拦截，
+   也不取站源 `homeContent` 的推荐位（`pageVideos` 对推荐页恒空，卡片只走 `doubanShelves`）；③ 豆瓣卡片点按走
+   `onRankTitleClick(title)`，即按片名进跨站源搜索页现搜，与 hero / 榜单同一条路径，绝不进站源详情。
+   站源只负责其他分类、详情与播放。
