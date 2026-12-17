@@ -33,7 +33,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -41,6 +43,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
@@ -362,24 +367,59 @@ private fun HeroPager(
     }
 }
 
+/** 氛围底的饱和度增益：熊猫 `.hero__img[data-ambient] { filter: blur(56px) saturate(1.35) }` */
+private val HeroAmbientSaturation = ColorMatrix().apply { setToSaturation(1.35f) }
+
+/** 氛围底的模糊半径：熊猫 `blur(56px)` */
+private val HeroAmbientBlur = 56.dp
+
+/** 氛围底的放大倍数：熊猫 `scale: 1.5` */
+private const val HERO_AMBIENT_SCALE = 1.5f
+
 /**
- * 横图：加载失败就什么都不画，露出底下的空海报底色 —— **不用**首字色块兜底，
- * hero 上出现一个彩色大字块比空着更难看。
+ * 大卡图：优先条目自带的那张剧照（照熊猫，竖图也直接裁满）；
+ * 拿不到或加载失败时退回**竖版海报的模糊氛围底**——熊猫 `pages.tsx` 的
+ * `src={entry.backdrop ?? entry.poster}` + `ambient={!entry.backdrop}`，
+ * 样式见 `media.css` 的 `.hero__img[data-ambient]`：放大 1.5 倍、blur(56px)、saturate(1.35)、
+ * 手机端 `object-position: center 30%`。海报也没有才什么都不画。
  */
 @Composable
 private fun HeroBackdrop(item: HeroItem, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    val model = remember(context, item.backdrop) {
-        if (item.backdrop.isEmpty()) null else posterModel(context, item.backdrop)
+    val backdropModel = remember(context, item.backdrop) {
+        item.backdrop.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
     }
-    var failed by remember(item.backdrop) { mutableStateOf(false) }
-    if (model != null && !failed) {
+    val posterImage = remember(context, item.poster) {
+        item.poster.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
+    }
+    var backdropFailed by remember(item.backdrop) { mutableStateOf(false) }
+    var posterFailed by remember(item.poster) { mutableStateOf(false) }
+
+    if (backdropModel != null && !backdropFailed) {
         AsyncImage(
-            model = model,
+            model = backdropModel,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = modifier,
-            onError = { failed = true },
+            onError = { backdropFailed = true },
+        )
+        return
+    }
+    if (posterImage != null && !posterFailed) {
+        AsyncImage(
+            model = posterImage,
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            // 熊猫手机端 object-position: center 30%（纵向偏上）
+            alignment = BiasAlignment(0.5f, -0.4f),
+            colorFilter = ColorFilter.colorMatrix(HeroAmbientSaturation),
+            modifier = modifier
+                .graphicsLayer {
+                    scaleX = HERO_AMBIENT_SCALE
+                    scaleY = HERO_AMBIENT_SCALE
+                }
+                .blur(HeroAmbientBlur),
+            onError = { posterFailed = true },
         )
     }
 }

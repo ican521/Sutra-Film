@@ -3,7 +3,6 @@ package com.ican.tvplay.data.remote
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -11,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -43,6 +43,10 @@ private data class HeroListResp(
     @SerialName("subject_collection_items") val items: List<HeroSubject> = emptyList(),
 )
 
+/** `/tv/recommend` 的响应外壳：条目字段和 collection 那套一致，只是外壳 key 叫 `items` */
+@Serializable
+private data class HeroRecommendResp(val items: List<HeroSubject> = emptyList())
+
 @Serializable
 private data class HeroSubject(
     val id: String = "",
@@ -51,6 +55,8 @@ private data class HeroSubject(
     val pic: HeroPic? = null,
     val rating: HeroRating? = null,
     @SerialName("card_subtitle") val cardSubtitle: String = "",
+    /** 条目自带的剧照地址（推荐流每条 4 张）：熊猫直接拿第一张当大卡图 */
+    val photos: List<String> = emptyList(),
 )
 
 @Serializable
@@ -75,13 +81,15 @@ private data class HeroPhotoImage(
 private data class HeroPhotoSize(val url: String = "", val width: Int = 0, val height: Int = 0)
 
 /**
- * 首页 hero 轮播数据源（对齐熊猫项目 `src/mobile/douban.ts` 的 `feed()`）：
+ * 首页 hero 轮播数据源（对齐熊猫项目 `src/mobile/douban.ts` 的 `feed()` 与 `normalize()`）：
  *
- * - hero = 剧集热榜前 3 条 + 最新电影前 2 条，共 5 条；
- * - 横图单独补：`movie/{id}/photos?count=8`，筛「宽 ≥ 600、宽高比 1.3~2.8、非动图」，
- *   按「尺寸最接近 16:9」打分取最优（熊猫 `landscapePhoto` 同一套规则，实测剧集 id 也走同一个接口）；
- * - 缓存两级：列表 10 分钟（[LIST_TTL_MS]），横图地址 24 小时（[PHOTO_TTL_MS]，横图基本不变）；
- * - **任何失败都静默降级**：单条横图拿不到 → 该条 backdrop 为空串，界面画空海报；
+ * - hero = 「电视剧·最热」推荐流前 3 条 + 最新电影前 2 条，共 5 条；
+ * - 大卡图（[HeroItem.backdrop]）**不挑比例**，直接取条目自带的 `photos` 第一张——
+ *   熊猫 `normalize()` 就是 `photos.map(imageUrl).find(Boolean)`，竖版剧照被大卡裁满；
+ * - 只有电影（`movie_latest` 条目本身不带 `photos`）才补一次 `movie/{id}/photos?count=8`，
+ *   筛「宽 ≥ 600、宽高比 1.3~2.8、非动图」按 16:9 接近度打分（熊猫 `landscapePhoto` 同规则）；
+ * - 缓存两级：列表 10 分钟（[LIST_TTL_MS]），电影横图地址 24 小时（[PHOTO_TTL_MS]）；
+ * - **任何失败都静默降级**：拿不到大卡图 → backdrop 为空串，界面改用竖海报画模糊氛围底；
  *   整个列表拿不到 → 返回 null，调用方仍渲染空海报占位（位置不跳）。
  *
  * 这个 rexxar 接口不是公开 API，靠 Referer 放行，随时可能改字段或限流，
@@ -97,8 +105,13 @@ object DoubanHeroSource {
 
     private const val REFERER = "https://m.douban.com/movie/"
 
-    /** 剧集热榜取名次前 3 */
-    private const val TV_COLLECTION = "tv_hot"
+    /**
+     * 剧集取「电视剧·最热」推荐流：熊猫 `LANES.tv` = `/tv/recommend?sort=U&tags=电视剧`，
+     * 它拿第一页（count 30）切前 3 条；这里只取 14 条再切前 3，少拉点数据。
+     */
+    private const val TV_RECOMMEND_PATH = "tv/recommend"
+    private const val TV_RECOMMEND_TAGS = "电视剧"
+    private const val TV_FETCH_COUNT = 14
     private const val TV_COUNT = 3
 
     /** 电影取「最新」而不是榜单页用的实时热门，与熊猫 hero 一致 */
@@ -108,10 +121,10 @@ object DoubanHeroSource {
     /** 列表缓存：10 分钟 */
     private const val LIST_TTL_MS = 10 * 60_000L
 
-    /** 横图缓存：24 小时 */
+    /** 电影横图缓存：24 小时 */
     private const val PHOTO_TTL_MS = 24 * 60 * 60_000L
 
-    /** 每次取几张剧照来挑横图（照熊猫） */
+    /** 电影补横图时取几张剧照来挑（照熊猫） */
     private const val PHOTO_COUNT = 8
 
     private val json = Json {
@@ -130,7 +143,7 @@ object DoubanHeroSource {
     @Volatile
     private var cache: Pair<Long, List<HeroItem>>? = null
 
-    /** 单条的横图地址缓存（含「确实没有」这个结论，避免每次刷新都重打 5 次 photos） */
+    /** 单条电影横图地址缓存（含「确实没有」这个结论，避免每次刷新都重打一次 photos） */
     private val backdropCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
     /**
@@ -143,26 +156,33 @@ object DoubanHeroSource {
         }
         val items = withContext(Dispatchers.IO) {
             coroutineScope {
-                val tv = async { runCatching { fetchList(TV_COLLECTION, TV_COUNT) }.getOrElse { emptyList() } }
+                val tv = async { runCatching { fetchRecommend() }.getOrElse { emptyList() } }
                 val movie = async { runCatching { fetchList(MOVIE_COLLECTION, MOVIE_COUNT) }.getOrElse { emptyList() } }
-                (tv.await() + movie.await()).mapNotNull { it.toHeroItem() }
+                val tvItems = tv.await().take(TV_COUNT).mapNotNull { it.toHeroItem() }
+                val movieItems = movie.await().mapNotNull { it.toHeroItem() }
+                // 只有电影那两条要补横图：movie_latest 的条目不携带 photos（照熊猫 enrichHeroBackdrops）
+                val filledMovies = movieItems.map { item ->
+                    if (item.backdrop.isNotEmpty()) item
+                    else item.copy(backdrop = backdropOf(item.id))
+                }
+                tvItems + filledMovies
             }
         }
         if (items.isEmpty()) return null
-        // 横图逐条补（并发）：失败只是这一条没背景图，不影响列表
-        val filled = withContext(Dispatchers.IO) {
-            coroutineScope {
-                items.map { item -> async { item.copy(backdrop = item.backdrop.ifEmpty { backdropOf(item.id) }) } }
-                    .awaitAll()
-            }
-        }
-        cache = System.currentTimeMillis() to filled
-        return filled
+        cache = System.currentTimeMillis() to items
+        return items
     }
 
     private suspend fun fetchList(collection: String, count: Int): List<HeroSubject> {
         val url = "$BASE/subject_collection/$collection/items?start=0&count=$count"
         return request(url).let { json.decodeFromString<HeroListResp>(it).items }
+    }
+
+    /** 剧集推荐流：`/tv/recommend?start=0&count=N&sort=U&tags=电视剧` */
+    private suspend fun fetchRecommend(): List<HeroSubject> {
+        val tags = URLEncoder.encode(TV_RECOMMEND_TAGS, Charsets.UTF_8.name())
+        val url = "$BASE/$TV_RECOMMEND_PATH?start=0&count=$TV_FETCH_COUNT&sort=U&tags=$tags"
+        return request(url).let { json.decodeFromString<HeroRecommendResp>(it).items }
     }
 
     /** 某条目的横图地址；拿不到返回空串（并缓存这个结论） */
@@ -228,12 +248,14 @@ object DoubanHeroSource {
         val name = title.trim()
         if (name.isEmpty()) return null
         val cover = pic?.large.orEmpty().ifBlank { pic?.normal.orEmpty() }
+        // 大卡图照熊猫：条目自带剧照的第一张，不按宽高比筛（竖图由大卡裁满）
+        val still = photos.firstOrNull { it.isNotBlank() }.orEmpty()
         return HeroItem(
             id = id.trim().ifEmpty { "douban-$name" },
             title = name,
             subtitle = subtitle(),
             score = (rating?.value ?: 0.0).coerceIn(0.0, 10.0),
-            backdrop = "",
+            backdrop = withImageHeaders(still),
             poster = withImageHeaders(cover),
         )
     }
