@@ -580,23 +580,28 @@ class VodApiClient(
      * 与 [search] 的区别：search 为了兼容各类站源，先试 fongmi 风格参数、结果为空再退回老式参数，
      * 对「内置线路」这类已知全是采集站的场景等于白跑一轮。内置线路按片名并行搜索时用它，
      * 每站最多一次请求，配合调用方的单站超时，整体点击耗时从十几秒降到 1~2 秒。
+     *
+     * [timeoutMs] 交给 OkHttp 的**单次调用超时**：协程的 withTimeout 掐不断阻塞中的
+     * `execute()`，只有 `call.timeout()` 能真的把它断掉（否则一个挂住的站会一直占着到全局
+     * callTimeout 30 秒，点击就卡 30 秒——实测日志 `cost=30026ms` 正是这个原因）。
      */
-    suspend fun quickSearch(site: TvBoxSite, keyword: String): List<VodItem> =
+    suspend fun quickSearch(site: TvBoxSite, keyword: String, timeoutMs: Long = 2500L): List<VodItem> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val headers = site.headerMap()
                 val url = buildUrl(site.api, linkedMapOf("ac" to "videolist", "wd" to keyword))
-                val body = get(url, headers)
+                val body = get(url, headers, timeoutMs)
                 json.decodeFromString<VodListResult>(body).list
-            }.onFailure { Log.e(TAG, "quickSearch fail", it) }.getOrDefault(emptyList())
+            }.onFailure { Log.e(TAG, "quickSearch ${site.key} fail: ${it.message}") }.getOrDefault(emptyList())
         }
 
-    /** 详情（ac=detail&ids=） */
-    suspend fun detail(site: TvBoxSite, vodId: String): VodItem? = withContext(Dispatchers.IO) {
+    /** 详情（ac=detail&ids=）；[timeoutMs] 同 [get] 的单次调用超时 */
+    suspend fun detail(site: TvBoxSite, vodId: String, timeoutMs: Long = 0L): VodItem? =
+        withContext(Dispatchers.IO) {
         runCatching {
             val url = buildUrl(site.api, mapOf("ac" to "detail", "ids" to vodId))
             Log.d(TAG, "detail url=$url")
-            val body = get(url, site.headerMap())
+            val body = get(url, site.headerMap(), timeoutMs)
             Log.d(TAG, "detail bytes=${body.length}, head=${body.take(200)}")
             json.decodeFromString<VodDetailResult>(body).list.firstOrNull()
         }.onFailure { Log.e(TAG, "detail fail", it) }.getOrNull()
@@ -634,7 +639,11 @@ class VodApiClient(
             }.onFailure { Log.e(TAG, "playerContentHttp fail", it) }.getOrNull()
         }
 
-    private fun get(url: String, headers: Map<String, String> = emptyMap()): String {
+    /**
+     * [timeoutMs] > 0 时给这一次调用覆盖 OkHttp 的 callTimeout：
+     * 收集站偶有连上但不回包的，全局 30s 会把整条链路一起拖死。
+     */
+    private fun get(url: String, headers: Map<String, String> = emptyMap(), timeoutMs: Long = 0L): String {
         val builder = Request.Builder()
             .url(url)
             // TVBox 服务器按 UA 区分返回：okhttp UA 才返回伪装 JPEG 配置，浏览器 UA 返回 HTML 导航页
@@ -642,7 +651,9 @@ class VodApiClient(
         // 站点级 header（fongmi Site.header）覆盖默认 UA：有些采集站只认自己的 UA/Referer
         headers.forEach { (k, v) -> builder.header(k, v) }
         val request = builder.build()
-        client.newCall(request).execute().use { response ->
+        val call = client.newCall(request)
+        if (timeoutMs > 0L) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
+        call.execute().use { response ->
             if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code} for $url")
             return response.body?.string().orEmpty()
         }

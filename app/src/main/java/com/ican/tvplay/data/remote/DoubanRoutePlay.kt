@@ -6,10 +6,9 @@ import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 豆瓣卡片 → 内置线路的聚合播放（对齐熊猫「点豆瓣条目直接进线路播放」的体验）。
@@ -111,23 +110,63 @@ object DoubanRoutePlay {
         if (sites.isEmpty()) return@withContext null
 
         val hits = java.util.concurrent.ConcurrentHashMap<String, Hit>()
-        coroutineScope {
-            val jobs = sites.map { site ->
-                async {
-                    val hit = withTimeoutOrNull(SITE_TIMEOUT_MS) { hitOf(site, keyword) }
+        val remaining = java.util.concurrent.atomic.AtomicInteger(sites.size)
+
+        // 这些任务**故意不挂在 coroutineScope 下**：hitOf 里是阻塞式 OkHttp 调用，
+        // 协程取消掐不断它（只会等到全局 callTimeout），结构化等待会让整次点击等满 30 秒
+        // （实测日志 `hit 云初令 cost=30026ms` 正是这个原因）。挂到常驻 scope 上，
+        // 预算到点直接收割已经回来的线路，没回来的继续跑完并把更完整的结果写进缓存。
+        sites.forEach { site ->
+            scope.launch {
+                try {
+                    val hit = hitOf(site, keyword)
                     if (hit != null) hits[site.key] = hit
+                } finally {
+                    if (remaining.decrementAndGet() == 0) publishComplete(keyword, sites, hits)
                 }
             }
-            withTimeoutOrNull(TOTAL_BUDGET_MS) { jobs.forEach { it.join() } }
-            jobs.forEach { if (it.isActive) it.cancel() }
         }
+
+        // 到预算就收割：实测 6~7 条线路在 1.0~1.2 秒内回来，360/无尽要 1.9~2.2 秒
+        val deadlineAt = System.currentTimeMillis() + TOTAL_BUDGET_MS
+        while (remaining.get() > 0 && System.currentTimeMillis() < deadlineAt) delay(25)
+
         // 保持 PandaRoutes 的优先级顺序（sites 已排序），线路 chip 也按这个顺序排
         val ordered = sites.mapNotNull { hits[it.key] }
         if (ordered.isEmpty()) {
-            Log.w(TAG, "no route hit for $keyword cost=${System.currentTimeMillis() - startedAt}ms")
+            Log.w(
+                TAG,
+                "no route hit for $keyword cost=${System.currentTimeMillis() - startedAt}ms " +
+                    "pending=${remaining.get()}",
+            )
             return@withContext null
         }
+        val agg = aggregate(keyword, ordered)
+        cache[keyword] = CacheEntry(agg, System.currentTimeMillis())
+        Log.d(
+            TAG,
+            "hit $keyword cost=${System.currentTimeMillis() - startedAt}ms " +
+                "lines=${agg.video.playSources.joinToString { it.flag }} pending=${remaining.get()}",
+        )
+        agg
+    }
 
+    /**
+     * 全部线路都跑完后（可能晚于预算），如果比缓存里的更全就覆盖缓存：
+     * 同一部片第二次点、切集回来时直接是全量线路，且 0 等待。
+     */
+    private fun publishComplete(keyword: String, sites: List<TvBoxSite>, hits: Map<String, Hit>) {
+        runCatching {
+            val ordered = sites.mapNotNull { hits[it.key] }
+            if (ordered.isEmpty()) return
+            if (ordered.size <= (cached(keyword)?.lineCount ?: 0)) return
+            cache[keyword] = CacheEntry(aggregate(keyword, ordered), System.currentTimeMillis())
+            Log.d(TAG, "publishComplete $keyword lines=${ordered.size}")
+        }
+    }
+
+    /** 把命中的线路按优先级合成一个可直接进播放页的 Video */
+    private fun aggregate(keyword: String, ordered: List<Hit>): Aggregated {
         val lines = ordered.map { PlayLine(flag = PandaRoutes.shortName(it.site.name), episodes = it.episodes) }
         val first = ordered.first()
         val cover = ordered.firstOrNull { it.cover.isNotBlank() }?.cover.orEmpty()
@@ -152,17 +191,12 @@ object DoubanRoutePlay {
             director = first.director,
             actor = first.actor,
         )
-        Log.d(
-            TAG,
-            "hit $keyword cost=${System.currentTimeMillis() - startedAt}ms " +
-                "lines=${lines.joinToString { it.flag }} eps=${lines.map { it.episodes.size }}",
-        )
-        Aggregated(
+        return Aggregated(
             video = video,
             site = first.site,
             siteKey = first.site.key,
             lineCount = lines.size,
-        ).also { cache[keyword] = CacheEntry(it, System.currentTimeMillis()) }
+        )
     }
 
     /** 最近一次聚合结果（10 分钟有效）：播放页拿到视频后回写真实线路站点、二次点击秒开都靠它 */
@@ -205,7 +239,8 @@ object DoubanRoutePlay {
     private suspend fun hitOf(site: TvBoxSite, keyword: String): Hit? = runCatching {
         // 内置线路全是采集站，直接打 `ac=videolist&wd=`：一次请求就带 vod_play_url。
         // 通用 search() 先试 fongmi 风格、空了再退回老式参数，等于两次串行请求，是点击慢的主因。
-        val items = api.quickSearch(site, keyword)
+        // 单次调用超时交给 OkHttp（协程取消掐不断阻塞中的 execute）
+        val items = api.quickSearch(site, keyword, timeoutMs = SITE_TIMEOUT_MS)
 
         if (items.isEmpty()) return@runCatching null
         val best = pickBest(items, keyword) ?: return@runCatching null
@@ -213,7 +248,7 @@ object DoubanRoutePlay {
         val parsed = if (best.vodPlayUrl.isNotBlank()) {
             VodParse.run { best.toVideo(withEpisodes = true) }
         } else {
-            val detail = api.detail(site, best.vodId) ?: return@runCatching null
+            val detail = api.detail(site, best.vodId, timeoutMs = SITE_TIMEOUT_MS) ?: return@runCatching null
             VodParse.run { detail.toVideo(withEpisodes = true) }
         }
         val usable = parsed.playSources.mapNotNull { line ->
