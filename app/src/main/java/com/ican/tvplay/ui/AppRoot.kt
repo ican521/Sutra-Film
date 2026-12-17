@@ -206,6 +206,9 @@ fun AppRoot() {
         fun openDoubanTitle(title: String, cover: String = "") {
             val keyword = title.trim()
             if (keyword.isEmpty()) return
+            // 点击瞬间开始聚合（不等结果）：播放页要几百毫秒后才进到「补拉详情」那一步，
+            // 这段时间正好用来搜线路，页面上能看到的转圈只剩后半段
+            com.ican.tvplay.data.remote.DoubanRoutePlay.warmUp(keyword)
             val id = com.ican.tvplay.data.remote.DoubanRoutePlay.idOf(keyword)
             val meta = com.ican.tvplay.data.model.Video(
                 id = id,

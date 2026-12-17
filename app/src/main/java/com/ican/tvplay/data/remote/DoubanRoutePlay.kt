@@ -7,6 +7,7 @@ import com.ican.tvplay.data.model.Video
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -31,13 +32,23 @@ object DoubanRoutePlay {
     private const val MAX_EPISODES = 2000
 
     /** 单站超时：慢站不能拖住整次点击 */
-    private const val SITE_TIMEOUT_MS = 3500L
+    private const val SITE_TIMEOUT_MS = 2500L
 
-    /** 整体预算：到点就带着已经回来的线路进播放页，不再等剩下的站 */
-    private const val TOTAL_BUDGET_MS = 2500L
+    /** 整体预算：到点就带着已经回来的线路进播放页，不再等剩下的站
+     *  （实测九站并行：6~7 站在 1.0~1.2 秒内返回，只有 360/无尽要 1.9~2.2 秒） */
+    private const val TOTAL_BUDGET_MS = 1300L
 
     /** 聚合结果缓存时长（同一部片反复点、切集回看不重复搜） */
     private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
+    /** 长活作用域：预热（点击瞬间就开跑）与按片名去重都挂在这里 */
+    private val scope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.IO,
+    )
+
+    /** 在途聚合：同一片名（预热 + 播放页）共享同一个任务，绝不重复搜两轮 */
+    private val inflight =
+        java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Aggregated?>>()
 
     /** 豆瓣片在播放链路上的稳定 ID 前缀：`douban_<片名>` */
     const val ID_PREFIX = "douban_"
@@ -64,15 +75,38 @@ object DoubanRoutePlay {
     /**
      * 按片名聚合。全部线路都没找到可播条目时返回 null。
      *
-     * 速度上对齐熊猫：它先把「有没有片源」这一步拆成独立的轻请求（`data.sources`），
-     * 播放页先渲染再取地址；我们把聚合结果整体缓存 10 分钟，并且**不追着最慢的站一起等**——
-     * 每站单独超时 [SITE_TIMEOUT_MS]，整体到 [TOTAL_BUDGET_MS] 就带着已回来的线路放行。
-     * 原来 `awaitAll()` 要等所有站，360/无尽这类慢站会把点击拖到 8~15 秒。
+     * 提速分三层：
+     * 1. 点击瞬间 [warmUp] 就把聚合踢起来，播放页进来时任务已经在跑（同一片名共享 [inflight]，
+     *    不会重复搜一轮）——页面看到的转圈只剩后半段。
+     * 2. 每站单独超时 [SITE_TIMEOUT_MS]、整体到 [TOTAL_BUDGET_MS] 就带着已回来的线路放行，
+     *    不追着 360/无尽这类慢站一起等（原来 `awaitAll()` 会拖到 8~15 秒）。
+     * 3. 结果按片名缓存 [CACHE_TTL_MS]，二次点击、切集回来直接命中。
      */
-    suspend fun build(title: String): Aggregated? = withContext(Dispatchers.IO) {
+    suspend fun build(title: String): Aggregated? {
         val keyword = title.trim()
-        if (keyword.isBlank()) return@withContext null
-        cached(keyword)?.let { return@withContext it }
+        if (keyword.isBlank()) return null
+        cached(keyword)?.let { return it }
+        val task = inflight.computeIfAbsent(keyword) { name ->
+            scope.async {
+                try {
+                    runBuild(name)
+                } finally {
+                    inflight.remove(name)
+                }
+            }
+        }
+        return runCatching { task.await() }.getOrNull()
+    }
+
+    /** 点击瞬间预热：不关心结果，只为让播放页进来时聚合已经跑了一半 */
+    fun warmUp(title: String) {
+        val keyword = title.trim()
+        if (keyword.isBlank() || cached(keyword) != null) return
+        scope.launch { runCatching { build(keyword) } }
+    }
+
+    private suspend fun runBuild(keyword: String): Aggregated? = withContext(Dispatchers.IO) {
+        val startedAt = System.currentTimeMillis()
         val sites = PandaRoutes.sites()
         if (sites.isEmpty()) return@withContext null
 
@@ -90,7 +124,7 @@ object DoubanRoutePlay {
         // 保持 PandaRoutes 的优先级顺序（sites 已排序），线路 chip 也按这个顺序排
         val ordered = sites.mapNotNull { hits[it.key] }
         if (ordered.isEmpty()) {
-            Log.w(TAG, "no route hit for $keyword")
+            Log.w(TAG, "no route hit for $keyword cost=${System.currentTimeMillis() - startedAt}ms")
             return@withContext null
         }
 
@@ -118,7 +152,11 @@ object DoubanRoutePlay {
             director = first.director,
             actor = first.actor,
         )
-        Log.d(TAG, "hit $keyword lines=${lines.joinToString { it.flag }} eps=${lines.map { it.episodes.size }}")
+        Log.d(
+            TAG,
+            "hit $keyword cost=${System.currentTimeMillis() - startedAt}ms " +
+                "lines=${lines.joinToString { it.flag }} eps=${lines.map { it.episodes.size }}",
+        )
         Aggregated(
             video = video,
             site = first.site,

@@ -766,9 +766,16 @@ fun PlayerScreen(
     ): Video? {
         val doubanTitle = com.ican.tvplay.data.remote.DoubanRoutePlay.titleOf(id)
         if (doubanTitle.isNotEmpty()) {
+            val startedAt = System.currentTimeMillis()
             val agg = runCatching {
                 com.ican.tvplay.data.remote.DoubanRoutePlay.build(doubanTitle)
             }.getOrNull()
+            // 排障用：从进播放页到线路就绪的真实耗时（预热命中时通常只剩几百毫秒）
+            android.util.Log.d(
+                "DoubanRoute",
+                "siteDetail $doubanTitle cost=${System.currentTimeMillis() - startedAt}ms " +
+                    "lines=${agg?.lineCount ?: 0}",
+            )
             doubanAggRef.set(agg)
             return agg?.video
         }
