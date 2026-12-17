@@ -105,7 +105,22 @@ object DoubanRoutePlay {
         val episodes: List<Episode>,
     )
 
-    /** 单条线路：搜片名 → 取最匹配的一条 → 拉详情 → 挑集数最多的一条播放线路 */
+    /** 视频直链的扩展名（采集站里「分享页 / html 播放页」不能直接喂播放器，会报「格式不支持」） */
+    private val PLAYABLE_EXTS = listOf(".m3u8", ".mp4", ".flv", ".ts", ".mkv", ".mov", ".mpd", ".avi")
+
+    /** 是否是播放器能直接打开的地址（按 path 扩展名判断，忽略 query） */
+    private fun isDirectPlayable(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return PLAYABLE_EXTS.any { path.endsWith(it) }
+    }
+
+    /**
+     * 单条线路：搜片名 → 取最匹配的一条 → 拉详情 → 挑该站最值得用的一条播放线路。
+     *
+     * 站内线路要过两道筛：① 每集只留 http(s) 地址；② **整条线路里一集直链都没有就整条丢弃**
+     * —— 量子资源这类站的第一条线路给的是 `/share/xxxx` 分享网页（text/html），
+     * 直接播会报「当前视频格式暂不支持」，必须换成同站带 `index.m3u8` 的那条线路。
+     */
     private suspend fun hitOf(site: TvBoxSite, keyword: String): Hit? = runCatching {
         val items = api.search(site, keyword)
         if (items.isEmpty()) return@runCatching null
@@ -117,11 +132,21 @@ object DoubanRoutePlay {
             val detail = api.detail(site, best.vodId) ?: return@runCatching null
             VodParse.run { detail.toVideo(withEpisodes = true) }
         }
-        val line = parsed.playSources.maxByOrNull { it.episodes.size }
-            ?: PlayLine(flag = parsed.playFrom, episodes = parsed.episodes)
+        val usable = parsed.playSources.mapNotNull { line ->
+            val eps = line.episodes
+                .filter { it.playUrl.startsWith("http") }
+                .take(MAX_EPISODES)
+            if (eps.isEmpty() || eps.none { isDirectPlayable(it.playUrl) }) return@mapNotNull null
+            PlayLine(flag = line.flag, episodes = eps)
+        }
+        // 同站多条可用线路：先比直链集数（完整度），再比总集数
+        val line = usable.maxWithOrNull(
+            compareBy({ l -> l.episodes.count { isDirectPlayable(it.playUrl) } }, { it.episodes.size }),
+        ) ?: run {
+            Log.w(TAG, "route ${site.key} has no direct-playable line, skip")
+            return@runCatching null
+        }
         val episodes = line.episodes
-            .filter { it.playUrl.startsWith("http") }
-            .take(MAX_EPISODES)
         if (episodes.isEmpty()) return@runCatching null
         Hit(
             site = site,
@@ -141,8 +166,10 @@ object DoubanRoutePlay {
     }.onFailure { Log.w(TAG, "route ${site.key} fail: ${it.message}") }.getOrNull()
 
     /**
-     * 采集站搜索按相关度返回，但仍会混进续作/番外：
-     * 先取「片名完全相同」，其次「片名以关键词开头」，再次「互相包含」，最后才用首条。
+     * 采集站搜索按相关度返回，但仍会混进续作/番外，甚至完全不同的片：
+     * 先取「片名完全相同」，其次「片名以关键词开头」，再次「包含关键词」。
+     * **不再回退首条**——搜索"云初令"时无尽资源首条是"温暖的客栈·元气篇"，
+     * 拿首条会让用户点 A 却播 B。
      */
     private fun pickBest(items: List<VodItem>, keyword: String): VodItem? {
         val key = normalize(keyword)
@@ -150,7 +177,7 @@ object DoubanRoutePlay {
         items.firstOrNull { normalize(it.vodName) == key }?.let { return it }
         items.firstOrNull { normalize(it.vodName).startsWith(key) }?.let { return it }
         items.firstOrNull { normalize(it.vodName).contains(key) }?.let { return it }
-        return items.firstOrNull()
+        return null
     }
 
     /** 去空格、去常见分隔符、全角转半角、小写，便于片名比较 */

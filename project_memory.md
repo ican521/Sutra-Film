@@ -409,4 +409,9 @@
      播放地址也不解析（type=1 非 type=4，`resolvePlaySource` 原样返回 playUrl）。
    - **收藏/历史回放**：`VideoRepository.resolveSiteForPlayback` 开头认 `PandaRoutes.siteOf(sourceKey)`，
      内置线路 key 直接返回内置站点（不走接口配置、不动首页站源）。否则豆瓣条目播过的片在收藏里点不开。
+   - **线路内必须过滤非直链**：采集站同一部片常给两条线路，一条是 `/share/xxxx`、`/play/xxxx`
+     网页（`text/html`），一条是 `.../index.m3u8`。喂网页地址给播放器必然报「当前视频格式暂不支持」。
+     `DoubanRoutePlay.isDirectPlayable` 按 path 扩展名（m3u8/mp4/flv/ts/mkv/mov/mpd/avi）判断，
+     整条线路一集直链都没有就整条丢弃；同站多条可用线路比较「直链集数」再比「总集数」。
+     `pickBest` 也不许回退搜索结果首条（点 A 播 B）。
    - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。
