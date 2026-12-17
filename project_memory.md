@@ -304,11 +304,16 @@
      `FloatingBottomBar` 的 tab 项 `scale` 与两处 `panelOffset` 平移，原本 alpha=1/scale=1/offset=0 也常驻 `graphicsLayer`
      （每个图层每帧多一次离屏记录+合成+纹理上传）；现统一用 `derivedStateOf` 判「真在动画/非恒等」才挂 `Modifier.graphicsLayer`；
   ③ 新挂图层必须沿用此模式：`graphicsLayer { alpha = 动画值 }` 恒挂比「不加图层」贵，静止态一律不挂。
-  ④ **视频卡片不要再套 `Modifier.clip(SquircleShape)`（2026-12-17 atrace 定位）**：`SquircleShape` 是
-     `Outline.Generic`（贝塞尔路径），HWUI 对路径裁剪没有快速抗锯齿通道，只能 `saveLayer` + mask；
-     滚动时每张可见卡每帧重做一次整卡离屏光栅并上传纹理——25s trace 实测每帧 14 次纹理上传，
-     其中 11 次是整卡尺寸（767x548 / 766x547，被屏幕边缘裁后 476x547、276x548），约 18MB/帧，
-     GPU p50 4.9ms、p90 6.9ms（预算 6.06ms）。`VideoCard` 已给 `tvCardEffect` 传 `clipContent = false`，
-     圆角裁剪交给外层 miuix `Card` 的 `squircleSurface`（DstIn 遮罩，一次合成）。
-     注意：关 `LocalSquircleEnabled` 无效，因为 `SquircleShape` 是项目自带 shape，不走该开关（已实测排除）。
+  ④ **滚动区卡片（VideoCard）用 RRect 圆角，不用 squircle**（2026-12-17 atrace + 对 fongmi 源码定位）：
+     `SquircleShape` 是 `Outline.Generic`（贝塞尔路径），HWUI 对路径裁剪没有快速抗锯齿通道，只能
+     `saveLayer` + mask；miuix `Card` 的 `squircleSurface` 更直接：`CompositingStrategy.Offscreen`
+     + 四角 `DstIn` 遮罩 = 每张卡一个离屏合成层。Compose 滚动时每帧重放可见 item 的绘制指令，
+     这个层就每帧重光栅一次并上传整卡纹理——atrace 实测每帧 14 次纹理上传，其中 11 次是整卡尺寸
+     （767x548 / 766x547，被屏幕边缘裁后 476x547、276x548），约 18MB/帧，GPU p50 4.9ms（预算 6.06ms）。
+     参照 fongmi：`adapter_vod_rect.xml` 用 `ShapeableImageView` + 标准 RRect 圆角 + `foreground` 做按压，
+     没有任何离屏层；View 的 RenderNode DisplayList 滚动时不变，所以能满帧。
+     现 `VideoCard` 已改：`shape = RoundedCornerShape(corner)`、`clipContent = true`（clipRRect 快速路径），
+     并在卡片内 `CompositionLocalProvider(LocalSquircleEnabled provides false)` 让 miuix Card 退回
+     `clip(RoundedCornerShape) + background`。弹窗/搜索胶囊等静态组件继续用 squircle。
+     注意：全局关 `LocalSquircleEnabled` 对 `SquircleShape` 无效（项目自带 shape 不走该开关）；
      做 A/B 时先确认 trace 抓的是哪个包（`pm dump` 看 lastUpdateTime），否则结论会错配。

@@ -47,7 +47,8 @@ import com.ican.tvplay.ui.theme.LightOnSurface
 import com.ican.tvplay.ui.theme.PosterCaptionText
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
+import androidx.compose.runtime.CompositionLocalProvider
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import com.ican.tvplay.util.posterModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -97,9 +98,14 @@ fun VideoCard(
      */
     titleOverlay: Boolean = false,
 ) {
-    // 全局统一 16dp 连续曲率角（SquircleShape，与 miuix Card/弹窗同曲线风格，全 API 生效）
+    // 滚动区卡片用 16dp 标准圆角（RoundedCornerShape）。
+    // squircle 连续曲率必须靠 miuix squircleSurface 的 CompositingStrategy.Offscreen + 四角 DstIn
+    // 遮罩实现，等于每张卡一个离屏合成层；Compose 滚动时每帧重放可见 item 的绘制指令，
+    // 该层就每帧重光栅一次并把整卡纹理上传（atrace 实测每帧 11 张 767x548、约 18MB/帧）。
+    // RRect 在 HWUI 有 clipRRect 快速抗锯齿通道，不产生任何图层。
+    // 只改滚动区卡片；弹窗、搜索胶囊等静态组件继续用 SquircleShape。
     val corner = Spacing.corner
-    val shape = SquircleShape(corner)
+    val shape = RoundedCornerShape(corner)
     // 卡片底色：Card 背景色，兼作海报加载占位色
     val cardColor = MiuixTheme.colorScheme.surfaceContainer
     // 底部标题条：与搜索胶囊完全同源 —— 底 = surfaceContainerHigh（搜索胶囊底色），
@@ -110,6 +116,9 @@ fun VideoCard(
     Column(
         modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier),
     ) {
+        // 卡片底层关掉 squircleSurface 的离屏层：退回 clip(RoundedCornerShape) + 纯色底，
+        // 颜色仍取 Card 的 colors（surfaceContainer），与其他卡片占位色一致
+        CompositionLocalProvider(LocalSquircleEnabled provides false) {
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -125,11 +134,9 @@ fun VideoCard(
                     glow = false,
                     pressColor = LightOnSurface,
                     pressSinkAmount = 0.96f,
-                    // 外层 Card 的 squircleSurface 已按同一圆角裁剪内容，这层 clip 是重复裁剪。
-                    // 而 SquircleShape 是 Outline.Generic（贝塞尔路径），HWUI 对路径裁剪没有快速
-                    // 抗锯齿通道，只能 saveLayer + mask 合成：滚动时每张可见卡每帧重做一次整卡
-                    // 离屏光栅再上传（atrace 实测每帧 11 张 767x548 纹理上传、约 18MB/帧）。
-                    clipContent = false,
+                    // RRect 裁剪走 clipRRect 快速路径、不产生图层，这里保留裁剪以压住
+                    // 按压蒙层与聚焦描边的四角溢出
+                    clipContent = true,
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
@@ -242,6 +249,7 @@ fun VideoCard(
                     }
                 }
             }
+        }
         }
 
         // 海报内标题样式（实验）：标题 + 小标签不再压在海报上，改为卡片外部下方一行
