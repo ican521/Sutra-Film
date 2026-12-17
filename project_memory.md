@@ -265,3 +265,13 @@
   取站点交给播放页；首页站源继续用用户自己选的那档（或由 loadHomeSite 自动挑默认站）。
   另：`loadedSiteFor` 快路径只在「记录配置为空 或 与当前配置相同」时才可用——两份配置可能有同名 key 的站点，
   先命中加载态会把别的站的 api 拿来播。
+
+- **发版说明 `release_notes.md` 是发版前置条件**（2026-12-17）：`release.yml` 里 Release 说明一律
+  `--notes-file release_notes.md`，**不用** `--generate-notes`（那产出英文 What's Changed + PR 链接，App 内弹窗要中文条目）。
+  2026.12.17 就因为忘了改这个文件，新包配着上一版说明发出去了。
+  现在工作流在编译前有 `Verify release notes updated`：新 tag 且 `release_notes.md` 与上一个 Release
+  的 body 完全一致就直接失败；同日重跑（该 tag 已有 Release）跳过校验。
+  改过 `.github/workflows/*` 后 push 需要 token 带 `workflow` scope。
+- **App 侧不为更新说明做缓存**：`AppUpdateChecker` 里的 `fetchNotes` / `app_update_cache` 已删除，
+  `check(currentVersion)` 每次确认有新版本都重新 GET Release 页面。别再按 tag 缓存——说明事后修正时，
+  同 tag 的设备会一直显示旧正文，而清缓存只能清整个 App 数据。解析与展示口径（不截断、内部滚动、丢标题行）不变。
