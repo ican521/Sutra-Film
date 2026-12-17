@@ -580,7 +580,6 @@ private fun HeroSideBoard(
 @Composable
 private fun HeroSideBoardPlaceholder(modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(Spacing.corner)
-    val hairline = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
             .clip(shape)
@@ -600,12 +599,9 @@ private fun HeroSideBoardPlaceholder(modifier: Modifier = Modifier) {
                 maxLines = 1,
             )
             Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(hairline),
-            )
+            // 占位期不画分割线：空块里这条线是唯一可见内容，太扎眼。
+            // 用等高的 1dp 透明空位顶上，头部总高与真实侧栏一致，数据到达后行位置不位移
+            Spacer(Modifier.height(1.dp))
             Spacer(Modifier.height(6.dp))
             Column(modifier = Modifier.fillMaxSize()) {
                 repeat(5) {

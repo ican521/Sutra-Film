@@ -325,4 +325,5 @@
      `HomeHeroCarousel` 的 `sidePlaceholder` 收这个状态，空数据时画 `HeroSideBoardPlaceholder`：
      同宽 260dp、同 `HeroTabletHeight` 高、同 `surfaceContainer` 底 + 16dp 圆角 + `pageHorizontal` 内边距、
      同 10dp + 1dp 分割线 + 6dp 头部节奏，5 行等高（行高由 24dp 宽 5:7 缩略图位撑起），不画文字不加载图片。
-     拉取失败时侧栏占位与榜单占位一起消失、hero 回整宽。
+     **占位期不画那条分割线**（空块里它是唯一可见内容，太扎眼），改用等高的 1dp 透明空位保持头部总高，
+     真实侧栏的线不动。拉取失败时侧栏占位与榜单占位一起消失、hero 回整宽。
