@@ -95,7 +95,6 @@ private const val RANK_ROWS = 5
 @Composable
 private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
-    val hairline = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
@@ -109,13 +108,9 @@ private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
                 .padding(horizontal = 12.dp, vertical = 12.dp),
         ) {
             Spacer(Modifier.height(32.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 4.dp)
-                    .height(1.dp)
-                    .background(hairline),
-            )
+            // 榜名与列表之间：真实卡片这里有一条 hairline 分隔线，占位只留高度不画线
+            // （8+1+4=13dp，数据到达时行位置不跳）
+            Spacer(Modifier.height(13.dp))
             repeat(RANK_ROWS) {
                 Row(
                     modifier = Modifier
