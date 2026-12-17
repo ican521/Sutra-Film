@@ -275,3 +275,11 @@
 - **App 侧不为更新说明做缓存**：`AppUpdateChecker` 里的 `fetchNotes` / `app_update_cache` 已删除，
   `check(currentVersion)` 每次确认有新版本都重新 GET Release 页面。别再按 tag 缓存——说明事后修正时，
   同 tag 的设备会一直显示旧正文，而清缓存只能清整个 App 数据。解析与展示口径（不截断、内部滚动、丢标题行）不变。
+
+- **首页大卡图与选片口径对齐熊猫**（2026-12-17）：`HeroItem.backdrop` = 条目自带 `photos` 的第一张，
+  **不按宽高比筛**（竖剧照直接裁满），对应熊猫 `normalize.ts` 的 `photos.map(imageUrl).find(Boolean)`；
+  ① 剧集那 3 条走 `/tv/recommend?start=0&count=14&sort=U&tags=电视剧`（熊猫 `LANES.tv`），不再用 `tv_hot`；
+  ② 电影那 2 条仍走 `movie_latest`（条目不携带 `photos`），**只有这两条**补一次
+  `movie/{id}/photos?count=8` + 「宽≥600 且 1.3~2.8 且非动图」打分挑横图，别再对剧集条目也打这个请求；
+  ③ 拿不到图时 `HeroBackdrop` 用竖海报做氛围底：`scale 1.5` + `blur(56.dp)` + 饱和度 1.35 + `BiasAlignment(0.5f, -0.4f)`，
+  对应熊猫 `.hero__img[data-ambient]`。别再退回「挑不到横图就整块空白」——2026.12.17《新聊斋》就是这样空着的。
