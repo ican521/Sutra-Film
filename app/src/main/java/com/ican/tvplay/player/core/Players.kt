@@ -618,6 +618,21 @@ object Players {
         )
     }
 
+    /**
+     * 播放页 → 主页跨站源搜索：内置线路里没有这部片时，播放页只剩「返回」没有出路，
+     * 由这里把片名交回主 Activity，AppRoot 收到后打开跨站源搜索页（站源选择不动）。
+     */
+    data class SearchRequest(val token: Long, val keyword: String)
+
+    private val _searchRequest = MutableStateFlow<SearchRequest?>(null)
+    val searchRequest: StateFlow<SearchRequest?> = _searchRequest.asStateFlow()
+
+    fun requestSearch(keyword: String) {
+        val key = keyword.trim()
+        if (key.isEmpty()) return
+        _searchRequest.value = SearchRequest(System.currentTimeMillis(), key)
+    }
+
     /** player 实例变化钩子（PlaybackService 的 MediaSession 同步 setPlayer 用） */
     var onPlayerChanged: ((Player?) -> Unit)? = null
 

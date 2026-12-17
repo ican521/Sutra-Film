@@ -40,6 +40,12 @@ object DoubanAliases {
     /** 结果缓存：同一部片反复点、切集回看不重复查（区间是标题的纯函数） */
     private const val TTL_MS = 30 * 60_000L
 
+    /**
+     * 查不到时的缓存：只留 2 分钟。豆瓣接口限流、网络抖一下都会查不到，
+     * 若和命中的一样缓存半小时，这部片半小时内都会退回播第 1 集。
+     */
+    private const val MISS_TTL_MS = 2 * 60_000L
+
     /** 一个区间：别名里的段名 + 起止集号（采集站整部记录里的真实集号） */
     data class Range(val name: String, val first: Int, val last: Int) {
         /** 这一段一共几集（选集列表的长度） */
@@ -74,7 +80,8 @@ object DoubanAliases {
         val base = DoubanRoutePlay.stripSeasonSuffix(keyword)
         if (base == keyword) return@withContext null
         cache[keyword]?.let { entry ->
-            if (System.currentTimeMillis() - entry.at < TTL_MS) return@withContext entry.range
+            val ttl = if (entry.range != null) TTL_MS else MISS_TTL_MS
+            if (System.currentTimeMillis() - entry.at < ttl) return@withContext entry.range
         }
         val range = runCatching { query(keyword, base) }
             .onFailure { Log.w(TAG, "alias $keyword fail: ${it.message}") }

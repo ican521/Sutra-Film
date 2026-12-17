@@ -1958,6 +1958,13 @@ fun PlayerScreen(
         }
         PlayerErrorScreen(
             playerError = playerState.error,
+            // 豆瓣条目（内置线路）走到这里 = 九条线路都没有这部片，只剩「返回」就没有出路了：
+            // 把片名交给主页去开跨站源搜索
+            searchKeyword = com.ican.tvplay.data.remote.DoubanRoutePlay.titleOf(videoId).ifBlank { null },
+            onSearch = { keyword ->
+                Players.requestSearch(keyword)
+                handleBack()
+            },
             onBack = { handleBack() },
         )
         return
@@ -6639,10 +6646,15 @@ private fun isTorrentOnlyLink(url: String): Boolean {
 /**
  * 当 VideoRepository.getVideo + Players.consumeCachedVideo 都查不到时，
  * 渲染这个全屏错误界面替代残缺的 PortraitPlayLayout（纯白底+只有控制按钮）。
+ *
+ * [searchKeyword] 非空 = 这是豆瓣内置线路的条目（九条线路都没这部剧）：
+ * 除了「返回」再给一个「跨站源搜索」，让用户还有别处可找，不至于卡死在错误页。
  */
 @Composable
 private fun PlayerErrorScreen(
     playerError: String?,
+    searchKeyword: String? = null,
+    onSearch: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     Box(
@@ -6669,29 +6681,69 @@ private fun PlayerErrorScreen(
                 color = MiuixTheme.colorScheme.onBackground,
             )
             Text(
-                text = playerError ?: "请求超时，返回重试一下吧",
+                text = playerError ?: if (searchKeyword != null) {
+                    "内置线路里没有找到这部片，可以试试跨站源搜索"
+                } else {
+                    "请求超时，返回重试一下吧"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            Box(
-                modifier = Modifier
-                    .padding(top = 12.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(MiuixTheme.colorScheme.primary)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onBack() }
-                    .padding(horizontal = 24.dp, vertical = 12.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 12.dp),
             ) {
-                Text(
-                    text = "返回",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MiuixTheme.colorScheme.onPrimary,
-                )
+                if (searchKeyword != null) {
+                    ErrorActionButton(
+                        text = "跨站源搜索",
+                        container = MiuixTheme.colorScheme.primary,
+                        content = MiuixTheme.colorScheme.onPrimary,
+                        onClick = { onSearch(searchKeyword) },
+                    )
+                    ErrorActionButton(
+                        text = "返回",
+                        container = MiuixTheme.colorScheme.surfaceContainer,
+                        content = MiuixTheme.colorScheme.onBackground,
+                        onClick = onBack,
+                    )
+                } else {
+                    ErrorActionButton(
+                        text = "返回",
+                        container = MiuixTheme.colorScheme.primary,
+                        content = MiuixTheme.colorScheme.onPrimary,
+                        onClick = onBack,
+                    )
+                }
             }
         }
+    }
+}
+
+/** 错误页胶囊按钮（与错误页原有那颗一致的形状与尺寸） */
+@Composable
+private fun ErrorActionButton(
+    text: String,
+    container: androidx.compose.ui.graphics.Color,
+    content: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(percent = 50))
+            .background(container)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onClick() }
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = content,
+        )
     }
 }
 

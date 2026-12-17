@@ -431,4 +431,7 @@
      → `DoubanRoutePlay.cutRange` 把命中线路裁到这一段并**重新从 1 编号**（地址仍指向真实第 177 集，照熊猫 `runOf`）。
      只在标题带季数/年番后缀时才查（不带后缀就是第一段），且与采集站搜索并行开跑，不占点击关键路径。
      `cutRange` 三道保护：带集号条目 ≥90%、最大集号 ≤ 条目数×3+10、重复编号剔除；任一不过退回全集，宁播第 1 集不给错段。
+   - **九条线路全 miss 的出口**（2026-12-18）：豆瓣条目聚合结果为空时播放页会走 `PlayerErrorScreen`，
+     那里必须给「跨站源搜索」按钮（`Players.requestSearch(keyword)` → `AppRoot` 收集后 `navigator.push(Route.Search(keyword))`），
+     不能只留一个「返回」让用户卡死。非豆瓣条目（普通站源）不显示这颗按钮。
    - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。

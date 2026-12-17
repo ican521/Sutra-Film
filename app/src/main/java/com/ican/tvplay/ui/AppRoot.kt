@@ -261,6 +261,13 @@ fun AppRoot() {
             }
         }
 
+        // 播放页「内置线路没有这部片」→ 回主页打开跨站源搜索（带片名直接搜）
+        LaunchedEffect(Unit) {
+            Players.searchRequest.collect { req ->
+                if (req != null) navigator.push(Route.Search(req.keyword))
+            }
+        }
+
         // 启动追番检测：先按库里已有数据立即判断是否弹面板，追更检测放后台跑，跑完再刷新面板内容
         LaunchedEffect(Unit) {
             val todayItems = updatesViewModel.startupTodayUpdates()
