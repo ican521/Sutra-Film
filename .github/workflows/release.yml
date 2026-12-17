@@ -62,6 +62,31 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "apk=Sutra-Film-$TAG.apk" >> "$GITHUB_OUTPUT"
 
+      - name: Verify release notes updated
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 发版说明取仓库根目录的 release_notes.md，人工维护。
+          # 踩过的坑：忘了改这个文件就直接跑工作流，新版本 Release 会原样复用上一版的说明，
+          # App 更新弹窗里显示的仍是上个版本的更新内容。这里在编译前先卡一道：
+          # 说明与上一个 Release 完全一致，就判定成「这版没写更新内容」，直接失败。
+          TAG="${{ steps.ver.outputs.tag }}"
+          if gh release view "$TAG" --json tagName > /dev/null 2>&1; then
+            echo "::notice::$TAG 的 Release 已存在，本次是重新出包，跳过说明校验"
+            exit 0
+          fi
+          PREV="$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || true)"
+          if [ -z "$PREV" ] || [ "$PREV" = "null" ]; then
+            echo "::notice::还没有历史 Release，跳过说明校验"
+            exit 0
+          fi
+          if [ "$(gh release view "$PREV" --json body --jq .body)" = "$(cat release_notes.md)" ]; then
+            echo "::error::release_notes.md 与 $PREV 的说明完全一致，等于这版没写更新内容；请先更新 release_notes.md 再发版"
+            exit 1
+          fi
+          echo "release_notes.md 相对 $PREV 已有更新"
+
       - name: Build release
         run: |
           # Windows 下检出的 gradlew 没有可执行位，Linux runner 上直接跑会 exit 126
