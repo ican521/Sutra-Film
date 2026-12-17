@@ -371,4 +371,16 @@
      **点击只调 `onChipClick(index)` 切当前站源顶部 Tab，不自动切站源**；普通站源下不显示。
    - 下拉刷新豆瓣分类：`getCategoryVideosPage(..., force = forceNetwork)` → `repo.getVideosPage(force)` →
      `loadCategoryPage(refresh = force)` → `fetchCategoryVideos(force)` → `DoubanChannelSource.page(force = true)` 丢游标重取。
+   - **豆瓣分类筛选（2026-12-17，与普通站源同一套面板）**：`DoubanChannels.filtersOf(key)` 给五个豆瓣分类生成
+     `VideoFilter` 三行——`genre` 类型 / `region` 地区 / `year` 年份，词表照熊猫 `taxonomy.ts`
+     （GENRES 五组、`华语/欧美` + 国家、`今年→2010` + `2000年代…60年代` + `更早`）。
+     `init` 全部为 null，所以空 extend 即默认态、仍走首屏缓存；有筛选时绕缓存直连。
+     取数链路：`loadCategoryPage(extend)` → `fetchCategoryVideos(extend)` → `loadDoubanCategoryPage(extend)` →
+     `DoubanChannelSource.page(key, page, force, extend)`；tags 拼接顺序 `lane.tags, genre, region, year`
+     （逗号分隔，照熊猫 `readLane`），豆瓣 tag 会漏标，所以年份/地区还要按条目自身
+     `card_subtitle`（`年份 / 地区 / 类型` 段）与 `countries` 二次校验（`DoubanChannels.matchesYear` /
+     `matchesRegion`，都是熊猫 `taxonomy.matchesYear` / `matchesRegion` 的 Kotlin 版）。
+     分页游标按 `type|genre|region|year` 各自一份 `ChannelState`，切筛选条件不串页；
+     **带筛选时不做集合片单兜底**（集合不认筛选条件，会混进不符的片子）。
+     筛选面板与左上角菜单「筛选」项完全复用站源那套（`FilterSheetDialog`），未新增 UI。
    - 用户已否决：点「更多」时自动切换到豆瓣站源。

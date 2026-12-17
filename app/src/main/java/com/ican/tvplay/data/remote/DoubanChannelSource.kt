@@ -2,6 +2,8 @@ package com.ican.tvplay.data.remote
 
 import android.util.Log
 import com.ican.tvplay.data.model.VideoCategory
+import com.ican.tvplay.data.model.VideoFilter
+import com.ican.tvplay.data.model.VideoFilterValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -33,6 +35,11 @@ object DoubanChannels {
     const val VARIETY = "variety"
     const val ANIME = "anime"
     const val DOC = "doc"
+
+    /** 筛选维度的 extend 键（与普通站源 fongmi Filter.key 同一套面板，见 [filtersOf]） */
+    const val FILTER_GENRE = "genre"
+    const val FILTER_REGION = "region"
+    const val FILTER_YEAR = "year"
 
     /** 全部 key（规范顺序，不含用户排序） */
     val ALL = listOf(TV, MOVIE, VARIETY, ANIME, DOC)
@@ -68,9 +75,137 @@ object DoubanChannels {
         return categoryId.removePrefix(PREFIX).takeIf { it in ALL }
     }
 
-    /** 按用户顺序生成豆瓣站源分类表（catId = douban_<key>，name = 中文标题） */
+    /** 按用户顺序生成豆瓣站源分类表（catId = douban_<key>，name = 中文标题，带类型/地区/年份三行筛选） */
     fun categories(order: List<String>): List<VideoCategory> =
-        normalizeOrder(order).map { VideoCategory(id = categoryIdOf(it), name = titleOf(it)) }
+        normalizeOrder(order).map {
+            VideoCategory(id = categoryIdOf(it), name = titleOf(it), filters = filtersOf(it))
+        }
+
+    // ===== 分类筛选（对齐熊猫 taxonomy.ts：类型 / 地区 / 年份，全部是豆瓣 tag） =====
+
+    private fun words(value: String): List<String> = value.split(Regex("\\s+")).filter { it.isNotBlank() }
+
+    /** 每频道的类型词表（熊猫 GENRES，只收探测过能出片的豆瓣 tag） */
+    private val GENRES: Map<String, List<String>> = mapOf(
+        TV to words(
+            """
+            剧情 爱情 喜剧 悬疑 古装 都市 家庭 犯罪 刑侦 奇幻 科幻 武侠 仙侠 玄幻 历史 战争 年代 青春 校园 职场
+            动作 谍战 军旅 抗战 医疗 律政 商战 农村 宫廷 宫斗 权谋 穿越 重生 甜宠 偶像 励志 探案 推理 惊悚 恐怖
+            冒险 警匪 黑帮 反腐 民国 革命 神话 女性 婚姻 亲情 友情 成长 治愈 现实 社会 复仇 创业 运动 音乐
+            传记 灾难 丧尸 吸血鬼 超级英雄 政治 西部 情景喜剧 黑色幽默 短剧 迷你剧 小说改编
+            """,
+        ),
+        MOVIE to words(
+            """
+            剧情 喜剧 爱情 动作 科幻 悬疑 犯罪 惊悚 恐怖 冒险 奇幻 动画 战争 历史 传记 音乐 歌舞 武侠 古装 灾难
+            西部 家庭 儿童 运动 青春 校园 文艺 纪录片 短片 黑色幽默 公路 警匪 黑帮 功夫 谍战 特工 间谍 推理 侦探 烧脑
+            反转 心理 人性 社会 现实 女性 励志 治愈 温情 亲情 友情 成长 浪漫 搞笑 魔幻 史诗 神话 超级英雄 漫威 DC
+            迪士尼 皮克斯 吉卜力 丧尸 吸血鬼 怪物 灵异 外星人 机器人 人工智能 太空 末日 赛博朋克 穿越 恐龙 复仇 监狱 越狱
+            律政 政治 宗教 军事 二战 抗战 赛车 美食 旅行 艺术 戏曲 默片 cult 黑色电影 独立电影 小说改编 真实事件改编 经典
+            都市 农村 职场 医疗 年代 宫廷
+            """,
+        ),
+        ANIME to words(
+            """
+            热血 冒险 搞笑 恋爱 校园 日常 治愈 奇幻 科幻 悬疑 推理 战斗 动作 机甲 机器人 运动 竞技 音乐 偶像 魔法
+            魔幻 穿越 历史 战争 神话 武侠 玄幻 修仙 仙侠 古风 国风 青春 励志 成长 少女 百合 耽美 萌 喜剧
+            爱情 家庭 儿童 少儿 亲子 童话 动物 科普 感人 温情 催泪 致郁 恐怖 惊悚 犯罪 侦探 吸血鬼 妖怪 忍者 超能力
+            赛博朋克 太空 游戏 特摄 漫画改编 游戏改编 原创 泡面番 OVA 定格动画 3D 迪士尼 皮克斯 吉卜力 梦工厂 漫威 DC 高达
+            柯南 哆啦A梦 黑色幽默 文艺 哲学 人性
+            """,
+        ),
+        VARIETY to words(
+            """
+            真人秀 脱口秀 音乐 喜剧 搞笑 旅行 竞技 选秀 访谈 谈话 舞蹈 街舞 说唱 乐队 嘻哈 亲子 萌娃 恋爱 情感 职场
+            文化 生活 游戏 推理 悬疑 密室 生存 偶像 明星 时尚 运动 体育 篮球 足球 汽车 辩论 演讲 表演 演技 相声
+            文学 诗词 传统文化 纪实 历史 艺术 教育 歌舞 家庭 爱情 冒险 探险 自然 宠物 励志 治愈 成长 青春 校园 社会
+            女性 军事
+            """,
+        ),
+        DOC to words(
+            """
+            自然 人文 社会 历史 美食 饮食 地理 科学 宇宙 天文 太空 动物 植物 海洋 生态 环保 艺术 音乐 摇滚 舞蹈
+            传记 人物 运动 体育 足球 军事 战争 二战 考古 文物 博物馆 建筑 设计 摄影 旅行 探险 犯罪 医疗 医学 健康
+            教育 经济 金融 商业 政治 科技 文化 文学 生活 纪实 真实 宗教 哲学 心理 城市 农村 女性 儿童 家庭 灾难
+            生物 人类 生命 时尚 新闻 传统 航空 物理 BBC NHK 国家地理 Netflix HBO PBS Discovery CCTV 央视
+            """,
+        ),
+    )
+
+    private val COUNTRIES = words(
+        """
+        中国大陆 中国香港 中国台湾 日本 韩国 美国 英国 法国 德国 意大利 西班牙 印度 泰国 俄罗斯 加拿大 澳大利亚
+        爱尔兰 瑞典 丹麦 挪威 芬兰 荷兰 比利时 瑞士 奥地利 波兰 捷克 匈牙利 葡萄牙 希腊 冰岛 土耳其 以色列 伊朗 新西兰 新加坡
+        马来西亚 越南 菲律宾 印度尼西亚 巴西 墨西哥 阿根廷 南非
+        """,
+    )
+
+    /** 豆瓣自己的语种群：这两个不按条目地区二次校验（熊猫 REGION_GROUPS） */
+    val REGION_GROUPS = listOf("华语", "欧美")
+
+    /** 片太少、熊猫从候选里剔掉的国家 */
+    private val SPARSE_REGIONS: Map<String, Set<String>> = mapOf(
+        VARIETY to setOf("冰岛", "伊朗", "越南", "印度尼西亚"),
+    )
+
+    fun regionsOf(key: String): List<String> {
+        val sparse = SPARSE_REGIONS[key].orEmpty()
+        return REGION_GROUPS + COUNTRIES.filter { it !in sparse }
+    }
+
+    /** 年份档：今年往前到 2010，再按年代，最后「更早」（熊猫 yearChoices） */
+    fun yearChoices(now: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)): List<String> =
+        (now downTo 2010).map { it.toString() } +
+            listOf("2000年代", "90年代", "80年代", "70年代", "60年代", "更早")
+
+    private val DECADE_SPANS: Map<String, IntRange> = mapOf(
+        "2000年代" to 2000..2009,
+        "90年代" to 1990..1999,
+        "80年代" to 1980..1989,
+        "70年代" to 1970..1979,
+        "60年代" to 1960..1969,
+        "更早" to 0..1959,
+    )
+
+    private val FILTER_YEAR_RE = Regex("^(?:19|20)\\d{2}$")
+
+    /** 年份二次校验（熊猫 matchesYear）：豆瓣 tag 会漏，按条目自己的年份复核 */
+    fun matchesYear(year: Int, selected: String?): Boolean {
+        if (selected.isNullOrBlank()) return true
+        if (FILTER_YEAR_RE.matches(selected)) return year == selected.toInt()
+        val span = DECADE_SPANS[selected] ?: return true
+        return year > 0 && year in span
+    }
+
+    /** 地区二次校验（熊猫 matchesRegion）：语种群不校验，其余按条目 countries / 副标题地区复核 */
+    fun matchesRegion(region: String, selected: String?): Boolean {
+        if (selected.isNullOrBlank() || selected in REGION_GROUPS) return true
+        if (region.isBlank()) return false
+        return region.split(Regex("[\\s/]+")).filter { it.isNotBlank() }.contains(selected)
+    }
+
+    /** 一个频道的三行筛选（类型 / 地区 / 年份），面板与普通站源完全同一套渲染 */
+    fun filtersOf(key: String): List<VideoFilter> {
+        val genres = GENRES[key].orEmpty()
+        if (genres.isEmpty()) return emptyList()
+        return listOf(
+            VideoFilter(
+                key = FILTER_GENRE,
+                name = "类型",
+                value = genres.map { VideoFilterValue(n = it, v = it) },
+            ),
+            VideoFilter(
+                key = FILTER_REGION,
+                name = "地区",
+                value = regionsOf(key).map { VideoFilterValue(n = it, v = it) },
+            ),
+            VideoFilter(
+                key = FILTER_YEAR,
+                name = "年份",
+                value = yearChoices().map { VideoFilterValue(n = it, v = it) },
+            ),
+        )
+    }
 }
 
 /**
@@ -178,6 +313,8 @@ object DoubanChannelSource {
         val rating: SubjectRating? = null,
         @SerialName("card_subtitle") val cardSubtitle: String = "",
         val genres: List<String> = emptyList(),
+        /** 条目自身的国家/地区（部分接口给，用于「地区」筛选二次校验） */
+        val countries: List<String> = emptyList(),
         @SerialName("is_show") val isShow: Boolean? = null,
     )
 
@@ -196,10 +333,18 @@ object DoubanChannelSource {
         val item: FeedItem,
         val kind: String,
         val channelType: String,
+        /** 条目地区（countries 或副标题里的地区段），空 = 没给；「地区」筛选据此复核 */
+        val region: String = "",
     )
 
     /** 一个频道的分页状态（照熊猫 listChannel 的 Cursor：每路 offset + done + 已合并条目） */
-    private class ChannelState(val type: String) {
+    private class ChannelState(
+        val type: String,
+        /** 生效的筛选条件（类型/地区/年份，空 = 默认列表）；游标按条件各自独立 */
+        val genre: String = "",
+        val region: String = "",
+        val year: String = "",
+    ) {
         val lanes: List<Lane> = LANES.getValue(type)
         val offsets = IntArray(lanes.size)
         val done = BooleanArray(lanes.size)
@@ -209,17 +354,32 @@ object DoubanChannelSource {
         var fallbackUsed = false
         var at = 0L
         val mutex = Mutex()
+
+        /** 是否默认（无筛选）列表：只有默认态才会在推荐流全挂时退回集合片单 */
+        val isDefault: Boolean get() = genre.isBlank() && region.isBlank() && year.isBlank()
     }
 
     private val states = java.util.concurrent.ConcurrentHashMap<String, ChannelState>()
 
     /**
      * 频道分页：返回第 [page] 页（从 1 开始）的条目；没有更多返回空列表。
-     * [force] = true 时丢弃该频道已有分页状态重新取（下拉刷新用）。
+     * [filters] = 分类筛选面板的 extend（键 [DoubanChannels.FILTER_GENRE] / [DoubanChannels.FILTER_REGION] /
+     * [DoubanChannels.FILTER_YEAR]），拼进豆瓣 tags 并按条目自身年份/地区复核；不同条件各自一份游标。
+     * [force] = true 时丢弃该条件已有分页状态重新取（下拉刷新用）。
      */
-    suspend fun page(type: String, page: Int, force: Boolean = false): List<FeedItem> {
+    suspend fun page(
+        type: String,
+        page: Int,
+        force: Boolean = false,
+        filters: Map<String, String> = emptyMap(),
+    ): List<FeedItem> {
         if (type !in DoubanChannels.ALL || page < 1) return emptyList()
-        val state = states.computeIfAbsent(type) { ChannelState(it) }
+        val genre = filters[DoubanChannels.FILTER_GENRE].orEmpty().trim()
+        val region = filters[DoubanChannels.FILTER_REGION].orEmpty().trim()
+        val year = filters[DoubanChannels.FILTER_YEAR].orEmpty().trim()
+        val state = states.computeIfAbsent("$type|$genre|$region|$year") {
+            ChannelState(type, genre, region, year)
+        }
         return state.mutex.withLock {
             if (force || (state.at > 0 && System.currentTimeMillis() - state.at > TTL_MS)) resetLocked(state)
             val target = page * PAGE_SIZE
@@ -285,7 +445,7 @@ object DoubanChannelSource {
         }
         val results = withContext(Dispatchers.IO) {
             open.map { i ->
-                runCatching { fetchLane(state.lanes[i], state.offsets[i]) }
+                runCatching { fetchLane(state.lanes[i], state.offsets[i], state) }
                     .onFailure { Log.e(CHANNEL_TAG, "${state.type} lane ${state.lanes[i].kind} fail", it) }
             }
         }
@@ -296,12 +456,20 @@ object DoubanChannelSource {
             r.onSuccess { lane ->
                 state.offsets[i] = lane.next
                 if (lane.items.isEmpty() || lane.total <= 0 || lane.next >= lane.total) state.done[i] = true
-                buckets.add(lane.items.filter { it.matches(state.type) })
+                // 频道归属 + 年份/地区按条目自身复核（豆瓣 tag 会漏标，照熊猫 readLane 末尾）
+                buckets.add(
+                    lane.items.filter {
+                        it.matches(state.type) &&
+                            DoubanChannels.matchesYear(it.item.year, state.year) &&
+                            DoubanChannels.matchesRegion(it.region, state.region)
+                    },
+                )
             }.onFailure { failed = true }
         }
         if (failed && state.items.isEmpty() && buckets.all { it.isEmpty() }) {
             val lastError = results.firstNotNullOfOrNull { it.exceptionOrNull() }
-            if (tryFallback(state)) return
+            // 带筛选时不用集合兜底：集合片单不认筛选条件，会混进不符的片子
+            if (state.isDefault && tryFallback(state)) return
             throw lastError ?: IllegalStateException("douban channel ${state.type} empty")
         }
         // 交替合并：外层按下标、内层按路顺序取（熊猫：for i in max(...) for bucket of buckets）
@@ -319,9 +487,16 @@ object DoubanChannelSource {
 
     private data class LaneResult(val items: List<Normalized>, val next: Int, val total: Int)
 
-    private fun fetchLane(lane: Lane, start: Int): LaneResult {
-        val tags = if (lane.tags.isBlank()) "" else "&tags=${URLEncoder.encode(lane.tags, "UTF-8")}"
-        val url = "$BASE/${lane.kind}/recommend?start=$start&count=$LANE_COUNT&sort=U$tags"
+    /**
+     * 取一路。筛选条件照熊猫 readLane：lane 自带 tag + 类型 + 地区 + 年份，逗号拼成一个 tags 参数。
+     * （豆瓣用户 tag 会跨格式泄漏，所以年份/地区还要在 [fetchRound] 里按条目自身再校验一遍。）
+     */
+    private fun fetchLane(lane: Lane, start: Int, state: ChannelState): LaneResult {
+        val tags = listOf(lane.tags, state.genre, state.region, state.year)
+            .filter { it.isNotBlank() }
+            .joinToString(",")
+        val tagsParam = if (tags.isBlank()) "" else "&tags=${URLEncoder.encode(tags, "UTF-8")}"
+        val url = "$BASE/${lane.kind}/recommend?start=$start&count=$LANE_COUNT&sort=U$tagsParam"
         val resp = json.decodeFromString<RecommendResp>(request(url))
         val norm = resp.items.mapNotNull { it.normalize() }
         val next = start + if (resp.count > 0) resp.count else LANE_COUNT
@@ -384,6 +559,8 @@ object DoubanChannelSource {
             idx++
         }
         if (parts.getOrNull(idx) in LEADING_TYPE_WORDS) idx++
+        // 跳过「年份/类别词」后，当前段是地区（熊猫 subtitleParts.region），下一段是类型
+        val subRegion = parts.getOrNull(idx).orEmpty()
         val subGenres = parts.getOrNull(idx + 1)
             ?.split(Regex("\\s+"))
             ?.filter { it in FORMAL_GENRES }
@@ -401,6 +578,8 @@ object DoubanChannelSource {
         val yearInt = (year.trim().ifEmpty { subYear?.toString().orEmpty() })
             .takeIf { YEAR_RE.matches(it) }?.toIntOrNull() ?: 0
         val score = (rating?.value ?: 0.0).let { if (it > 0.0 && it <= 10.0) it else 0.0 }
+        // 地区：条目自带的 countries 优先，没有再退回副标题里的地区段（熊猫 normalize.region）
+        val region = countries.joinToString(" / ").ifBlank { subRegion }
         return Normalized(
             item = FeedItem(
                 id = rawId,
@@ -409,9 +588,11 @@ object DoubanChannelSource {
                 year = yearInt,
                 genre = allGenres.firstOrNull().orEmpty(),
                 score = score,
+                region = region,
             ),
             kind = rawKind,
             channelType = channelType,
+            region = region,
         )
     }
 

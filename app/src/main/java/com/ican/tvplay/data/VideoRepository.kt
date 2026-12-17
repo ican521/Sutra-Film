@@ -495,14 +495,18 @@ class VideoRepository(
         return true
     }
 
-    /** 豆瓣频道（catId = douban_<key>）分页：走 [DoubanChannelSource]，[force] 时丢弃旧游标重取 */
+    /**
+     * 豆瓣频道（catId = douban_<key>）分页：走 [DoubanChannelSource]，[force] 时丢弃旧游标重取；
+     * [extend] 是分类筛选面板（类型/地区/年份），与普通站源同一套面板、同一套 extend 语义。
+     */
     private suspend fun loadDoubanCategoryPage(
         cat: VideoCategory,
         page: Int,
         force: Boolean,
+        extend: Map<String, String> = emptyMap(),
     ): VideoPage {
         val key = DoubanChannels.keyOfCategoryId(cat.id) ?: return VideoPage(emptyList(), 0)
-        val items = DoubanChannelSource.page(key, page, force)
+        val items = DoubanChannelSource.page(key, page, force, extend)
         val videos = items.map { it.toDoubanVideo(cat) }
         // pageCount 固定 0：可继续翻，翻到空页自然停（与站源语义一致）
         return VideoPage(videos, 0)
@@ -517,7 +521,7 @@ class VideoRepository(
         categoryName = cat.name,
         year = year,
         rating = if (score > 0.0) String.format(java.util.Locale.US, "%.1f", score) else "",
-        region = "",
+        region = region,
         description = "",
         tags = if (genre.isBlank()) emptyList() else listOf(genre),
         episodes = emptyList(),
@@ -1202,9 +1206,9 @@ class VideoRepository(
     ): VideoPage {
         // 「推荐」是虚拟分类，卡片只来自 homeContent 本地缓存；缓存未命中就返回空，绝不发 categoryContent
         if (cat.id == HOME_REC_CATEGORY_ID) return VideoPage(emptyList(), 0)
-        // 豆瓣内置站源的分类（douban_<key>）：走豆瓣频道数据源，支持上滑分页
+        // 豆瓣内置站源的分类（douban_<key>）：走豆瓣频道数据源，支持上滑分页与类型/地区/年份筛选
         if (DoubanChannels.keyOfCategoryId(cat.id) != null) {
-            return loadDoubanCategoryPage(cat, page, force = force && page == 1)
+            return loadDoubanCategoryPage(cat, page, force = force && page == 1, extend = extend)
         }
         return if (loaded.site.isSpider()) {
             // 冷启动时「配置+分类」先由磁盘缓存恢复，spider 仍在后台加载（[ensureLoaded] 网络刷新）。

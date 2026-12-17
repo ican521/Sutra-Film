@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -294,6 +296,8 @@ fun PersonalizationScreen(
                                         viewModel.setDoubanShelfOrder(next)
                                     },
                                 )
+                                // 两个按钮并排：沿用全局「并排按钮间距」，否则两个胶囊会贴在一起
+                                Spacer(Modifier.width(Spacing.dialogButtonGap))
                                 TextButton(
                                     text = "下移",
                                     enabled = index < doubanShelfOrder.size - 1,

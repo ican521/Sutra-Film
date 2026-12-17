@@ -35,6 +35,8 @@ data class FeedItem(
     val genre: String,
     /** 豆瓣评分（0 = 豆瓣没给分，界面不画） */
     val score: Double,
+    /** 地区（豆瓣 countries 或副标题地区段，空 = 没给）；「地区」筛选二次校验用，卡片不画 */
+    val region: String = "",
 )
 
 /** 首页一块内置片单：界面上「一块标题 + 一排海报卡」 */

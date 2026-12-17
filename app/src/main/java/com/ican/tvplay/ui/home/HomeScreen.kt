@@ -391,6 +391,17 @@ fun HomeScreen(
         tappedChipIndex = index
         scope.launch { pagerState.animateScrollToPage(index) }
     }
+    // 「更多 ›」是页面内部（列表里）的点击：抬手时 pager 的手势链还没释放，
+    // 同帧调 animateScrollToPage 会被用户输入的滚动优先级取消 —— 表现就是顶部高亮切了、页面没动。
+    // 先让出一帧再滚；滚完校验落点，没到位就硬跳兜底，保证一定切到目标分类。
+    val onMoreToCategory: (Int) -> Unit = { index ->
+        tappedChipIndex = index
+        scope.launch {
+            withFrameNanos { }
+            runCatching { pagerState.animateScrollToPage(index) }
+            if (pagerState.settledPage != index) pagerState.scrollToPage(index)
+        }
+    }
     // pager 滑动停止（含点击翻页完成、手势滑动）→ 清除点击态，指示器回归跟随 pager
     LaunchedEffect(pagerState.settledPage) {
         tappedChipIndex = null
@@ -1119,7 +1130,7 @@ fun HomeScreen(
                                     DoubanShelfHeader(
                                         title = shelf.title,
                                         onMoreClick = if (moreIndex >= 0) {
-                                            { onChipClick(moreIndex) }
+                                            { onMoreToCategory(moreIndex) }
                                         } else {
                                             null
                                         },
