@@ -1218,8 +1218,12 @@ fun HomeScreen(
                         }
                     }
                 }
-                // 分类无内容 / 加载失败：给出空态与重试入口（避免纯白屏）
-                if (!pageLoading && pageVideos.value.isEmpty()) {
+                // 分类无内容 / 加载失败：给出空态与重试入口（避免纯白屏）。
+                // 内置「首页」除外：它的卡片来自豆瓣片单，`pageVideos` 本来就是空，
+                // 不能据此报「这个分类暂无内容」；片单全空时页面就只留 hero 与榜单
+                if (!pageLoading && pageVideos.value.isEmpty() &&
+                    pageCategory?.id != HOME_BUILTIN_CATEGORY_ID
+                ) {
                     EmptyState(
                         text = "这个分类暂无内容",
                         modifier = Modifier.padding(
