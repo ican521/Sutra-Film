@@ -47,3 +47,6 @@ docs/tmp/
 # 文档仅本地留档，不上传 GitHub
 # （gradle/ 里的 wrapper 与 libs.versions.toml 必须入库，否则新机器 clone 后编不过）
 /docs/
+
+# 设计稿原图（不参与构建，不入库）
+/design/
