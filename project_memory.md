@@ -286,16 +286,14 @@
   ④ 唯一刻意偏离熊猫：推荐流剧照地址里写死的 `/view/photo/m/`（实测 540×342）换成 `/view/photo/l/`
   （实测 1701×1080、约 146KB），否则手机大卡约 1080px 宽会明显发糊；逻辑在 `DoubanHeroSource.heroStillUrl`。
 
-- **预览小窗双击进全屏必须保留**（2026-12-17）：`PreviewPlayerArea` 手势层双击窗口与全屏手势层已统一为
-  `DOUBLE_TAP_TIMEOUT_MS = 180L`——双击进全屏（`locked` 时不响应）、超时未等来第二下才当单击显隐控制层；
-  底栏右侧展开钮同样保留。
+- **预览小窗双击进全屏必须保留**（2026-12-17）：`PreviewPlayerArea` 手势层双击窗口与全屏手势层共用
+  `DOUBLE_TAP_TIMEOUT_MS = 150L`（用户最终定 150）——抬手后用这个窗口等第二下：等到了就进全屏
+  （`locked` 时不响应），等不到才当单击显隐控制层；底栏右侧展开钮同样保留。
   别再为了「单击抬手即响应」把双击判掉：2026-12-14 的 `60ff35f` 就是这么删的，用户又要回来了。
-  单击近零延迟靠**对齐熊猫 PandaTv**（`src/renderer/player-gestures.ts`）的不对称设计：
-  控制层隐着时抬手**立刻显示**（零延迟，不等判窗）；控制层显着时单击**不立刻隐藏**，等判窗内没第二下才隐藏；
-  判窗内来第二下就**直接进全屏、不撤回已显示的控制层**（交给 `expandTransition` 覆盖，转场期间只渲染纯视频）。
-  别再写「先显示、双击时再收回」那套：用户 2026-12-17 实测后明确不接受那个 60–120ms 的收回闪。
+  也别再折腾「抬手即显示 / 按下即预备显示 / 熊猫式不撤回」：用户 2026-12-17 三种都实测过并全部否掉
+  （前两种有 60–120ms 收回闪，熊猫式双击时控件仍会先亮一下），最终就要这个「老实等判窗」的版本。
   参考结论：fongmi（`BaseInput.onSingleTapConfirmed`）与 CatTV（`VideoGestureHandler.TAP_PENDING` +
-  `postDelayed(doubleTapTimeoutMs)`）都是硬等 300ms 才响应单击，只有熊猫是零延迟且不闪。
+  `postDelayed(doubleTapTimeoutMs)`）同样是硬等判窗才响应单击，只是它们的窗口是系统 300ms。
   实现上别想起协程延时显示：`PointerInputScope` 没有 launch，用 `withTimeoutOrNull` 包住事件等待表达时间窗口。
 
 - **165Hz 平板首页掉帧优化：静止不逐帧重绘 + 去常驻 graphicsLayer**（2026-12-17）：

@@ -3167,14 +3167,11 @@ private fun PreviewPlayerArea(
     // 投屏入口：null = 当前没有可投内容（未起播/磁力源），按钮不显示
     onCast: (() -> Unit)? = null,
 ) {
-    val controlsVisibleNow by rememberUpdatedState(controlsVisible)
     Box(
         modifier = modifier.pointerInput(locked) {
             // 单击 = 显隐控制层，双击 = 进全屏（底栏右侧展开钮保留，两条路都通）。
-            // 交互对齐熊猫 PandaTv（src/renderer/player-gestures.ts）：显示零延迟、双击不撤回。
-            //  · 控制层隐着：抬手那一刻立刻显示，不再等判窗；判窗内来第二下就直接进全屏，
-            //    控件保持在显示状态由 expandTransition 覆盖（转场期间只渲染纯视频），不做「显了又收回」。
-            //  · 控制层显着：单击不立刻隐藏，等判窗内没有第二下才隐藏；来第二下直接进全屏。
+            // 抬手后用 DOUBLE_TAP_TIMEOUT_MS（180ms，与全屏手势层统一）等第二下：
+            // 等到了就进全屏（locked 时不响应），等不到才当单击显隐控制层。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -3199,22 +3196,18 @@ private fun PreviewPlayerArea(
                 var done = false
                 while (!done) done = drain()
                 if (moved || consumedByChild) return@awaitEachGesture
-                // 抬起的第一时间先把「隐 → 显」做掉，单击因此零延迟
-                val canToggle = playerState.error == null
-                val revealed = canToggle && !controlsVisibleNow
-                if (revealed) onToggleControls()
                 val second = withTimeoutOrNull(DOUBLE_TAP_TIMEOUT_MS) {
                     awaitFirstDown(requireUnconsumed = false)
                 }
                 if (second != null) {
-                    // 双击：等第二次抬起就进全屏（锁定时不响应），已显示的控制层不收回
+                    // 双击：等第二次抬起后进入全屏（锁定时不响应）
                     while (true) {
                         val e2 = awaitPointerEvent()
                         if (e2.changes.all { !it.pressed }) break
                     }
                     if (!locked) onEnterFullscreen()
-                } else if (canToggle && !revealed) {
-                    // 单击且控制层本来是显着的：判窗内没来第二下，这时候才收起
+                } else if (playerState.error == null) {
+                    // 单击：判窗内没等来第二下，这时候才显隐控制层
                     onToggleControls()
                 }
             }
@@ -6581,10 +6574,10 @@ private const val SIDE_SHEET_EXIT_MS = 260
 
 /**
  * 双击判定窗口：系统默认 300ms（ViewConfiguration.doubleTapTimeoutMillis），
- * 这里统一缩短到 180ms（预览小窗与全屏手势层共用同一个值），减小单击唤出控制层的延迟；
- * 代价是双击两次点击必须落在 180ms 内，稍慢会被判成两次单击。
+ * 这里统一取 150ms（预览小窗与全屏手势层共用同一个值，用户指定），减小单击唤出控制层的延迟；
+ * 代价是双击两次点击必须落在 150ms 内，稍慢会被判成两次单击。
  */
-private const val DOUBLE_TAP_TIMEOUT_MS = 180L
+private const val DOUBLE_TAP_TIMEOUT_MS = 150L
 
 // ========== 视频加载失败全屏错误态 ==========
 
