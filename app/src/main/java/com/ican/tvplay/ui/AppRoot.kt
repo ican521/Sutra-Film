@@ -228,7 +228,7 @@ fun AppRoot() {
                 appUpdate = null
                 return@LaunchedEffect
             }
-            appUpdate = AppUpdateChecker.check(context, currentVersion)
+            appUpdate = AppUpdateChecker.check(currentVersion)
         }
 
         // 一级页面放进 HorizontalPager，底栏指示器与页面滑动双向联动。

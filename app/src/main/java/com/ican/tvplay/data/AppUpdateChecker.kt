@@ -1,6 +1,5 @@
 package com.ican.tvplay.data
 
-import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,10 +40,11 @@ object AppUpdateChecker {
 
     // 更新条目不做任何截断：字数、条数都按 Release 原样完整保留，
     // 显示端靠弹窗清单区的限高 + 内部滚动承载长文本（见 MiuixUpdateDialog）
-
-    private const val PREFS = "app_update_cache"
-    private const val KEY_TAG = "notes_tag"
-    private const val KEY_NOTES = "notes_body"
+    //
+    // 说明文字不做本地缓存：早期按 tag 缓存过（app_update_cache / notes_tag），
+    // 结果 Release 的说明事后被修正时，同一 tag 的设备会一直显示旧内容，
+    // 清缓存还得清整个 App 数据。检测本来只在启动且确实有新版本时跑，
+    // 多抓一次 Release 页面（几十 KB HTML）不值得为它引入缓存一致性问题。
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
@@ -52,7 +52,7 @@ object AppUpdateChecker {
         .build()
 
     /** 有更新返回新版本信息；已是最新或检测失败（静默）返回 null */
-    suspend fun check(context: Context, currentVersion: String): AppUpdateInfo? =
+    suspend fun check(currentVersion: String): AppUpdateInfo? =
         withContext(Dispatchers.IO) {
             Log.d(TAG, "check start, current=$currentVersion")
             runCatching {
@@ -65,7 +65,7 @@ object AppUpdateChecker {
                     tag = tag,
                     version = version,
                     apkUrl = "$REPO/releases/download/$tag/Sutra-Film-$version.apk",
-                    notes = fetchNotes(context, tag),
+                    notes = fetchReleaseNotes(tag),
                 )
             }.onFailure {
                 Log.e(TAG, "check fail: ${it.javaClass.simpleName}: ${it.message}", it)
@@ -86,24 +86,6 @@ object AppUpdateChecker {
                 .substringBefore('/')
                 .takeIf { it.isNotBlank() }
         }
-    }
-
-    /**
-     * 取该 tag 的更新说明：同一个 tag 命中缓存就不再请求（每次冷启动都抓一遍页面没必要）。
-     */
-    private fun fetchNotes(context: Context, tag: String): List<String> {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        if (prefs.getString(KEY_TAG, null) == tag) {
-            val cached = prefs.getString(KEY_NOTES, null)
-            if (!cached.isNullOrBlank()) {
-                return cached.split('\n').filter { it.isNotBlank() }
-            }
-        }
-        val notes = fetchReleaseNotes(tag)
-        if (notes.isNotEmpty()) {
-            prefs.edit().putString(KEY_TAG, tag).putString(KEY_NOTES, notes.joinToString("\n")).apply()
-        }
-        return notes
     }
 
     /** 抓 Release 页面 HTML，提取描述区块并清洗成条目列表 */
