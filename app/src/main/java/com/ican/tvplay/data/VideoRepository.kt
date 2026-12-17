@@ -56,6 +56,13 @@ private const val REPO_TAG = "VodApi"
  */
 const val HOME_REC_CATEGORY_ID = "my0"
 
+/**
+ * 首页「内置首页」虚拟分类 id：内容是我们自己的豆瓣片单（hero + 三榜 + 五块片单），
+ * **不依赖任何站源**，永远是第一个 Tab（设置里可关闭）。
+ * 注意与 [HOME_REC_CATEGORY_ID] 区分：后者是站源 homeContent 自带的推荐位，归站源所有。
+ */
+const val HOME_BUILTIN_CATEGORY_ID = "builtin_home"
+
 /** 首页「推荐」虚拟分类名称（顶部 Tab 文案） */
 private const val HOME_REC_CATEGORY_NAME = "推荐"
 

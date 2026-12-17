@@ -120,6 +120,18 @@ class SettingsRepository(context: Context) {
     private val _glassEnabled = MutableStateFlow(prefs.getBoolean(KEY_GLASS_ENABLED, false))
     val glassEnabled: StateFlow<Boolean> = _glassEnabled.asStateFlow()
 
+    /**
+     * 首页顶端的内置「首页」页（我们自己的豆瓣片单，不依赖站源；默认开）。
+     * 关掉后顶部 Tab 只留站源分类，站源的「推荐」位照旧。
+     */
+    private val _builtinHomeEnabled = MutableStateFlow(prefs.getBoolean(KEY_BUILTIN_HOME, true))
+    val builtinHomeEnabled: StateFlow<Boolean> = _builtinHomeEnabled.asStateFlow()
+
+    fun setBuiltinHomeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_BUILTIN_HOME, enabled).apply()
+        _builtinHomeEnabled.value = enabled
+    }
+
     fun setGlassEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_GLASS_ENABLED, enabled).apply()
         _glassEnabled.value = enabled
@@ -832,6 +844,7 @@ class SettingsRepository(context: Context) {
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
+        const val KEY_BUILTIN_HOME = "builtin_home_enabled"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"

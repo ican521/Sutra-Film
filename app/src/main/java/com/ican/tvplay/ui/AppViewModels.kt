@@ -104,6 +104,9 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     val homeLayoutSize: StateFlow<com.ican.tvplay.data.HomeLayoutSize> =
         container.settingsRepository.homeLayoutSize
 
+    /** 顶部「首页」（内置豆瓣页）开关：设置里可关，关掉后只留站源分类 */
+    val builtinHomeEnabled: StateFlow<Boolean> = container.settingsRepository.builtinHomeEnabled
+
     /** 首页普通卡片列数覆盖（横屏 / 竖屏；null = 默认自适应） */
     val posterColumnsLandscape: StateFlow<Int?> = container.settingsRepository.posterColumnsLandscape
     val posterColumnsPortrait: StateFlow<Int?> = container.settingsRepository.posterColumnsPortrait
@@ -830,6 +833,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
     val themeColor: StateFlow<Int> = settings.themeColor
     val homeLayoutSize: StateFlow<com.ican.tvplay.data.HomeLayoutSize> = settings.homeLayoutSize
+    /** 顶部「首页」（内置豆瓣页）开关 */
+    val builtinHomeEnabled: StateFlow<Boolean> = settings.builtinHomeEnabled
     /** 首页普通卡列数覆盖（横屏 / 竖屏；null = 默认自适应） */
     val posterColumnsLandscape: StateFlow<Int?> = settings.posterColumnsLandscape
     val posterColumnsPortrait: StateFlow<Int?> = settings.posterColumnsPortrait
@@ -905,6 +910,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
+    fun setBuiltinHomeEnabled(enabled: Boolean) = settings.setBuiltinHomeEnabled(enabled)
 
     /**
      * 保存配置 URL 后立即加载（对标 fongmi：确认即加载，不再只提示「已保存」）。
