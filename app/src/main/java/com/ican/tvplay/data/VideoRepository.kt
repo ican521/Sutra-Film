@@ -8,6 +8,9 @@ import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.data.model.VideoCategory
 import com.ican.tvplay.data.model.VideoFilter
 import com.ican.tvplay.data.model.VideoFilterValue
+import com.ican.tvplay.data.remote.DoubanChannelSource
+import com.ican.tvplay.data.remote.DoubanChannels
+import com.ican.tvplay.data.remote.FeedItem
 import com.ican.tvplay.data.remote.JxParser
 import com.ican.tvplay.data.remote.LoadedSite
 import com.ican.tvplay.data.remote.SpiderManager
@@ -62,6 +65,22 @@ const val HOME_REC_CATEGORY_ID = "my0"
  * 注意与 [HOME_REC_CATEGORY_ID] 区分：后者是站源 homeContent 自带的推荐位，归站源所有。
  */
 const val HOME_BUILTIN_CATEGORY_ID = "builtin_home"
+
+/**
+ * 内置「豆瓣（内置）」站源的 key：站源选择列表置顶固定项，
+ * 选中后不发配置请求，分类固定为豆瓣五频道（动漫/电影/剧集/综艺/纪录片，顺序取个性化设置）。
+ */
+const val BUILTIN_DOUBAN_SITE_KEY = "builtin_douban"
+
+/** 内置「豆瓣（内置）」站源的站点信息（没有真实接口，仅作标识与展示名） */
+val BUILTIN_DOUBAN_SITE = TvBoxSite(
+    key = BUILTIN_DOUBAN_SITE_KEY,
+    name = "豆瓣（内置）",
+    api = "",
+    type = 0,
+    searchable = 0,
+    changeable = 0,
+)
 
 /** 首页「推荐」虚拟分类名称（顶部 Tab 文案） */
 private const val HOME_REC_CATEGORY_NAME = "推荐"
@@ -231,12 +250,28 @@ class VideoRepository(
     @Volatile
     private var currentSpider: Any? = null
 
+    init {
+        // 内置豆瓣站源生效期间，个性化页调整片单顺序 → 顶部 Tab 立即跟着重排
+        houseKeepingScope.launch {
+            settingsRepository.doubanShelfOrder.collect { order ->
+                if (_currentSite.value?.site?.key == BUILTIN_DOUBAN_SITE_KEY) {
+                    _categories.value = DoubanChannels.categories(order)
+                }
+            }
+        }
+    }
+
     /** App 启动 / 业务兜底：先读配置缓存毫秒级恢复分类，网络全链路随后刷新（fongmi VodConfig 策略） */
     suspend fun ensureLoaded() {
         // 快路径（锁外）：配置缓存已恢复时直接放行，不让 sections/预热排队等后台网络刷新
         if (_currentSite.value != null) return
         loadMutex.withLock {
             if (_currentSite.value != null) return
+            // 内置豆瓣站源：不依赖配置链接，直接发布（分类顺序取个性化设置）
+            if (settingsRepository.siteKey.value == BUILTIN_DOUBAN_SITE_KEY) {
+                applyBuiltinDoubanState()
+                return
+            }
             if (tryRestoreConfigCache()) {
                 Log.d("Startup", "config cache restored, network refresh starts")
                 refreshFromNetwork(preserveState = true)
@@ -304,6 +339,11 @@ class VideoRepository(
     /** 网络全链路：配置下载 → spider → 分类。preserveState=true 时失败/为空都保留现有缓存态。
      *  返回 true = 配置已加载且分类已发布；false = 链接为空 / 配置读取失败 / spider 起不来 */
     private suspend fun refreshFromNetwork(preserveState: Boolean): Boolean {
+        // 内置豆瓣站源：不发任何配置/分类请求（换配置后仍停留在内置站源，配置留给切回普通站源时用）
+        if (settingsRepository.siteKey.value == BUILTIN_DOUBAN_SITE_KEY) {
+            applyBuiltinDoubanState()
+            return true
+        }
         val url = settingsRepository.configUrl.value
         if (url.isBlank()) {
             if (!preserveState) {
@@ -425,12 +465,63 @@ class VideoRepository(
         }
     }
 
-    /** 配置中全部可切换站点（spider + HTTP） */
+    /** 配置中全部可切换站点（spider + HTTP）；「豆瓣（内置）」固定置顶，没有配置也能选 */
     suspend fun listSites(): List<TvBoxSite> {
         val url = settingsRepository.configUrl.value
-        if (url.isBlank()) return emptyList()
-        return apiClient.listSites(url)
+        val sites = if (url.isBlank()) emptyList() else apiClient.listSites(url)
+        return listOf(BUILTIN_DOUBAN_SITE) + sites.filter { it.key != BUILTIN_DOUBAN_SITE_KEY }
     }
+
+    /**
+     * 发布「豆瓣（内置）」站源状态：当前站点用内置标识，分类表按用户排序设置生成五个豆瓣频道。
+     * 必须在持有 [loadMutex] 时调用（ensureLoaded / reload / switchSite 三处共用）。
+     */
+    private fun applyBuiltinDoubanState() {
+        currentSpider = null
+        _currentSite.value = LoadedSite(BUILTIN_DOUBAN_SITE, "")
+        _categories.value = DoubanChannels.categories(settingsRepository.doubanShelfOrder.value)
+        Log.d(REPO_TAG, "builtin douban site ready cats=${_categories.value.joinToString { it.id }}")
+    }
+
+    /** 切到「豆瓣（内置）」：清掉旧站缓存，直接发布豆瓣五分类（不发配置请求） */
+    private suspend fun switchToBuiltinDouban(gen: Int): Boolean {
+        loadMutex.withLock {
+            if (!isLatestSiteLoad(gen)) return false
+            homeCache.clear()
+            diskCacheFile.delete()
+            configFile.delete()
+            applyBuiltinDoubanState()
+        }
+        return true
+    }
+
+    /** 豆瓣频道（catId = douban_<key>）分页：走 [DoubanChannelSource]，[force] 时丢弃旧游标重取 */
+    private suspend fun loadDoubanCategoryPage(
+        cat: VideoCategory,
+        page: Int,
+        force: Boolean,
+    ): VideoPage {
+        val key = DoubanChannels.keyOfCategoryId(cat.id) ?: return VideoPage(emptyList(), 0)
+        val items = DoubanChannelSource.page(key, page, force)
+        val videos = items.map { it.toDoubanVideo(cat) }
+        // pageCount 固定 0：可继续翻，翻到空页自然停（与站源语义一致）
+        return VideoPage(videos, 0)
+    }
+
+    /** FeedItem → 界面卡片（id 加 douban- 前缀，点卡走按片名跨站源搜索而不是详情接口） */
+    private fun FeedItem.toDoubanVideo(cat: VideoCategory): Video = Video(
+        id = "douban-$id",
+        title = title,
+        cover = poster,
+        categoryId = cat.id,
+        categoryName = cat.name,
+        year = year,
+        rating = if (score > 0.0) String.format(java.util.Locale.US, "%.1f", score) else "",
+        region = "",
+        description = "",
+        tags = if (genre.isBlank()) emptyList() else listOf(genre),
+        episodes = emptyList(),
+    )
 
     /** 播放失败自动换源候选：站点 + jar 规格 + 带选集的完整视频 */
     data class FallbackCandidate(
@@ -556,6 +647,8 @@ class VideoRepository(
         val gen = siteLoadGeneration.incrementAndGet()
         siteReloadJob?.cancel()
         siteReloadJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+        // 「豆瓣（内置）」不走配置下载，直接发布豆瓣五分类
+        if (siteKey == BUILTIN_DOUBAN_SITE_KEY) return switchToBuiltinDouban(gen)
         return reloadLatest(gen)
     }
 
@@ -700,11 +793,13 @@ class VideoRepository(
         categoryId: String,
         page: Int,
         extend: Map<String, String> = emptyMap(),
+        /** 下拉刷新：绕过首屏缓存，豆瓣内置分类同时丢弃旧分页游标 */
+        force: Boolean = false,
     ): VideoPage {
         ensureLoaded()
         val loaded = _currentSite.value ?: return VideoPage(emptyList(), 0)
         val cat = _categories.value.firstOrNull { it.id == categoryId } ?: return VideoPage(emptyList(), 0)
-        return loadCategoryPage(loaded, cat, page, refresh = false, extend = extend)
+        return loadCategoryPage(loaded, cat, page, refresh = force, extend = extend)
     }
 
     /**
@@ -1076,7 +1171,7 @@ class VideoRepository(
                 // 真翻到底时下一页返回空再停），不影响首屏秒开
                 VideoPage(cached, 0)
             } else {
-                fetchCategoryVideos(loaded, cat, page, extend).also {
+                fetchCategoryVideos(loaded, cat, page, extend, refresh).also {
                     if (it.videos.isNotEmpty()) {
                         homeCache[key] = it.videos
                         // 按需落盘：只把真正加载成功的分类写盘（不额外发请求），供下次冷启动秒出
@@ -1085,7 +1180,7 @@ class VideoRepository(
                 }
             }
         } else {
-            fetchCategoryVideos(loaded, cat, page, extend)
+            fetchCategoryVideos(loaded, cat, page, extend, refresh)
         }
         Log.d(
             REPO_TAG,
@@ -1102,9 +1197,15 @@ class VideoRepository(
         page: Int = 1,
         /** 分类筛选项（fongmi Filter.key → 选中值）；空表 = 站点默认列表 */
         extend: Map<String, String> = emptyMap(),
+        /** 下拉刷新：豆瓣内置分类丢弃已缓存的分页游标重取 */
+        force: Boolean = false,
     ): VideoPage {
         // 「推荐」是虚拟分类，卡片只来自 homeContent 本地缓存；缓存未命中就返回空，绝不发 categoryContent
         if (cat.id == HOME_REC_CATEGORY_ID) return VideoPage(emptyList(), 0)
+        // 豆瓣内置站源的分类（douban_<key>）：走豆瓣频道数据源，支持上滑分页
+        if (DoubanChannels.keyOfCategoryId(cat.id) != null) {
+            return loadDoubanCategoryPage(cat, page, force = force && page == 1)
+        }
         return if (loaded.site.isSpider()) {
             // 冷启动时「配置+分类」先由磁盘缓存恢复，spider 仍在后台加载（[ensureLoaded] 网络刷新）。
             // 此时直接取会拿到空列表，历史上还会把空列表写进缓存与磁盘 → 之后每次启动首页都空白。

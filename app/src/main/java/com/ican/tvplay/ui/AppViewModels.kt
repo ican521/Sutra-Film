@@ -11,6 +11,7 @@ import com.ican.tvplay.data.local.FavoriteEntity
 import com.ican.tvplay.data.local.HistoryEntity
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.data.model.VideoCategory
+import com.ican.tvplay.data.remote.FeedShelf
 import com.ican.tvplay.data.remote.SuggestWordSource
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodStyle
@@ -279,19 +280,25 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
             try {
                 // 失败（null）时保留上一次的内容，避免一次弱网把整页刷空
                 com.ican.tvplay.data.remote.DoubanFeedSource.fetch(force)?.let { shelves ->
-                    _doubanShelves.value = shelves.map { shelf ->
-                        HomeDoubanShelf(
-                            key = shelf.key,
-                            title = shelf.title,
-                            videos = shelf.items.map { it.toVideo() },
-                        )
-                    }
+                    _doubanShelves.value = shelves.ordered().map { shelf ->
+                            HomeDoubanShelf(
+                                key = shelf.key,
+                                title = shelf.title,
+                                videos = shelf.items.map { it.toVideo() },
+                            )
+                        }
                 }
             } finally {
                 feedLoading = false
                 _feedPending.value = false
             }
         }
+    }
+
+    /** 按个性化设置里的片单顺序重排（未知 key 排最后） */
+    private fun List<FeedShelf>.ordered(): List<FeedShelf> {
+        val order = settings.doubanShelfOrder.value
+        return sortedBy { shelf -> order.indexOf(shelf.key).let { if (it < 0) Int.MAX_VALUE else it } }
     }
 
     /** 豆瓣条目 → 首页卡片模型：只带展示字段，播放走「按片名搜索」 */
@@ -344,6 +351,17 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         refreshRanks()
         refreshHero()
         refreshDoubanFeed()
+        // 个性化页调整片单顺序：已有片单立即按新顺序重排（不重新请求）
+        viewModelScope.launch {
+            settings.doubanShelfOrder.collect { order ->
+                val cur = _doubanShelves.value
+                if (cur.size > 1) {
+                    _doubanShelves.value = cur.sortedBy { shelf ->
+                        order.indexOf(shelf.key).let { if (it < 0) Int.MAX_VALUE else it }
+                    }
+                }
+            }
+        }
         // 站源真正发生变化时：重新开启一次逐条渐显，并丢掉上一个站的已访问分类缓存
         viewModelScope.launch {
             var lastKey = ""
@@ -402,12 +420,13 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
      */
     suspend fun refreshHomeContent(): List<Video> = repo.refreshHomeContent()
 
-    /** 分类触底分页（page 从 1 开始，返回值带总页数） */
+    /** 分类触底分页（page 从 1 开始，返回值带总页数）；[force] = 下拉刷新强制重取 */
     suspend fun getCategoryVideosPage(
         categoryId: String,
         page: Int,
         extend: Map<String, String>,
-    ): com.ican.tvplay.data.VideoPage = repo.getVideosPage(categoryId, page, extend)
+        force: Boolean = false,
+    ): com.ican.tvplay.data.VideoPage = repo.getVideosPage(categoryId, page, extend, force)
 
     /** 网盘目录触底分页（fongmi FolderFragment → TypeFragment 同款分页） */
     suspend fun getFolderVideosPage(
@@ -835,6 +854,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val homeLayoutSize: StateFlow<com.ican.tvplay.data.HomeLayoutSize> = settings.homeLayoutSize
     /** 顶部「首页」（内置豆瓣页）开关 */
     val builtinHomeEnabled: StateFlow<Boolean> = settings.builtinHomeEnabled
+    /** 豆瓣片单顺序（首页五块片单 + 「豆瓣（内置）」站源顶部 Tab 共用） */
+    val doubanShelfOrder: StateFlow<List<String>> = settings.doubanShelfOrder
     /** 首页普通卡列数覆盖（横屏 / 竖屏；null = 默认自适应） */
     val posterColumnsLandscape: StateFlow<Int?> = settings.posterColumnsLandscape
     val posterColumnsPortrait: StateFlow<Int?> = settings.posterColumnsPortrait
@@ -911,6 +932,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
     fun setBuiltinHomeEnabled(enabled: Boolean) = settings.setBuiltinHomeEnabled(enabled)
+    fun setDoubanShelfOrder(order: List<String>) = settings.setDoubanShelfOrder(order)
 
     /**
      * 保存配置 URL 后立即加载（对标 fongmi：确认即加载，不再只提示「已保存」）。

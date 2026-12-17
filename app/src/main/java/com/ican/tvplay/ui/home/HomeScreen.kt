@@ -125,10 +125,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.ican.tvplay.R
+import com.ican.tvplay.data.BUILTIN_DOUBAN_SITE_KEY
 import com.ican.tvplay.data.HOME_BUILTIN_CATEGORY_ID
 import com.ican.tvplay.data.HOME_REC_CATEGORY_ID
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.data.model.VideoCategory
+import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodStyle
 import com.ican.tvplay.ui.HomeViewModel
@@ -852,7 +854,7 @@ fun HomeScreen(
                             extend = pageExtend,
                         )
                         else -> {
-                            val p = viewModel.getCategoryVideosPage(pageCategory.id, 1, pageExtend)
+                            val p = viewModel.getCategoryVideosPage(pageCategory.id, 1, pageExtend, force = forceNetwork)
                             pageCount = p.pageCount
                             p.videos
                         }
@@ -913,6 +915,9 @@ fun HomeScreen(
                     }
                     // 网盘文件夹：进入该目录（压栈），不再跳搜索/详情
                     video.isFolder -> folderStack.value = folderStack.value + (video.id to video.title)
+                    // 豆瓣内置条目（首页内置片单 / 「豆瓣（内置）」站源分类）：没有站源 detail 接口，按片名去跨站源搜索
+                    video.id.startsWith("douban-") ->
+                        if (video.title.isNotBlank()) onRankTitleClick(video.title)
                     // 直达播放页：先把卡片元数据 + 当前站点缓存进 Players（与搜索页点卡片同款），
                     // 播放页一进去就是「顶部预览小窗 + 底部详情骨架」；
                     // 否则要等整站初始化 + 详情接口，期间只有黑屏和中间一个转圈
@@ -1099,12 +1104,26 @@ fun HomeScreen(
                         // 完全不依赖站源；点卡片按片名去跨站源搜索页现搜（与 hero/榜单同路径）
                         if (!folderPage && pageCategory?.id == HOME_BUILTIN_CATEGORY_ID) {
                             doubanShelves.forEach { shelf ->
+                                // 「更多 ›」只在当前站源是「豆瓣（内置）」时显示：
+                                // 只切到该站源顶部 Tab 的对应分类，不自动切站源（普通站源下不显示）
+                                val moreIndex = if (currentSiteKey == BUILTIN_DOUBAN_SITE_KEY) {
+                                    tabs.indexOfFirst { it.id == DoubanChannels.categoryIdOf(shelf.key) }
+                                } else {
+                                    -1
+                                }
                                 item(
                                     key = "shelf_h_${shelf.key}",
                                     contentType = "shelf_header",
                                     span = { GridItemSpan(maxLineSpan) },
                                 ) {
-                                    DoubanShelfHeader(shelf.title)
+                                    DoubanShelfHeader(
+                                        title = shelf.title,
+                                        onMoreClick = if (moreIndex >= 0) {
+                                            { onChipClick(moreIndex) }
+                                        } else {
+                                            null
+                                        },
+                                    )
                                 }
                                 gridItemsIndexed(
                                     shelf.videos,
@@ -1842,24 +1861,27 @@ fun SitePickerDialog(
                                 )
                             }
                             // 参与搜索开关（放大镜）；配置 searchable=0 锁定不可点
-                            SiteToggleIcon(
-                                icon = AppIcons.Search,
-                                enabled = searchOn,
-                                locked = site.searchable == 0,
-                                selected = isCurrent,
-                                desc = if (searchOn) "关闭该源搜索" else "开启该源搜索",
-                                onClick = { onToggleSearchable(site) },
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            // 自动换源开关（循环箭头）；配置 changeable=0 锁定不可点
-                            SiteToggleIcon(
-                                icon = AppIcons.Loop,
-                                enabled = changeOn,
-                                locked = site.changeable == 0,
-                                selected = isCurrent,
-                                desc = if (changeOn) "关闭自动换源" else "开启自动换源",
-                                onClick = { onToggleChangeable(site) },
-                            )
+                            // 内置「豆瓣（内置）」站源没有真实接口，不参与搜索/换源，不画两个开关
+                            if (site.key != BUILTIN_DOUBAN_SITE_KEY) {
+                                SiteToggleIcon(
+                                    icon = AppIcons.Search,
+                                    enabled = searchOn,
+                                    locked = site.searchable == 0,
+                                    selected = isCurrent,
+                                    desc = if (searchOn) "关闭该源搜索" else "开启该源搜索",
+                                    onClick = { onToggleSearchable(site) },
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                // 自动换源开关（循环箭头）；配置 changeable=0 锁定不可点
+                                SiteToggleIcon(
+                                    icon = AppIcons.Loop,
+                                    enabled = changeOn,
+                                    locked = site.changeable == 0,
+                                    selected = isCurrent,
+                                    desc = if (changeOn) "关闭自动换源" else "开启自动换源",
+                                    onClick = { onToggleChangeable(site) },
+                                )
+                            }
                             if (isCurrent) {
                                 Spacer(Modifier.width(6.dp))
                                 Icon(
@@ -2327,19 +2349,37 @@ private fun BreathingDots(modifier: Modifier = Modifier) {
 }
 
 /**
- * 「推荐」页内置片单的分块标题（剧集热榜 / 最新电影 / 综艺热榜 / 动漫热榜 / 纪录片）。
+ * 首页内置片单的分块标题（热播剧集 / 最新电影 / 综艺 / 动漫 / 纪录片）。
  * 字号与豆瓣三榜的榜名一致（20sp SemiBold），让分块标题与榜单标题同层级。
+ * [onMoreClick] 非空时在右侧显示「更多 ›」（仅「豆瓣（内置）」站源下提供）。
  */
 @Composable
-private fun DoubanShelfHeader(title: String) {
-    androidx.compose.material3.Text(
-        text = title,
+private fun DoubanShelfHeader(title: String, onMoreClick: (() -> Unit)? = null) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = Spacing.pageHorizontal, bottom = 0.dp),
-        fontSize = 20.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onSurface,
-        maxLines = 1,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            fontSize = 20.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        if (onMoreClick != null) {
+            androidx.compose.material3.Text(
+                text = "更多 ›",
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onMoreClick)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                fontSize = 14.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+        }
+    }
 }

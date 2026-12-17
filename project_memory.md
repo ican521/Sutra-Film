@@ -339,3 +339,34 @@
    卡片只走 `doubanShelves`；hero / 三榜 / 片单的渲染条件都必须判断 `HOME_BUILTIN_CATEGORY_ID`；④ 豆瓣卡片点按走
    `onRankTitleClick(title)`，即按片名进跨站源搜索页现搜，与 hero / 榜单同一条路径，绝不进站源详情。
    站源只负责站源分类、详情与播放。
+7. **豆瓣内置站源 + 片单对齐熊猫 + 可调顺序 + 「更多」跳转**（2026-12-17）：
+   - **「豆瓣（内置）」站源**：`BUILTIN_DOUBAN_SITE_KEY = "builtin_douban"`，`listSites()` 永远置顶返回它（没配置也能选）；
+     选中不发任何网络/配置请求，`VideoRepository.applyBuiltinDoubanState()` 直接把 `_categories` 发布成豆瓣五分类
+     `douban_<key>`（key：tv/movie/variety/anime/doc，见 `DoubanChannels`）。`ensureLoaded` / `refreshFromNetwork` /
+     `switchSite` 三处都先判内置 key；导入配置（`reload`）时若仍在内置站源，只保存新配置不离开内置站源。
+     站源选择弹窗里内置项**不画**搜索/换源两个开关图标（`searchable=0/changeable=0`）；分类页点卡片（id 前缀 `douban-`）
+     走 `onRankTitleClick` 按片名跨站源搜索，绝不进站源详情。
+   - **豆瓣频道数据源** `data/remote/DoubanChannelSource.kt`：照熊猫 `listChannel` 默认态，
+     `/{kind}/recommend?sort=U&tags=...`（动画/纪录片为 tv+movie 双路）→ `normalize.ts` 归类（动画→anime、
+     综艺/真人秀/脱口秀→variety、纪录片→doc、含「情色」丢弃）→ 按频道过滤（电影频道只看 kind=movie，其余看归类）
+     → 多路「轮次交替」合并 + 按豆瓣 id 去重；每路 offset / done 独立推进，一路读完换下一路；
+     每页 `PAGE_SIZE=18`（熊猫 PAGE_TARGET），单路一次 `LANE_COUNT=30`，单次最多 4 轮，10 分钟缓存。
+     首轮全部失败并无可合并结果才回退 `FALLBACK_HOT` 集合（movie_hot_gaia→movie_latest / tv_hot / tv_variety_show /
+     tv_animation / tv_documentary）。`page()` 供分类页分页，`hot()` 给首页片单用（独立状态，不占频道游标）。
+   - **首页五块片单对齐熊猫**：标题照熊猫 `热播剧集 / 最新电影 / 综艺 / 动漫 / 纪录片`；
+     热播剧集、综艺、动漫、纪录片 = `DoubanChannelSource.hot(key, 14)`（综艺/动漫/纪录片失败按熊猫 `again()` 重试两次，
+     间隔 2s/6s；热播剧集不重试）；最新电影 = `movie_latest` 集合拉 20 条取前 14。集合条目海报取值链仍是
+     `pic.large → pic.normal → cover_url → cover → cover.url`（`movie_latest` 只有 `cover.url`，不能只取 `pic`）。
+   - **顺序设置（不可回退）**：`SettingsRepository.doubanShelfOrder`（`KEY_DOUBAN_SHELF_ORDER`，逗号串 key），
+     默认 `anime,movie,tv,variety,doc`（动漫 → 电影 → 剧集 → 综艺 → 纪录片），`DoubanChannels.normalizeOrder` 清洗、
+     缺的按默认序补尾。**首页片单块、豆瓣站源顶部 Tab、「更多」跳转目标三者共用这一份顺序**：
+     片单排序在 `HomeViewModel`（`refreshDoubanFeed` 后按 order 排 + init 里 collect order 就地重排，不重新请求）；
+     站源 Tab 在 `VideoRepository`（`applyBuiltinDoubanState` 生成 + init 里 collect order 在内置站源生效时更新 `_categories`）。
+     个性化定制页 `PersonalizationScreen` 末尾新增一张卡：每行「序号. 中文名」+「上移 / 下移」`TextButton`
+     （不做拖动排序），点一下即 `setDoubanShelfOrder` 落盘生效。
+   - **「更多 ›」**：`DoubanShelfHeader(title, onMoreClick)`，`onMoreClick != null` 时标题行右侧显示「更多 ›」。
+     只在 `currentSiteKey == BUILTIN_DOUBAN_SITE_KEY` 且 `tabs` 里存在 `douban_<shelf.key>` 时传回调，
+     **点击只调 `onChipClick(index)` 切当前站源顶部 Tab，不自动切站源**；普通站源下不显示。
+   - 下拉刷新豆瓣分类：`getCategoryVideosPage(..., force = forceNetwork)` → `repo.getVideosPage(force)` →
+     `loadCategoryPage(refresh = force)` → `fetchCategoryVideos(force)` → `DoubanChannelSource.page(force = true)` 丢游标重取。
+   - 用户已否决：点「更多」时自动切换到豆瓣站源。
