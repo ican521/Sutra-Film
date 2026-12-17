@@ -3197,21 +3197,26 @@ private fun PreviewPlayerArea(
                 }
 
                 var shownByPress = false
-                // 阶段一：按下后的前 80ms 只看不收尾。轻点在这一段就抬手 → 不做任何显示，
-                // 直接落到下面的单击分支（响应时刻 = 抬手，几乎零延迟）
+                // 显示控制层的唯一入口：只在原本是「隐」的时候显一次，避免后面误 toggle 回去
+                fun showControlsOnce() {
+                    if (!controlsVisibleNow && !shownByPress) {
+                        shownByPress = true
+                        onToggleControls()
+                    }
+                }
+
+                // 阶段一：按下后的前 80ms 只看不收尾。轻点在这一段抬手 → 抬手那一刻就把控制层显出来
+                // （响应时刻 = 抬手，不再等双击窗口，所以单击是真零延迟）
                 val releasedEarly = withTimeoutOrNull(PREVIEW_PRESS_SHOW_DELAY_MS) {
                     var done = false
                     while (!done) done = drain()
                     true
                 } == true
-                if (releasedEarly) {
-                    if (moved || consumedByChild) return@awaitEachGesture
-                } else {
-                    // 按住超过 80ms 还没抬手：不是轻点，先把控制层显出来（原本隐着才需要）
-                    if (!controlsVisibleNow) {
-                        shownByPress = true
-                        onToggleControls()
-                    }
+                if (moved || consumedByChild) return@awaitEachGesture
+                // 抬手（轻点）或按住超过 80ms 都先显出来；双击由第二下按下时撤回
+                showControlsOnce()
+                if (!releasedEarly) {
+                    // 按住超过 80ms 还没抬手：继续等这次抬手/移出
                     var done = false
                     while (!done) done = drain()
                     if (moved || consumedByChild) return@awaitEachGesture
@@ -3220,7 +3225,7 @@ private fun PreviewPlayerArea(
                     awaitFirstDown(requireUnconsumed = false)
                 }
                 if (second != null) {
-                    // 双击：把「按下预备显示」收回去，再等第二次抬起进全屏
+                    // 双击：把刚才显出来的控制层立刻收回，再等第二次抬起进全屏
                     // （全屏转场只渲染纯视频，观感上不会留下多余的工具栏）
                     if (shownByPress) onToggleControls()
                     while (true) {
@@ -3229,7 +3234,7 @@ private fun PreviewPlayerArea(
                     }
                     if (!locked) onEnterFullscreen()
                 } else {
-                    // 单击：已经由预备显示显出来的不再 toggle，否则会立刻又被收起来
+                    // 单击：控制层本来显着（shownByPress == false）才需要收起
                     if (playerState.error == null && !shownByPress) onToggleControls()
                 }
             }
