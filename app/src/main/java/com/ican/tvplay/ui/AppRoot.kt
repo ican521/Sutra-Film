@@ -141,8 +141,6 @@ fun AppRoot() {
     // 链接解析播放弹窗状态
     var showUrlDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     val urlParseScope = androidx.compose.runtime.rememberCoroutineScope()
-    // 豆瓣条目点开后的「内置线路匹配中」状态（非空 = 正在聚合，弹窗显示片名）
-    var routeResolvingTitle by remember { androidx.compose.runtime.mutableStateOf("") }
 
     TvPlayTheme(
         themeMode = themeMode,
@@ -200,30 +198,42 @@ fun AppRoot() {
         /**
          * 豆瓣条目 → 内置线路直接播放（对齐熊猫：点豆瓣条目直接进有线路的播放页）。
          *
-         * 不经过跨站源搜索页：先按片名并行搜全部内置线路（[com.ican.tvplay.data.remote.DoubanRoutePlay]），
-         * 每条命中的线路合成一条播放线路（量子/魔都/…），播放页「线路」chip 就是它们，
-         * 切换线路走播放页现成的 LineSection。匹配期间用弹窗给出明确反馈。
+         * 不经过跨站源搜索页，也**不在首页等线路匹配**：只把片名/封面当成元数据塞进播放器缓存，
+         * 立刻打开播放页；播放页先出框架（骨架 + 小窗转圈），线路聚合成在页内异步完成
+         * （`PlayerScreen.loadSiteDetail` 识别 `douban_` ID 后调 [com.ican.tvplay.data.remote.DoubanRoutePlay.build]）。
+         * 和搜索卡片「点击立即跳转、详情页内补拉」是同一条链路。
          */
-        fun openDoubanTitle(title: String) {
+        fun openDoubanTitle(title: String, cover: String = "") {
             val keyword = title.trim()
-            if (keyword.isEmpty() || routeResolvingTitle.isNotEmpty()) return
-            routeResolvingTitle = keyword
-            urlParseScope.launch {
-                val result = runCatching {
-                    com.ican.tvplay.data.remote.DoubanRoutePlay.build(keyword)
-                }.getOrNull()
-                routeResolvingTitle = ""
-                if (result == null) {
-                    Toast.makeText(context, "没有找到可播放线路", Toast.LENGTH_SHORT).show()
-                    return@launch
-                }
-                Players.cacheVideo(result.video, result.siteKey, result.site, "")
-                openPlayer(
-                    videoId = result.video.id,
-                    episodeIndex = 0,
-                    flag = result.video.playFrom,
-                )
-            }
+            if (keyword.isEmpty()) return
+            val id = com.ican.tvplay.data.remote.DoubanRoutePlay.idOf(keyword)
+            val meta = com.ican.tvplay.data.model.Video(
+                id = id,
+                title = keyword,
+                cover = cover,
+                categoryId = "",
+                categoryName = "",
+                year = 0,
+                rating = "",
+                region = "",
+                description = "",
+                tags = emptyList(),
+                episodes = emptyList(),
+                sourceName = "豆瓣",
+            )
+            // site 必须非空：播放页只有认出「有待补拉的站点」才会走页内加载分支
+            Players.cacheVideo(
+                meta,
+                com.ican.tvplay.data.BUILTIN_DOUBAN_SITE_KEY,
+                com.ican.tvplay.data.remote.TvBoxSite(
+                    key = com.ican.tvplay.data.BUILTIN_DOUBAN_SITE_KEY,
+                    name = "豆瓣线路",
+                    api = "",
+                    type = 1,
+                ),
+                "",
+            )
+            openPlayer(videoId = id, episodeIndex = 0, flag = "", titleHint = keyword)
         }
 
         // LocalContentColor 照搬 KernelSU MiuixKernelSUTheme：
@@ -624,51 +634,6 @@ fun AppRoot() {
                 },
                 onDismiss = { appUpdate = null },
             )
-
-            // 豆瓣条目 → 内置线路：并行搜全部线路需要 1~3 秒，期间给明确加载反馈。
-            // 不可取消（一取消本次匹配结果就作废，只能重头再搜）
-            OverlayDialog(
-                show = routeResolvingTitle.isNotEmpty(),
-                title = null,
-                backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-                renderInRootScaffold = true,
-                outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
-                insideMargin = DpSize(0.dp, 0.dp),
-                largeScreen = false,
-                onDismissRequest = { },
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = Spacing.dialogContentMargin,
-                            end = Spacing.dialogContentMargin,
-                            top = Spacing.dialogTitleGap,
-                            bottom = Spacing.dialogContentMargin,
-                        ),
-                ) {
-                    ArcStretchSpinner(size = 30.dp)
-                    Spacer(modifier = Modifier.height(Spacing.dialogItemGap))
-                    Text(
-                        text = "正在匹配线路",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MiuixTheme.colorScheme.onBackground,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = routeResolvingTitle,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
 
         }
         }

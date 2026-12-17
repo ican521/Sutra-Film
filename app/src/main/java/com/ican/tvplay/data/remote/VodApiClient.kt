@@ -574,6 +574,23 @@ class VodApiClient(
             }.onFailure { Log.e(TAG, "search fail", it) }.getOrDefault(emptyList())
         }
 
+    /**
+     * 单请求搜索：直接打 `ac=videolist&wd=`，一次请求就带回 `vod_play_url`。
+     *
+     * 与 [search] 的区别：search 为了兼容各类站源，先试 fongmi 风格参数、结果为空再退回老式参数，
+     * 对「内置线路」这类已知全是采集站的场景等于白跑一轮。内置线路按片名并行搜索时用它，
+     * 每站最多一次请求，配合调用方的单站超时，整体点击耗时从十几秒降到 1~2 秒。
+     */
+    suspend fun quickSearch(site: TvBoxSite, keyword: String): List<VodItem> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val headers = site.headerMap()
+                val url = buildUrl(site.api, linkedMapOf("ac" to "videolist", "wd" to keyword))
+                val body = get(url, headers)
+                json.decodeFromString<VodListResult>(body).list
+            }.onFailure { Log.e(TAG, "quickSearch fail", it) }.getOrDefault(emptyList())
+        }
+
     /** 详情（ac=detail&ids=） */
     suspend fun detail(site: TvBoxSite, vodId: String): VodItem? = withContext(Dispatchers.IO) {
         runCatching {

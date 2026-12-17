@@ -6,9 +6,9 @@ import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 豆瓣卡片 → 内置线路的聚合播放（对齐熊猫「点豆瓣条目直接进线路播放」的体验）。
@@ -30,6 +30,28 @@ object DoubanRoutePlay {
     /** 每个线路返回的选集数上限（防止极端站一次吐几千集） */
     private const val MAX_EPISODES = 2000
 
+    /** 单站超时：慢站不能拖住整次点击 */
+    private const val SITE_TIMEOUT_MS = 3500L
+
+    /** 整体预算：到点就带着已经回来的线路进播放页，不再等剩下的站 */
+    private const val TOTAL_BUDGET_MS = 2500L
+
+    /** 聚合结果缓存时长（同一部片反复点、切集回看不重复搜） */
+    private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
+    /** 豆瓣片在播放链路上的稳定 ID 前缀：`douban_<片名>` */
+    const val ID_PREFIX = "douban_"
+
+    fun idOf(title: String): String = ID_PREFIX + title.trim()
+
+    /** 从播放 ID 反解片名（历史/收藏回放重建线路用）；不是豆瓣 ID 返回空串 */
+    fun titleOf(id: String): String =
+        if (id.startsWith(ID_PREFIX)) id.removePrefix(ID_PREFIX).trim() else ""
+
+    private data class CacheEntry(val agg: Aggregated, val at: Long)
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CacheEntry>()
+
     /** 聚合结果：可播放的合成影片 + 首条线路的站点信息（缓存进 Players 用） */
     data class Aggregated(
         val video: Video,
@@ -41,27 +63,43 @@ object DoubanRoutePlay {
 
     /**
      * 按片名聚合。全部线路都没找到可播条目时返回 null。
+     *
+     * 速度上对齐熊猫：它先把「有没有片源」这一步拆成独立的轻请求（`data.sources`），
+     * 播放页先渲染再取地址；我们把聚合结果整体缓存 10 分钟，并且**不追着最慢的站一起等**——
+     * 每站单独超时 [SITE_TIMEOUT_MS]，整体到 [TOTAL_BUDGET_MS] 就带着已回来的线路放行。
+     * 原来 `awaitAll()` 要等所有站，360/无尽这类慢站会把点击拖到 8~15 秒。
      */
     suspend fun build(title: String): Aggregated? = withContext(Dispatchers.IO) {
         val keyword = title.trim()
         if (keyword.isBlank()) return@withContext null
+        cached(keyword)?.let { return@withContext it }
         val sites = PandaRoutes.sites()
         if (sites.isEmpty()) return@withContext null
 
-        val hits = coroutineScope {
-            sites.map { site -> async { hitOf(site, keyword) } }.awaitAll()
-        }.filterNotNull()
-        if (hits.isEmpty()) {
+        val hits = java.util.concurrent.ConcurrentHashMap<String, Hit>()
+        coroutineScope {
+            val jobs = sites.map { site ->
+                async {
+                    val hit = withTimeoutOrNull(SITE_TIMEOUT_MS) { hitOf(site, keyword) }
+                    if (hit != null) hits[site.key] = hit
+                }
+            }
+            withTimeoutOrNull(TOTAL_BUDGET_MS) { jobs.forEach { it.join() } }
+            jobs.forEach { if (it.isActive) it.cancel() }
+        }
+        // 保持 PandaRoutes 的优先级顺序（sites 已排序），线路 chip 也按这个顺序排
+        val ordered = sites.mapNotNull { hits[it.key] }
+        if (ordered.isEmpty()) {
             Log.w(TAG, "no route hit for $keyword")
             return@withContext null
         }
 
-        // 保持 PandaRoutes 的优先级顺序（sites 已排序），线路 chip 也按这个顺序排
-        val lines = hits.map { PlayLine(flag = PandaRoutes.shortName(it.site.name), episodes = it.episodes) }
-        val first = hits.first()
-        val cover = hits.firstOrNull { it.cover.isNotBlank() }?.cover.orEmpty()
+        val lines = ordered.map { PlayLine(flag = PandaRoutes.shortName(it.site.name), episodes = it.episodes) }
+        val first = ordered.first()
+        val cover = ordered.firstOrNull { it.cover.isNotBlank() }?.cover.orEmpty()
         val video = Video(
-            id = first.vodId,
+            // 用片名派生的稳定 ID：历史/收藏回放时能从 ID 反解片名重建线路（见 [titleOf]）
+            id = idOf(keyword),
             title = first.title.ifBlank { keyword },
             cover = cover,
             categoryId = "",
@@ -86,8 +124,13 @@ object DoubanRoutePlay {
             site = first.site,
             siteKey = first.site.key,
             lineCount = lines.size,
-        )
+        ).also { cache[keyword] = CacheEntry(it, System.currentTimeMillis()) }
     }
+
+    /** 最近一次聚合结果（10 分钟有效）：播放页拿到视频后回写真实线路站点、二次点击秒开都靠它 */
+    fun cached(title: String): Aggregated? =
+        cache[title.trim()]?.takeIf { System.currentTimeMillis() - it.at < CACHE_TTL_MS }?.agg
+
 
     private data class Hit(
         val site: TvBoxSite,
@@ -122,7 +165,10 @@ object DoubanRoutePlay {
      * 直接播会报「当前视频格式暂不支持」，必须换成同站带 `index.m3u8` 的那条线路。
      */
     private suspend fun hitOf(site: TvBoxSite, keyword: String): Hit? = runCatching {
-        val items = api.search(site, keyword)
+        // 内置线路全是采集站，直接打 `ac=videolist&wd=`：一次请求就带 vod_play_url。
+        // 通用 search() 先试 fongmi 风格、空了再退回老式参数，等于两次串行请求，是点击慢的主因。
+        val items = api.quickSearch(site, keyword)
+
         if (items.isEmpty()) return@runCatching null
         val best = pickBest(items, keyword) ?: return@runCatching null
         // ac=videolist 的站搜索就带 vod_play_url，省掉一次 detail；否则按需再拉详情

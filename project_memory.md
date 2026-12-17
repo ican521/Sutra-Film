@@ -409,6 +409,17 @@
      播放地址也不解析（type=1 非 type=4，`resolvePlaySource` 原样返回 playUrl）。
    - **收藏/历史回放**：`VideoRepository.resolveSiteForPlayback` 开头认 `PandaRoutes.siteOf(sourceKey)`，
      内置线路 key 直接返回内置站点（不走接口配置、不动首页站源）。否则豆瓣条目播过的片在收藏里点不开。
+   - **点开即进播放页，线路在页内聚合**（2026-12-17 二轮）：首页点豆瓣卡片不再等待聚合、
+     不再弹「正在匹配线路」，改为 `Players.cacheVideo(元数据, BUILTIN_DOUBAN_SITE_KEY, 占位站点, "")`
+     + 立刻 `openPlayer`，复用「搜索卡片点击立即跳转、详情页内补拉」那条链路：
+     `AppRoot.openDoubanTitle` 只塞 `Video(id = douban_<片名>, title, cover)`；
+     `PlayerScreen.loadSiteDetail` 识别 `DoubanRoutePlay.titleOf(id)` 非空就走页内聚合。
+     因为 ID 里带片名，历史/收藏回放也能从 ID 反解片名重建线路（不必依赖内存缓存）。
+     聚合完成后必须 `Players.cacheVideo(merged, agg.siteKey, agg.site, ...)` 换成**真实命中的线路站点**，
+     否则历史会记成空 api 的「豆瓣（内置）」占位站点，回放定位不到线路。
+   - **聚合速度**：`VodApiClient.quickSearch` 单请求打 `ac=videolist&wd=`（通用 `search` 会先试 fongmi 参数再退回老式参数，等于两次串行）；
+     每站 `withTimeoutOrNull(3500ms)`、整体 `TOTAL_BUDGET_MS=2500ms` 到点放行（原来 `awaitAll()` 被 360/无尽等慢站拖到 8~15 秒）；
+     聚合结果按片名缓存 10 分钟（`DoubanRoutePlay.cached`）。
    - **线路内必须过滤非直链**：采集站同一部片常给两条线路，一条是 `/share/xxxx`、`/play/xxxx`
      网页（`text/html`），一条是 `.../index.m3u8`。喂网页地址给播放器必然报「当前视频格式暂不支持」。
      `DoubanRoutePlay.isDirectPlayable` 按 path 扩展名（m3u8/mp4/flv/ts/mkv/mov/mpd/avi）判断，

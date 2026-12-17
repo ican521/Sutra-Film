@@ -740,16 +740,40 @@ fun PlayerScreen(
         }
     }
 
+    /**
+     * 豆瓣条目点开后的聚合结果（本次播放用）：播放页拿到线路后要把真实线路站点写回缓存，
+     * 否则历史/收藏会记成「豆瓣（内置）」这个空 api 的占位站点，回放定位不到线路。
+     * 用 AtomicReference 而非 State：只在赋值后读一次，不该触发重组。
+     */
+    val doubanAggRef = remember {
+        java.util.concurrent.atomic.AtomicReference<
+            com.ican.tvplay.data.remote.DoubanRoutePlay.Aggregated?>(null)
+    }
+
     // 按站点补拉完整详情（spider 站走 detailContent，采集站走 VodApiClient.detail）：
     // 搜索页点击卡片不再阻塞等详情，详情下沉到播放页内异步加载（慢站源也能秒进播放页）。
     // 实现委托给 VideoRepository.fetchSiteDetail：与「点击即预取」共用同一个
     // Players.detailOnce(siteKey|videoId) 在途请求，预取先发出时这里直接复用。
+    //
+    // 豆瓣内置线路走另一条分支：ID 形如 `douban_<片名>`（没有站点 ID 可查），
+    // 页内按片名并行聚合内置线路（[com.ican.tvplay.data.remote.DoubanRoutePlay]，
+    // 单站超时 + 整体预算，最慢的站不会拖住页面）。
     suspend fun loadSiteDetail(
         site: com.ican.tvplay.data.remote.TvBoxSite,
         siteKey: String,
         jarSpec: String,
         id: String,
-    ): Video? = container.videoRepository.fetchSiteDetail(site, siteKey, jarSpec, id)
+    ): Video? {
+        val doubanTitle = com.ican.tvplay.data.remote.DoubanRoutePlay.titleOf(id)
+        if (doubanTitle.isNotEmpty()) {
+            val agg = runCatching {
+                com.ican.tvplay.data.remote.DoubanRoutePlay.build(doubanTitle)
+            }.getOrNull()
+            doubanAggRef.set(agg)
+            return agg?.video
+        }
+        return container.videoRepository.fetchSiteDetail(site, siteKey, jarSpec, id)
+    }
 
     // 加载视频信息 + 历史进度
     LaunchedEffect(videoId) {
@@ -865,8 +889,15 @@ fun PlayerScreen(
                         )
                     },
                 )
-                // 缓存升级为完整详情：后续解析播放地址/失败自动换站源都读这份
-                Players.cacheVideo(merged, detailKey, detailSite, detailJar)
+                // 缓存升级为完整详情：后续解析播放地址/失败自动换站源都读这份。
+                // 豆瓣条目换成真实命中的那条线路站点：历史/收藏回放靠它定位（内置线路 key 为 panda_*）
+                val agg = doubanAggRef.get()
+                Players.cacheVideo(
+                    merged,
+                    agg?.siteKey ?: detailKey,
+                    agg?.site ?: detailSite,
+                    detailJar,
+                )
                 merged
             } else {
                 null
@@ -917,6 +948,11 @@ fun PlayerScreen(
                 v.playSources.any { it.flag == history.lineFlag }
             ) {
                 lineFlag = history.lineFlag
+            }
+            // 都没有（豆瓣内置线路首进、或线路已被站点下线）时明确落到首条：
+            // 线路 chip 的高亮跟着 lineFlag 走，不置会被「线路」那排全部不着色
+            if (!v.playSources.any { it.flag == lineFlag }) {
+                v.playSources.firstOrNull()?.flag?.takeIf { it.isNotBlank() }?.let { lineFlag = it }
             }
             val eps = v.playSources
                 .let { s -> s.firstOrNull { it.flag == lineFlag } ?: s.firstOrNull() }
