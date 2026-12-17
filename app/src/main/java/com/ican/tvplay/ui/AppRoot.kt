@@ -10,11 +10,16 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
@@ -33,7 +38,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,13 +57,15 @@ import com.ican.tvplay.ui.collection.HistoryScreen
 import com.ican.tvplay.ui.collection.RecordsScreen
 import com.ican.tvplay.ui.collection.UpdatePopupDialog
 import com.ican.tvplay.ui.collection.UpdateScreen
-import com.ican.tvplay.ui.components.FloatingBottomBar
+import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.BarBlurHost
+import com.ican.tvplay.ui.components.FloatingBottomBar
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
 import com.ican.tvplay.ui.components.LocalBarBlurEnabled
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.MiuixUpdateDialog
+import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.rememberMainPagerState
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
@@ -82,6 +91,7 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -131,6 +141,8 @@ fun AppRoot() {
     // 链接解析播放弹窗状态
     var showUrlDialog by remember { androidx.compose.runtime.mutableStateOf(false) }
     val urlParseScope = androidx.compose.runtime.rememberCoroutineScope()
+    // 豆瓣条目点开后的「内置线路匹配中」状态（非空 = 正在聚合，弹窗显示片名）
+    var routeResolvingTitle by remember { androidx.compose.runtime.mutableStateOf("") }
 
     TvPlayTheme(
         themeMode = themeMode,
@@ -183,6 +195,35 @@ fun AppRoot() {
                 forceStart = forceStart,
                 titleHint = titleHint,
             )
+        }
+
+        /**
+         * 豆瓣条目 → 内置线路直接播放（对齐熊猫：点豆瓣条目直接进有线路的播放页）。
+         *
+         * 不经过跨站源搜索页：先按片名并行搜全部内置线路（[com.ican.tvplay.data.remote.DoubanRoutePlay]），
+         * 每条命中的线路合成一条播放线路（量子/魔都/…），播放页「线路」chip 就是它们，
+         * 切换线路走播放页现成的 LineSection。匹配期间用弹窗给出明确反馈。
+         */
+        fun openDoubanTitle(title: String) {
+            val keyword = title.trim()
+            if (keyword.isEmpty() || routeResolvingTitle.isNotEmpty()) return
+            routeResolvingTitle = keyword
+            urlParseScope.launch {
+                val result = runCatching {
+                    com.ican.tvplay.data.remote.DoubanRoutePlay.build(keyword)
+                }.getOrNull()
+                routeResolvingTitle = ""
+                if (result == null) {
+                    Toast.makeText(context, "没有找到可播放线路", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                Players.cacheVideo(result.video, result.siteKey, result.site, "")
+                openPlayer(
+                    videoId = result.video.id,
+                    episodeIndex = 0,
+                    flag = result.video.playFrom,
+                )
+            }
         }
 
         // LocalContentColor 照搬 KernelSU MiuixKernelSUTheme：
@@ -320,10 +361,9 @@ fun AppRoot() {
                                     }
                                 },
                                 onSearchClick = { navigator.push(Route.Search()) },
-                                // 豆瓣榜单条目：拿片名直接进跨站源搜索页（initialQuery 会自动开始搜索）
-                                onRankTitleClick = { title ->
-                                    if (title.isNotBlank()) pushCardRouteThrottled(Route.Search(title))
-                                },
+                                // 豆瓣条目：按片名并行搜全部内置线路，直接进播放页（线路 chip 可切换），
+                                // 不再绕到跨站源搜索页
+                                onRankTitleClick = { title -> openDoubanTitle(title) },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onUrlPlayClick = { showUrlDialog = true },
                                 // 「历史按钮移到底栏」或「合并收藏与历史」开启时首页顶部历史圆钮不渲染，
@@ -584,6 +624,51 @@ fun AppRoot() {
                 },
                 onDismiss = { appUpdate = null },
             )
+
+            // 豆瓣条目 → 内置线路：并行搜全部线路需要 1~3 秒，期间给明确加载反馈。
+            // 不可取消（一取消本次匹配结果就作废，只能重头再搜）
+            OverlayDialog(
+                show = routeResolvingTitle.isNotEmpty(),
+                title = null,
+                backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
+                renderInRootScaffold = true,
+                outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
+                insideMargin = DpSize(0.dp, 0.dp),
+                largeScreen = false,
+                onDismissRequest = { },
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = Spacing.dialogContentMargin,
+                            end = Spacing.dialogContentMargin,
+                            top = Spacing.dialogTitleGap,
+                            bottom = Spacing.dialogContentMargin,
+                        ),
+                ) {
+                    ArcStretchSpinner(size = 30.dp)
+                    Spacer(modifier = Modifier.height(Spacing.dialogItemGap))
+                    Text(
+                        text = "正在匹配线路",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MiuixTheme.colorScheme.onBackground,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = routeResolvingTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
 
         }
         }

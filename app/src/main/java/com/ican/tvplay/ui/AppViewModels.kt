@@ -54,6 +54,10 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     private val videoRepository = container.videoRepository
 
     init {
+        // 内置播放线路清单：跟熊猫同源（jsdelivr 上的 play-sources.json），24h 内只拉一次，失败沿用缓存/内置
+        viewModelScope.launch {
+            com.ican.tvplay.data.remote.PandaRoutes.refresh()
+        }
         // 热搜榜只在冷启动时静默刷新并回写缓存；搜索页与回前台都不再刷新
         viewModelScope.launch {
             val body = com.ican.tvplay.data.remote.HotWordSource.fetch() ?: return@launch

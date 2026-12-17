@@ -391,3 +391,22 @@
      **带筛选时不做集合片单兜底**（集合不认筛选条件，会混进不符的片子）。
      筛选面板与左上角菜单「筛选」项完全复用站源那套（`FilterSheetDialog`），未新增 UI。
    - 用户已否决：点「更多」时自动切换到豆瓣站源。
+8. **豆瓣条目 → 内置线路直接播放（对齐熊猫「默认线路」）**（2026-12-17）：点豆瓣内置站源的任意卡片
+   （首页 hero / 三榜 / 五块片单 / 豆瓣分类页）**不再进跨站源搜索页，直接进播放页**，播放页「线路」
+   chip 就是内置线路，可现场切换。四条不能回退的写法：
+   - **线路清单** `data/remote/PandaRoutes.kt`：与熊猫 `resources/play-sources.json` 同源，
+     `BUILTIN` 内置 9 条启用源（量子/魔都/非凡/U酷/红牛/爱坤/光速/无尽/360），
+     启动后 `refresh()` 从 `https://cdn.jsdelivr.net/gh/7788dev/PandaTv@master/resources/play-sources.json`
+     拉最新清单（24h 内只拉一次，成功落 `panda_routes` prefs，失败静默沿用），只采纳 `enabled=true` +
+     http(s) 的条目；站点 key 统一 `panda_<key>`，`type=1`（纯 HTTP 采集站，无 jar）。
+   - **聚合** `data/remote/DoubanRoutePlay.kt`：按片名并行搜全部线路 → 每条命中取「片名最匹配」的一条 →
+     有 `vod_play_url` 就直接用（ac=videolist 的站省一次 detail），否则拉 detail → 挑集数最多的一条播放线路
+     → 每线路合成一条 `PlayLine(flag = 线路短名)` → 合成一个 `Video`。`flag` 就是播放页线路 chip 上显示的文字
+     （`LineSection` 直接画 `source.flag`），所以用短名（去掉「资源」后缀）。
+   - **入口**：`AppRoot.onRankTitleClick = { openDoubanTitle(it) }`，聚合期间弹「正在匹配线路」不可取消弹窗
+     （9 条线路并发，1~3 秒），完成后 `Players.cacheVideo(video, 第一线路 siteKey, 对应 TvBoxSite, "")` 再
+     `openPlayer(video.id, 0, flag = video.playFrom)`。播放页因为有完整 `playSources` 不会再拉详情；
+     播放地址也不解析（type=1 非 type=4，`resolvePlaySource` 原样返回 playUrl）。
+   - **收藏/历史回放**：`VideoRepository.resolveSiteForPlayback` 开头认 `PandaRoutes.siteOf(sourceKey)`，
+     内置线路 key 直接返回内置站点（不走接口配置、不动首页站源）。否则豆瓣条目播过的片在收藏里点不开。
+   - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。

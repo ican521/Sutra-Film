@@ -966,6 +966,9 @@ class VideoRepository(
         sourceKey: String,
         recordConfigUrl: String = "",
     ): Pair<TvBoxSite, String>? {
+        // 内置播放线路（panda_xxx）：不依赖接口配置，直接返回内置采集站。
+        // 豆瓣条目点开播过的片会以这些 key 落到收藏/历史里，回放靠这条命中
+        com.ican.tvplay.data.remote.PandaRoutes.siteOf(sourceKey)?.let { return it to "" }
         val currentUrl = settingsRepository.configUrl.value
         // 记录与当前就是同一份配置（或老数据没有配置信息）时，才允许用「已加载站点」快路径：
         // 两份配置可能都有同名 key 的站点，先命中加载态会把别的站的 api 拿来播

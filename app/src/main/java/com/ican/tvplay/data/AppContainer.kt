@@ -12,6 +12,12 @@ import kotlinx.coroutines.SupervisorJob
 /** 应用级简易依赖容器 */
 class AppContainer(context: Context) {
 
+    init {
+        // 内置播放线路（豆瓣条目点开后用的采集源清单）：读本地缓存，冷启动同步可用；
+        // 远程清单更新在 AppViewModel 启动时后台跑
+        com.ican.tvplay.data.remote.PandaRoutes.init(context.applicationContext)
+    }
+
     /**
      * 应用级协程域：退出播放页等 composition 销毁场景下，
      * 进度/历史落库不能用 rememberCoroutineScope（会随页面取消），必须走这里
