@@ -283,3 +283,5 @@
   `movie/{id}/photos?count=8` + 「宽≥600 且 1.3~2.8 且非动图」打分挑横图，别再对剧集条目也打这个请求；
   ③ 拿不到图时 `HeroBackdrop` 用竖海报做氛围底：`scale 1.5` + `blur(56.dp)` + 饱和度 1.35 + `BiasAlignment(0.5f, -0.4f)`，
   对应熊猫 `.hero__img[data-ambient]`。别再退回「挑不到横图就整块空白」——2026.12.17《新聊斋》就是这样空着的。
+  ④ 唯一刻意偏离熊猫：推荐流剧照地址里写死的 `/view/photo/m/`（实测 540×342）换成 `/view/photo/l/`
+  （实测 1701×1080、约 146KB），否则手机大卡约 1080px 宽会明显发糊；逻辑在 `DoubanHeroSource.heroStillUrl`。

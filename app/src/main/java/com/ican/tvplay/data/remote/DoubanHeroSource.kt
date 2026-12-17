@@ -86,6 +86,7 @@ private data class HeroPhotoSize(val url: String = "", val width: Int = 0, val h
  * - hero = 「电视剧·最热」推荐流前 3 条 + 最新电影前 2 条，共 5 条；
  * - 大卡图（[HeroItem.backdrop]）**不挑比例**，直接取条目自带的 `photos` 第一张——
  *   熊猫 `normalize()` 就是 `photos.map(imageUrl).find(Boolean)`，竖版剧照被大卡裁满；
+ *   唯一偏离熊猫：剧照尺寸从 `m` 换成 `l`（见 [heroStillUrl]）；
  * - 只有电影（`movie_latest` 条目本身不带 `photos`）才补一次 `movie/{id}/photos?count=8`，
  *   筛「宽 ≥ 600、宽高比 1.3~2.8、非动图」按 16:9 接近度打分（熊猫 `landscapePhoto` 同规则）；
  * - 缓存两级：列表 10 分钟（[LIST_TTL_MS]），电影横图地址 24 小时（[PHOTO_TTL_MS]）；
@@ -238,6 +239,13 @@ object DoubanHeroSource {
         return withImageHeaders(bestUrl)
     }
 
+    /**
+     * 推荐流里的剧照地址写死 `m` 尺寸（实测 540×342），手机大卡实际约 1080px 宽，
+     * 直接渲染会明显发糊；同一张图换 `l` 是 1701×1080、约 146KB，代价可接受。
+     */
+    private fun heroStillUrl(url: String): String =
+        if (url.isEmpty()) "" else url.replace("/view/photo/m/", "/view/photo/l/")
+
     /** 豆瓣图 CDN 不带 Referer 直接 418，按项目既有约定把请求头拼进 URL（见 util/PosterImages.kt） */
     private fun withImageHeaders(url: String): String {
         if (url.isEmpty()) return ""
@@ -248,8 +256,9 @@ object DoubanHeroSource {
         val name = title.trim()
         if (name.isEmpty()) return null
         val cover = pic?.large.orEmpty().ifBlank { pic?.normal.orEmpty() }
-        // 大卡图照熊猫：条目自带剧照的第一张，不按宽高比筛（竖图由大卡裁满）
-        val still = photos.firstOrNull { it.isNotBlank() }.orEmpty()
+        // 大卡图照熊猫：条目自带剧照的第一张，不按宽高比筛（竖图由大卡裁满）；
+        // 唯一偏离熊猫的地方：把写死的 m（540px）尺寸升到 l，手机大卡才不糊
+        val still = heroStillUrl(photos.firstOrNull { it.isNotBlank() }.orEmpty())
         return HeroItem(
             id = id.trim().ifEmpty { "douban-$name" },
             title = name,
