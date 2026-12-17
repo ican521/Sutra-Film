@@ -314,6 +314,24 @@ fun PersonalizationScreen(
                             },
                         )
                     }
+                    // 恢复默认顺序：动漫 → 电影 → 剧集 → 综艺 → 纪录片（DoubanChannels.DEFAULT_ORDER）
+                    val isDefaultOrder = doubanShelfOrder == DoubanChannels.normalizeOrder(DoubanChannels.DEFAULT_ORDER)
+                    BasicComponent(
+                        title = "恢复默认顺序",
+                        summary = DoubanChannels.DEFAULT_ORDER.joinToString(" → ") { DoubanChannels.titleOf(it) },
+                        endActions = {
+                            TextButton(
+                                text = "重置",
+                                enabled = !isDefaultOrder,
+                                minWidth = 44.dp,
+                                minHeight = 32.dp,
+                                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                onClick = {
+                                    viewModel.setDoubanShelfOrder(DoubanChannels.DEFAULT_ORDER)
+                                },
+                            )
+                        },
+                    )
                 }
             }
 
