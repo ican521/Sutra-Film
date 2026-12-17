@@ -122,6 +122,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -3166,10 +3167,14 @@ private fun PreviewPlayerArea(
     // 投屏入口：null = 当前没有可投内容（未起播/磁力源），按钮不显示
     onCast: (() -> Unit)? = null,
 ) {
+    val controlsVisibleNow by rememberUpdatedState(controlsVisible)
     Box(
         modifier = modifier.pointerInput(locked) {
-            // 单击 = 显示/隐藏控制层；双击 = 进入全屏（底栏右侧展开钮保留，两条路都通）。
-            // 双击窗口用固定 180ms（用户指定，不用系统的 300ms）：超时内没有第二次按下就按单击处理。
+            // 单击 = 显隐控制层，双击 = 进全屏（底栏右侧展开钮保留，两条路都通）。
+            // 双击窗口用 DOUBLE_TAP_TIMEOUT_MS（180ms，与全屏手势层统一）。
+            // 单击不再等双击超时：手指按下先只观察 [PREVIEW_PRESS_SHOW_DELAY_MS]，
+            // 轻点抬手比它快就在抬手瞬间响应；按住超过它（说明不是轻点）就先把控制层显出来；
+            // 80ms 内等来第二下则判为双击，把已显出来的控制层立刻收回再进全屏。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -3177,30 +3182,55 @@ private fun PreviewPlayerArea(
                 val downY = down.position.y
                 var moved = false
                 var consumedByChild = false
-                while (true) {
+                // 读一个事件包：更新 moved / consumedByChild，返回手势是否该结束（抬手或已移出）
+                suspend fun AwaitPointerEventScope.drain(): Boolean {
                     val event = awaitPointerEvent()
                     if (event.changes.any { it.isConsumed }) consumedByChild = true
-                    if (event.changes.all { !it.pressed }) break
-                    val c = event.changes.firstOrNull() ?: continue
+                    if (event.changes.all { !it.pressed }) return true
+                    val c = event.changes.firstOrNull() ?: return moved
                     if (hypot(c.position.x - downX, c.position.y - downY) >
                         viewConfiguration.touchSlop
                     ) {
                         moved = true
                     }
+                    return moved
                 }
-                if (moved || consumedByChild) return@awaitEachGesture
-                val second = withTimeoutOrNull(PREVIEW_DOUBLE_TAP_MS) {
+
+                var shownByPress = false
+                // 阶段一：按下后的前 80ms 只看不收尾。轻点在这一段就抬手 → 不做任何显示，
+                // 直接落到下面的单击分支（响应时刻 = 抬手，几乎零延迟）
+                val releasedEarly = withTimeoutOrNull(PREVIEW_PRESS_SHOW_DELAY_MS) {
+                    var done = false
+                    while (!done) done = drain()
+                    true
+                } == true
+                if (releasedEarly) {
+                    if (moved || consumedByChild) return@awaitEachGesture
+                } else {
+                    // 按住超过 80ms 还没抬手：不是轻点，先把控制层显出来（原本隐着才需要）
+                    if (!controlsVisibleNow) {
+                        shownByPress = true
+                        onToggleControls()
+                    }
+                    var done = false
+                    while (!done) done = drain()
+                    if (moved || consumedByChild) return@awaitEachGesture
+                }
+                val second = withTimeoutOrNull(DOUBLE_TAP_TIMEOUT_MS) {
                     awaitFirstDown(requireUnconsumed = false)
                 }
                 if (second != null) {
-                    // 双击：等第二次抬起后进入全屏（锁定时不响应）
+                    // 双击：把「按下预备显示」收回去，再等第二次抬起进全屏
+                    // （全屏转场只渲染纯视频，观感上不会留下多余的工具栏）
+                    if (shownByPress) onToggleControls()
                     while (true) {
                         val e2 = awaitPointerEvent()
                         if (e2.changes.all { !it.pressed }) break
                     }
                     if (!locked) onEnterFullscreen()
                 } else {
-                    if (playerState.error == null) onToggleControls()
+                    // 单击：已经由预备显示显出来的不再 toggle，否则会立刻又被收起来
+                    if (playerState.error == null && !shownByPress) onToggleControls()
                 }
             }
         },
@@ -6566,16 +6596,17 @@ private const val SIDE_SHEET_EXIT_MS = 260
 
 /**
  * 双击判定窗口：系统默认 300ms（ViewConfiguration.doubleTapTimeoutMillis），
- * 这里缩短到 200ms 以减小单击唤出控制层的延迟；
- * 代价是双击两次点击必须落在 200ms 内，稍慢会被判成两次单击。
+ * 这里统一缩短到 180ms（预览小窗与全屏手势层共用同一个值），减小单击唤出控制层的延迟；
+ * 代价是双击两次点击必须落在 180ms 内，稍慢会被判成两次单击。
  */
-private const val DOUBLE_TAP_TIMEOUT_MS = 200L
+private const val DOUBLE_TAP_TIMEOUT_MS = 180L
 
 /**
- * 预览小窗的双击判定窗口：用户指定 180ms（比全屏手势层的 [DOUBLE_TAP_TIMEOUT_MS] 更短，
- * 单击显隐控制层几乎无感）。代价是两次点击必须落在 180ms 内，稍慢会被判成两次单击。
+ * 预览小窗「按下即预备显示控制层」的去抖时长：手指按下先挂 80ms 延时，
+ * 这 80ms 内等来了第二下（双击）就撤回，所以单击几乎零延迟、双击不留工具栏闪烁。
+ * 调大更不闪、单击稍慢；调小则相反。
  */
-private const val PREVIEW_DOUBLE_TAP_MS = 180L
+private const val PREVIEW_PRESS_SHOW_DELAY_MS = 80L
 
 // ========== 视频加载失败全屏错误态 ==========
 
