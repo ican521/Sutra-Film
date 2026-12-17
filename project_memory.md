@@ -286,7 +286,7 @@
   ④ 唯一刻意偏离熊猫：推荐流剧照地址里写死的 `/view/photo/m/`（实测 540×342）换成 `/view/photo/l/`
   （实测 1701×1080、约 146KB），否则手机大卡约 1080px 宽会明显发糊；逻辑在 `DoubanHeroSource.heroStillUrl`。
 
-- **预览小窗双击进全屏必须保留**（2026-12-17）：`PreviewPlayerArea` 手势层用固定 `PREVIEW_DOUBLE_TAP_MS = 150L`
+- **预览小窗双击进全屏必须保留**（2026-12-17）：`PreviewPlayerArea` 手势层用固定 `PREVIEW_DOUBLE_TAP_MS = 180L`
   的双击窗口——双击进全屏（`locked` 时不响应）、超时未等来第二下才当单击显隐控制层；底栏右侧展开钮同样保留。
   别再为了「单击抬手即响应」把双击判掉：2026-12-14 的 `60ff35f` 就是这么删的，用户又要回来了。
   全屏手势层仍是 `DOUBLE_TAP_TIMEOUT_MS = 200L`，两处窗口值不统一是有意为之。

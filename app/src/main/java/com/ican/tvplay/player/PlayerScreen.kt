@@ -3169,7 +3169,7 @@ private fun PreviewPlayerArea(
     Box(
         modifier = modifier.pointerInput(locked) {
             // 单击 = 显示/隐藏控制层；双击 = 进入全屏（底栏右侧展开钮保留，两条路都通）。
-            // 双击窗口用固定 150ms（用户指定，不用系统的 300ms）：超时内没有第二次按下就按单击处理。
+            // 双击窗口用固定 180ms（用户指定，不用系统的 300ms）：超时内没有第二次按下就按单击处理。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -6572,10 +6572,10 @@ private const val SIDE_SHEET_EXIT_MS = 260
 private const val DOUBLE_TAP_TIMEOUT_MS = 200L
 
 /**
- * 预览小窗的双击判定窗口：用户指定 150ms（比全屏手势层的 [DOUBLE_TAP_TIMEOUT_MS] 更短，
- * 单击显隐控制层几乎无感）。代价是两次点击必须落在 150ms 内，稍慢会被判成两次单击。
+ * 预览小窗的双击判定窗口：用户指定 180ms（比全屏手势层的 [DOUBLE_TAP_TIMEOUT_MS] 更短，
+ * 单击显隐控制层几乎无感）。代价是两次点击必须落在 180ms 内，稍慢会被判成两次单击。
  */
-private const val PREVIEW_DOUBLE_TAP_MS = 150L
+private const val PREVIEW_DOUBLE_TAP_MS = 180L
 
 // ========== 视频加载失败全屏错误态 ==========
 
