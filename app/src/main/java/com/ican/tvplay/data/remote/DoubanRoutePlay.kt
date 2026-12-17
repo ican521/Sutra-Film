@@ -286,17 +286,53 @@ object DoubanRoutePlay {
 
     /**
      * 采集站搜索按相关度返回，但仍会混进续作/番外，甚至完全不同的片：
-     * 先取「片名完全相同」，其次「片名以关键词开头」，再次「包含关键词」。
-     * **不再回退首条**——搜索"云初令"时无尽资源首条是"温暖的客栈·元气篇"，
-     * 拿首条会让用户点 A 却播 B。
+     * 按「完全相同 → 去掉季数后缀后相同 → 前缀 → 包含 → 反向包含」逐级取第一个命中。
+     *
+     * 两个必须记住的真实 case：
+     * - 豆瓣片单标题常带季数后缀（「凡人修仙传 年番4」「镇魂街 第五季」），采集站只叫
+     *   「凡人修仙传」——只做「站名包含关键词」永远匹配不上，必须先剥后缀再比，最后允许反向包含。
+     * - **不回退首条**：搜"云初令"时无尽资源首条是"温暖的客栈·元气篇"，拿首条会让用户点 A 播 B。
      */
     private fun pickBest(items: List<VodItem>, keyword: String): VodItem? {
         val key = normalize(keyword)
         if (key.isEmpty()) return items.firstOrNull()
-        items.firstOrNull { normalize(it.vodName) == key }?.let { return it }
-        items.firstOrNull { normalize(it.vodName).startsWith(key) }?.let { return it }
-        items.firstOrNull { normalize(it.vodName).contains(key) }?.let { return it }
+        val names = items.map { it to normalize(it.vodName) }
+        names.firstOrNull { it.second == key }?.let { return it.first }
+        // 豆瓣标题的季数/年番/年份后缀：采集站普遍不带
+        val base = normalize(stripSeasonSuffix(keyword))
+        if (base.isNotEmpty() && base != key) {
+            names.firstOrNull { it.second == base }?.let { return it.first }
+        }
+        names.firstOrNull { it.second.startsWith(key) }?.let { return it.first }
+        if (base.isNotEmpty() && base != key) {
+            names.firstOrNull { it.second.startsWith(base) }?.let { return it.first }
+        }
+        names.firstOrNull { it.second.contains(key) }?.let { return it.first }
+        if (base.isNotEmpty() && base != key) {
+            names.firstOrNull { it.second.contains(base) }?.let { return it.first }
+        }
+        // 反向包含：站名比关键词更短（最贴近的那条），取最长的站名避免"凡人"这种短名乱撞
+        if (base.length >= 3) {
+            names.filter { it.second.length >= 3 && base.contains(it.second) }
+                .maxByOrNull { it.second.length }?.let { return it.first }
+        }
         return null
+    }
+
+    /** 豆瓣的季数/年番/年份后缀：「 年番4」「 第五季」「 第2部」「 Season 3」「 (2025)」 */
+    private val SEASON_SUFFIX = Regex(
+        "\\s*[(（]?\\s*(年番\\s*\\d*|第\\s*[一二三四五六七八九十百零\\d]+\\s*[季部]|season\\s*\\d+|s\\d{1,2}|20\\d{2})\\s*[)）]?\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun stripSeasonSuffix(raw: String): String {
+        var text = raw.trim()
+        // 循环剥：「凡人修仙传 年番4 第2季」这类叠写要走两轮
+        while (true) {
+            val next = SEASON_SUFFIX.replace(text, "").trim()
+            if (next.isEmpty() || next == text) return text
+            text = next
+        }
     }
 
     /** 去空格、去常见分隔符、全角转半角、小写，便于片名比较 */
