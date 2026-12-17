@@ -122,18 +122,6 @@ class SettingsRepository(context: Context) {
     val glassEnabled: StateFlow<Boolean> = _glassEnabled.asStateFlow()
 
     /**
-     * 首页顶端的内置「首页」页（我们自己的豆瓣片单，不依赖站源；默认开）。
-     * 关掉后顶部 Tab 只留站源分类，站源的「推荐」位照旧。
-     */
-    private val _builtinHomeEnabled = MutableStateFlow(prefs.getBoolean(KEY_BUILTIN_HOME, true))
-    val builtinHomeEnabled: StateFlow<Boolean> = _builtinHomeEnabled.asStateFlow()
-
-    fun setBuiltinHomeEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BUILTIN_HOME, enabled).apply()
-        _builtinHomeEnabled.value = enabled
-    }
-
-    /**
      * 豆瓣内容（首页五块片单 + 「豆瓣（内置）」站源顶部 Tab）的显示顺序，存频道 key 的逗号串。
      * 默认：动漫 → 电影 → 剧集 → 综艺 → 纪录片（[DoubanChannels.DEFAULT_ORDER]）。
      * 首页片单、「更多」跳转与站源 Tab 共用这一份顺序，个性化定制页可上下调整。
@@ -862,7 +850,6 @@ class SettingsRepository(context: Context) {
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
-        const val KEY_BUILTIN_HOME = "builtin_home_enabled"
         const val KEY_DOUBAN_SHELF_ORDER = "douban_shelf_order"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"

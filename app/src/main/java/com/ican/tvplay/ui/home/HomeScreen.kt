@@ -316,12 +316,12 @@ fun HomeScreen(
     val animateNewCards by viewModel.animateCards.collectAsStateWithLifecycle()
 
     // 顶部 Tab 列表：
-    // ① 内置「首页」永远排第一（我们自己的豆瓣片单页，不依赖站源，设置里可关）；
-    // ② 站源分类（含站源的「推荐」位）跟在它后面，归站源所有；
-    // ③ 关掉内置页且没有站源时 tabs 为空 → 走原来的「该站源暂无内容」空态。
-    val builtinHomeEnabled by viewModel.builtinHomeEnabled.collectAsStateWithLifecycle()
-    val tabs = remember(categories, builtinHomeEnabled) {
-        val builtin = if (builtinHomeEnabled) {
+    // ① 内置「首页」（我们自己的豆瓣大卡 + 三榜 + 五块片单）只属于「豆瓣（内置）」站源，
+    //    普通配置站源下不出现，进去直接是站源自己的「推荐」位 / 分类；
+    // ② 站源未就绪（key 还是空串）时先保留内置页，避免冷启动首帧闪一下空态后又跳回来；
+    // ③ 其余情况 = 纯站源分类。
+    val tabs = remember(categories, currentSiteKey) {
+        val builtin = if (currentSiteKey.isEmpty() || currentSiteKey == BUILTIN_DOUBAN_SITE_KEY) {
             listOf(VideoCategory(id = HOME_BUILTIN_CATEGORY_ID, name = "首页"))
         } else {
             emptyList()

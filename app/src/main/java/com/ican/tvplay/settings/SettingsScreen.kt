@@ -96,8 +96,6 @@ fun SettingsScreen(
     // 底栏入口自定义：历史按钮移到底栏
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
-    // 顶部「首页」（内置豆瓣页）开关：关掉后顶部第一个 Tab 交给站源
-    val builtinHomeEnabled by viewModel.builtinHomeEnabled.collectAsStateWithLifecycle()
     // 首页列数自定义（null = 默认自动）：横屏 / 竖屏各自一套
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
     val posterColumnsPort by viewModel.posterColumnsPortrait.collectAsStateWithLifecycle()
@@ -221,16 +219,6 @@ fun SettingsScreen(
                 title = "首页站源",
                 summary = siteName,
                 onClick = { showSiteDialog = true },
-            )
-            SwitchPreference(
-                title = "内置首页",
-                summary = if (builtinHomeEnabled) {
-                    "顶部第一个 Tab「首页」显示我们自己的豆瓣片单，不依赖站源"
-                } else {
-                    "已关闭，顶部第一个 Tab 改由站源提供"
-                },
-                checked = builtinHomeEnabled,
-                onCheckedChange = { viewModel.setBuiltinHomeEnabled(it) },
             )
         }
         }
