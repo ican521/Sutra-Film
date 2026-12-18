@@ -104,6 +104,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 
 import androidx.compose.ui.text.AnnotatedString
@@ -1206,18 +1207,8 @@ fun HomeScreen(
                             // 动画播完把图层整层摘掉，静止滚动时每张卡不额外挂 RenderNode
                             // （与 tvCardEffect 的缩放层同一套做法）。尺寸/位置/间距不变
                             val revealed = !animateNewCards || index in revealedCards
-                            val fade = remember { Animatable(if (revealed) 1f else 0f) }
-                            var fading by remember { mutableStateOf(!revealed) }
-                            LaunchedEffect(revealed) {
-                                if (!revealed) return@LaunchedEffect
-                                if (fade.value < 1f) fade.animateTo(1f, tween(CARD_FADE_IN_MILLIS))
-                                fading = false
-                            }
-                            val fadeModifier = if (fading) {
-                                Modifier.graphicsLayer { alpha = fade.value }
-                            } else {
-                                Modifier
-                            }
+                            // 已揭示的新卡（常态滚动）不创建渐显状态/副作用，直接不下发修饰符
+                            val fadeModifier = revealFadeModifier(revealed)
                             when (cardShape) {
                                 HomeCardShape.LIST -> DriveRowItem(
                                     video = video,
@@ -2274,6 +2265,25 @@ private fun UnderlineTabRow(
  */
 private enum class HomeCardShape { GRID, WIDE, LIST, OVAL }
 
+/**
+ * 首页网格卡片逐条渐显的透明度修饰符。
+ * 首次组合时已经「已揭示」的卡片（常态滚动 / 切 tab 后新进视口的卡片全部如此）不创建
+ * Animatable、状态和 LaunchedEffect，直接返回空 Modifier，减少新卡首次组合的固定开销。
+ */
+@Composable
+private fun revealFadeModifier(revealed: Boolean): Modifier {
+    val needFade = remember { !revealed }
+    if (!needFade) return Modifier
+    val fade = remember { Animatable(0f) }
+    var fading by remember { mutableStateOf(true) }
+    LaunchedEffect(revealed) {
+        if (!revealed) return@LaunchedEffect
+        fade.animateTo(1f, tween(CARD_FADE_IN_MILLIS))
+        fading = false
+    }
+    return if (fading) Modifier.graphicsLayer { alpha = fade.value } else Modifier
+}
+
 @Composable
 private fun VideoCardItem(
     video: Video,
@@ -2316,6 +2326,7 @@ private fun DriveRowItem(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
+            .semantics(mergeDescendants = true) {}
             .tvCardEffect(onClick = onClick, shape = SquircleShape(Spacing.corner), glow = false),
         insideMargin = PaddingValues(0.dp),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(

@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.semantics
 
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -107,8 +108,12 @@ fun VideoCard(
     val bandColor = MiuixTheme.colorScheme.surfaceContainerHigh
     val bandTextColor = MiuixTheme.colorScheme.onSurface
     // 外层：卡片（海报）+ 卡片外部底部的标题行。宽度统一由外层控制，卡内只负责 5:7 海报比例
+    // 无障碍语义合并：整张卡（海报 + 角标 + 标题 + 副标题）作为一个节点，
+    // 减少 Compose 语义树节点数（开启无障碍服务时每次布局都要做语义树 diff / 遍历）
     Column(
-        modifier = modifier.then(if (width != null) Modifier.width(width) else Modifier),
+        modifier = modifier
+            .semantics(mergeDescendants = true) {}
+            .then(if (width != null) Modifier.width(width) else Modifier),
     ) {
         Card(
             modifier = Modifier
@@ -465,7 +470,9 @@ fun CircleVideoCard(
     Column(
         // 注意：这里绝不能再套 tvCardEffect(shape = CircleShape) —— 它内部是 .clip(shape)，
         // 会把图下方的标题一起裁进圆里（文字被切成半截）。圆形裁剪与点击/按压/聚焦都下沉到图片那一层。
-        modifier = modifier.padding(Spacing.posterOverlayMargin),
+        modifier = modifier
+            .padding(Spacing.posterOverlayMargin)
+            .semantics(mergeDescendants = true) {},
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
