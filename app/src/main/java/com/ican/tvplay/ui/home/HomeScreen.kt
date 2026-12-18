@@ -200,6 +200,9 @@ private fun PagerState.isIdle(): Boolean =
  * 避免折叠量在中间帧被读成 0，导致搜索行闪一下。
  */
 private suspend fun alignGridToCollapse(gs: LazyGridState, collapsePx: Float) {
+    // 正被手指拖动 / 惯性滚动的页一律不动：横滑切页后用户常常立刻在新页上竖滑，
+    // 此时任何「拉回折叠位置」都会与手指抢滚动，表现为卡住 + 上下抖动
+    if (gs.isScrollInProgress) return
     val target = collapsePx.roundToInt()
     if (gs.firstVisibleItemIndex == 0 && gs.firstVisibleItemScrollOffset == target) return
     // index == 0 时用同步版：dispatchRawDelta 立即生效、不会被其他滚动取消，
@@ -221,6 +224,8 @@ private suspend fun alignGridToCollapse(gs: LazyGridState, collapsePx: Float) {
  * CancellationException 而静默失败；dispatchRawDelta 立即生效、不会被打断。
  */
 private fun mirrorGridToCollapse(gs: LazyGridState, collapsePx: Float) {
+    // 同 alignGridToCollapse：拖动中的页不介入
+    if (gs.isScrollInProgress) return
     if (gs.firstVisibleItemIndex != 0) return
     val delta = collapsePx.roundToInt() - gs.firstVisibleItemScrollOffset
     if (delta == 0) return
@@ -523,6 +528,9 @@ fun HomeScreen(
                     gridLock.withLock {
                         for ((p, gs) in gridStates) {
                             if (p == origin) continue
+                            // 落点页（正在滑入屏幕的那页）也不参与逐帧对齐：settle 动画期间
+                            // 用户可能已经把手指落在它上面开始竖滑，逐帧拉回会与之抢滚动
+                            if (p == pagerState.targetPage) continue
                             // 不限于「停在顶部区」的页：离屏邻页（哪怕已深度滚动）也在拖动开始时
                             // 立刻回到「折叠态顶部」。这样真正切过去时目标页在进入可视区前就已就位，
                             // 松手后不会再有可见的跳一下。
@@ -550,6 +558,12 @@ fun HomeScreen(
             gridLock.withLock {
                 for ((p, gs) in gridStates) {
                     if (!pageChanged && p == settled) continue
+                    // 落点页可能就是用户手指正在竖滑的那页：改用同步镜像（dispatchRawDelta），
+                    // 它是瞬时位移而不是挂起滚动，不会打断用户拖动；不在顶部区时自动 no-op
+                    if (pageChanged && p == settled) {
+                        mirrorGridToCollapse(gs, collapse)
+                        continue
+                    }
                     alignGridToCollapse(gs, collapse)
                 }
             }
