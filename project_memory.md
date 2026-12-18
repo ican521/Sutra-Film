@@ -132,9 +132,15 @@
     图标只来自 `tabsBackdrop` 的图层采样；而 miuix `LayerBackdrop.drawBackdrop` 第一句就是
     `layerCoordinates ?: return`，副本当帧没登记坐标 / 没 record 就整格采不到 → 选中 tab 看着是空的。
     排查方向按「副本是否被登记、坐标是否对得上」查，不要靠改绘制顺序掩盖。
-  - 我们与 KernelSU 仍有一处宿主差异：底栏套在 `AnimatedVisibility(slideIn + fadeOut/slideOut)` 里，
-    而 KernelSU 是直接放 `Scaffold(bottomBar=…)`、backdrop 登记在 `HorizontalPager` 本体上，
-    底座层是按页 `BarBlurHost` 登记。玻璃态出问题先看这层包裹。
+  - **底栏宿主现已与 KernelSU 一并对齐（2026.12.18）**：底栏不再套 `AnimatedVisibility`，
+    直接 `if (路由 is Main)` 摆在 Box 底部 + `align(BottomCenter)`；底栏玻璃的采样层改成
+    `AppRoot` 里单建一份 `bottomBarBackdrop = rememberBarBlurBackdrop(...)`，
+    用 `Modifier.layerBackdrop(...)` 登记在 `HorizontalPager` 本体（同 KernelSU `MainActivity`），
+    不再借各页 `BarBlurHost` 的那份、也不再维护 `pageBackdrops` 映射。
+    页面级 `BarBlurHost` 现在**只服务顶栏**毛玻璃。**不要**把底栏采样层改回按页取，
+    那会随页面切身份、指示器当帧采不到就整格空白。
+  - 代价：Pager 一份 + 每页一份 = 页面内容仍会离屏录两遍（KernelSU 同构）。
+    若之后要回退性能，只能从「顶栏改共用同一份」下手，不要再动底栏这层。
   - 高光光源跟随重力（`rememberDeviceTilt`，3° 量化）：胶囊 `-45°`、指示器 `+90°`。
   - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurEnabled` / `LocalBarBlurBackdrop` /
     `rememberBarBlurBackdrop` / `BarBlurHost` / `barBackdropLayer()` / `barBlurBackground()`）

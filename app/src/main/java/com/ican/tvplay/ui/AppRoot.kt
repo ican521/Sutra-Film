@@ -4,10 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -60,6 +56,7 @@ import com.ican.tvplay.ui.collection.UpdateScreen
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.BarBlurHost
+import com.ican.tvplay.ui.components.rememberBarBlurBackdrop
 import com.ican.tvplay.ui.components.FloatingBottomBar
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
 import com.ican.tvplay.ui.components.LocalBarBlurEnabled
@@ -83,7 +80,7 @@ import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -156,12 +153,12 @@ fun AppRoot() {
         // miuix-nav 导航（照搬 KernelSU MainActivity：NavDisplay + 圆角裁剪 + 边缘滑动返回）
         val navigator = rememberNavigator(Route.Main)
 
-        // 底栏（悬浮胶囊）复用「当前页」的采样层：页面各自由 BarBlurHost 创建一份，
-        // 这里只记住每个一级页面的那一份，不再在 Pager 上额外登记。
-        // 原来两套采样层意味着滚动时整页内容每帧被离屏录制两遍，这是开玻璃后掉帧的主要来源。
-        // 每页一份仍然遵守「一个 backdrop 同时只能被一个 layerBackdrop 登记」，
-        // 只是把底栏的采样对象换成了当前页的那份。
-        val pageBackdrops = remember { androidx.compose.runtime.mutableStateMapOf<Int, LayerBackdrop>() }
+
+        // 底栏液态玻璃的采样层照搬 KernelSU：只建一份，登记在 HorizontalPager 本体上
+        // （KernelSU MainActivity 的 `Modifier.layerBackdrop(backdrop)`），节点常驻不重建，
+        // 不再借用各页 BarBlurHost 的图层。借页面的那份会随页面切换换身份，
+        // 指示器一帧采不到就整格空白（主人截图反馈过）。
+        val bottomBarBackdrop = rememberBarBlurBackdrop(blurEnabled || glassEnabled)
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
@@ -352,7 +349,16 @@ fun AppRoot() {
                     }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        // 照搬 KernelSU：底栏玻璃的采样层登记在 Pager 本体上，一层覆盖所有页
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (bottomBarBackdrop != null) {
+                                    Modifier.layerBackdrop(bottomBarBackdrop)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         userScrollEnabled = false,
                         // 四个一级页面全部常驻组合（视口两侧各 4 页 = 覆盖全部页序）：
                         // 切 Tab 回来时不重建页面、不重播卡片动画；页序固定后任意 Tab 跳转
@@ -360,11 +366,8 @@ fun AppRoot() {
                         beyondViewportPageCount = 4,
                     ) { page ->
                         BarBlurHost(
-                            // 采样层：模糊或玻璃任一开启就建，底栏玻璃要用同一份
+                            // 页面级采样层只服务顶栏毛玻璃；底栏玻璃另有一份登记在 Pager 上
                             enabled = blurEnabled || glassEnabled,
-                            onBackdrop = { created ->
-                                if (created != null) pageBackdrops[page] = created else pageBackdrops.remove(page)
-                            },
                         ) {
                         when (mainPagerPages[page].route) {
                             "home" -> HomeScreen(
@@ -504,15 +507,11 @@ fun AppRoot() {
                 }
             }
 
-            // 底部悬浮液态玻璃导航：仅一级页面（Main）显示
-            AnimatedVisibility(
-                visible = navigator.current() is Route.Main,
-                // 进场不加 fadeIn：淡入会把底栏合成到带 alpha 的离屏层，超出边界的模糊阴影被裁掉，
-                // 导致动画结束后阴影才「弹」出来；只保留上滑
-                enter = slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
+            // 底部悬浮液态玻璃导航：仅一级页面（Main）显示。
+            // 照搬 KernelSU：直接摆在 Box 底部，不套 AnimatedVisibility——
+            // 进出动画会把底栏放进带 alpha/位移的离屏图层，layerBackdrop 的坐标与录制时机被搅乱，
+            // 玻璃态指示器会整格采不到内容（踩过：选中 tab 变空洞）。
+            if (navigator.current() is Route.Main) {
                 // 底栏距屏幕底部固定 16dp；系统导航栏更高时取导航栏高度，避免压住手势条/三键按键
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val bottomPadding = maxOf(Spacing.bottomBarBottom, navBottom)
@@ -521,6 +520,7 @@ fun AppRoot() {
                     .coerceIn(0, tabPages.lastIndex)
                 FloatingBottomBar(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .pointerInput(Unit) {
                             detectTapGestures { }
                         }
@@ -538,7 +538,7 @@ fun AppRoot() {
                         mainPagerState.animateToPage(tabPages[tab])
                     },
                     tabsCount = tabPages.size,
-                    backdrop = pageBackdrops[pagerState.currentPage],
+                    backdrop = bottomBarBackdrop,
                     blurEnabled = blurEnabled,
                     glassEnabled = glassEnabled,
                 ) { activateTab ->
