@@ -464,3 +464,12 @@
      已去掉 progress 状态与 30Hz 循环，**视觉上不显示进度条**（当前页那格直接铺主题色高亮），
      自动切页改 delay 100ms 轮询计时 7 秒切一页（按住暂停、松手继续、手动滑动重置计时），不写 State 不重绘。
 - 验收：改完后静止 gfxinfo = 0 帧（主人已实测确认）。以后排查静止重绘先查 GIF/循环动画。
+### 动态图标与 hero 进度条已按主人要求回滚（2026-12-18 晚）
+- 上一节的两条「零帧」改动被回滚：左上角恢复 `AsyncImage(model = R.raw.xianqi)` 循环 GIF，
+  hero 恢复 `progress` + `withFrameNanos` 约 30Hz 刷新，自动切页重新由进度跑满驱动（按住一起暂停）。
+- 已知代价（主人明确接受，视觉优先）：首页静止时重新有约 30Hz 持续重绘 + GIF 每帧 invalidate，
+  静止发热/耗电回到排查前水平。`xianqi_static.png` 保留不删，便于再次切换。
+- 口径：静态图标 / 不显示进度条只是「验证零帧」的实验版，不是最终设计决定。
+- 同批修复（c512e35）：横滑切页后立刻竖滑被网格对齐钩子抢滚动导致卡住+抖动 →
+  `alignGridToCollapse` / `mirrorGridToCollapse` 跳过 `isScrollInProgress` 的页；钩子② 跳过 `targetPage`；
+  钩子③ 落点页改用同步 `mirrorGridToCollapse`。
