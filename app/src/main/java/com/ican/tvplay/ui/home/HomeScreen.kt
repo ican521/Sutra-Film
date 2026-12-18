@@ -643,8 +643,10 @@ fun HomeScreen(
             // 每页对应一个分类：按 page 直接取 categories，独立加载该分类数据
             // key 含 currentSiteKey：切站后分类 id 相同时也强制重载新站内容
             val pageCategory = tabs.getOrNull(page)
+            // 初始值同步查全局缓存：切 tab 回来时直接铺卡片，不走转圈（fongmi 同款）
             val pageVideos = remember(page, pageCategory?.id, currentSiteKey) {
-                mutableStateOf<List<Video>>(emptyList())
+                val cached = pageCategory?.id?.let { viewModel.cachedCategoryVideosSync(it) }
+                mutableStateOf(cached ?: emptyList())
             }
             // 网盘目录钻取栈：每项 = (文件夹 id, 文件夹名)。进入子目录压栈，返回键退栈
             // （对齐 fongmi FolderFragment.openFolder 的 hide+add+addToBackStack）
@@ -734,9 +736,12 @@ fun HomeScreen(
             }
             // 该页是否正在加载：显示居中等待动画，数据到达后关闭。
             // 不能用 folderStack 做 key：退栈会把它重置成 true，于是返回时必转一次圈。
-            // 内置「首页」从不走站源加载（内容由豆瓣片单铺），初始就不必置 true
+            // 内置「首页」从不走站源加载（内容由豆瓣片单铺），初始就不必置 true。
+            // 已有全局缓存时也不置 true：切 tab 回来直接铺卡片，不走转圈（fongmi 同款）
             var pageLoading by remember(page, pageCategory?.id, currentSiteKey) {
-                mutableStateOf(pageCategory?.id != HOME_BUILTIN_CATEGORY_ID)
+                val needLoading = pageCategory?.id != HOME_BUILTIN_CATEGORY_ID
+                val hasCached = pageCategory?.id?.let { viewModel.cachedCategoryVideosSync(it) } != null
+                mutableStateOf(needLoading && !hasCached)
             }
             // 空态「重新加载」的触发计数：自增后重跑下方加载 LaunchedEffect
             var reloadToken by remember(page, pageCategory?.id, currentSiteKey) {

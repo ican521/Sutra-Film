@@ -393,6 +393,10 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
 
     private fun categoryCacheKey(categoryId: String) = "${currentSiteKey.value}|$categoryId"
 
+    /** 已访问过的分类数据；未就绪返回 null（同步版本，组合阶段可用） */
+    fun cachedCategoryVideosSync(categoryId: String): List<Video>? =
+        categoryCache[categoryCacheKey(categoryId)]
+
     /** 已访问过的分类数据；未就绪返回 null */
     suspend fun cachedCategoryVideos(categoryId: String): List<Video>? =
         categoryCacheLock.withLock { categoryCache[categoryCacheKey(categoryId)] }
