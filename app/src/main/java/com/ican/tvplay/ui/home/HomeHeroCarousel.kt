@@ -26,17 +26,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -63,14 +67,13 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 /** hero 自动切换停留时长：7 秒（熊猫 `--hero-interval`） */
-private const val HERO_INTERVAL_MS = 7_000L
+private const val HERO_INTERVAL_MS = 7_000f
 
-/** 自动切页计时轮询间隔（仅在协程里 sleep 检查「按住暂停 / 手动切页重置」，不写 State、不触发重绘） */
-private const val AUTO_SWITCH_TICK_MS = 100L
+/** 进度条状态刷新间隔（纳秒）：约 30Hz，避免静止时每帧（165Hz）整页重绘 */
+private const val PROGRESS_REFRESH_NANOS = 33_000_000L
 
 /** hero 卡高度（平板）：熊猫 `clamp(180px, 30vh, 280px)` 的中值 */
 private val HeroTabletHeight = 260.dp
@@ -187,6 +190,7 @@ private fun HeroPager(
         // 画面用 Crossfade 交叉淡入，所以 1↔最后一张 也不会「滚过」中间那几张
         var currentIndex by remember(items.size) { mutableIntStateOf(0) }
         var pressed by remember { mutableStateOf(false) }
+        var progress by remember { mutableFloatStateOf(0f) }
 
         Box(
             modifier = Modifier.fillMaxSize(),
@@ -274,7 +278,7 @@ private fun HeroPager(
                         modifier = Modifier.width(24.dp).height(20.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        // 当前页高亮走主题色（原来是熊猫的金色，主人要求换成我们的 primary）
+                        // 进度条走主题色（原来是熊猫的金色，主人要求换成我们的 primary）
                         val barColor = MiuixTheme.colorScheme.primary
                         Box(
                             modifier = Modifier
@@ -282,7 +286,20 @@ private fun HeroPager(
                                 .fillMaxWidth()
                                 .height(4.dp)
                                 .clip(CircleShape)
-                                .background(if (active) barColor else Color.White.copy(alpha = 0.5f)),
+                                .background(Color.White.copy(alpha = 0.5f))
+                                .then(
+                                    if (active) {
+                                        // 进度只在绘制阶段读，避免每帧重组整排指示器
+                                        Modifier.drawBehind {
+                                            drawRect(
+                                                color = barColor,
+                                                size = Size(size.width * progress.coerceIn(0f, 1f), size.height),
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         )
                     }
                 }
@@ -333,19 +350,44 @@ private fun HeroPager(
             )
         }
 
-        // 7 秒自动切页：delay 定时（不再逐帧刷新进度条），静止零重绘；按住时暂停计时、松手继续；
-        // 手动滑动切页会重置当前页计时
+        // 7 秒进度驱动自动切页：进度跑完才翻页，按住时进度与切换一起停
+        // 进度条只有 5×24dp、7 秒才走满：按约 30Hz 刷新肉眼完全连续，
+        // 同时把「静止首页也被进度条驱动着每帧整页重绘（165 次/秒）」压到约 30 次/秒
         LaunchedEffect(items.size) {
             if (items.size <= 1) return@LaunchedEffect
+            var elapsed = 0f
+            var lastFrame = 0L
+            var lastEmit = 0L
+            var lastPressed = false
+            var index = currentIndex
             while (true) {
-                val index = currentIndex
-                var remaining = HERO_INTERVAL_MS
-                while (remaining > 0 && currentIndex == index) {
-                    delay(AUTO_SWITCH_TICK_MS)
-                    if (!pressed && currentIndex == index) remaining -= AUTO_SWITCH_TICK_MS
+                var flip = false
+                withFrameNanos { now ->
+                    if (currentIndex != index) {
+                        index = currentIndex
+                        elapsed = 0f
+                        progress = 0f
+                        lastFrame = 0L
+                    }
+                    val delta = if (lastFrame == 0L) 0f else (now - lastFrame) / 1_000_000f
+                    lastFrame = now
+                    if (!pressed) {
+                        elapsed = (elapsed + delta / HERO_INTERVAL_MS).coerceAtMost(1f)
+                    }
+                    flip = elapsed >= 1f
+                    val pressedChanged = pressed != lastPressed
+                    lastPressed = pressed
+                    if (flip || pressedChanged || lastEmit == 0L || now - lastEmit >= PROGRESS_REFRESH_NANOS) {
+                        progress = elapsed
+                        lastEmit = now
+                    }
                 }
-                if (currentIndex == index) {
+                if (flip) {
+                    elapsed = 0f
+                    progress = 0f
                     currentIndex = (currentIndex + 1) % items.size
+                    lastFrame = 0L
+                    lastEmit = 0L
                 }
             }
         }
