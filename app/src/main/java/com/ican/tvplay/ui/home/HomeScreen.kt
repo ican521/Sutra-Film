@@ -743,6 +743,13 @@ fun HomeScreen(
             var revealedCards by remember(page, pageCategory?.id, currentSiteKey, folderStack.value) {
                 mutableStateOf<Set<Int>>(emptySet())
             }
+            // 本次加载是否要播「错峰渐显」：只有真的转圈等过网络的那一轮才播。
+            // 缓存命中（秒出）不播，下拉刷新（旧卡还在屏上，重播会闪）也不播
+            var staggerLoad by remember(page, pageCategory?.id, currentSiteKey, folderStack.value) {
+                mutableStateOf(false)
+            }
+            // 渐显总开关：启动 / 切站源仍走 ViewModel 的一次性开关，本次转圈加载也走同一套动画
+            val staggerCards = animateNewCards || staggerLoad
             // 目录层级数据缓存（key = 目录栈拼成的路径，根目录为 ""）：
             // 按返回键退回上一级时直接复用已经加载过的列表，不再重新请求 ——
             // 否则退栈会让 LaunchedEffect 重跑，先转一下圈才把上一页内容铺出来
@@ -785,12 +792,15 @@ fun HomeScreen(
             // 分页追加标记：追加也会改变 pageVideos 列表，但此时绝不能执行「对齐到折叠位」，
             // 否则每次加载下一页都会把网格拉回第一页顶部（钩子①消费一次即清）
             var pagingAppended by remember { mutableStateOf(false) }
-            LaunchedEffect(pageVideos.value, animateNewCards) {
-                // 非首次加载（分类 Tab 切换）不留动画：直接标记全部已显示
-                if (!animateNewCards) {
+            LaunchedEffect(pageVideos.value, staggerCards) {
+                // 不需要错峰渐显（缓存命中秒出 / 下拉刷新 / 常态滚动）：直接标记全部已显示
+                if (!staggerCards) {
                     revealedCards = pageVideos.value.indices.toSet()
                     return@LaunchedEffect
                 }
+                // 转圈中、数据还没落地：等列表变化后的下一轮再播，
+                // 不能在这里把 staggerLoad 清掉，否则数据到达时动画已经被关掉
+                if (pageVideos.value.isEmpty()) return@LaunchedEffect
                 val base = System.currentTimeMillis()
                 pageVideos.value.indices
                     .filter { it !in revealedCards }
@@ -802,6 +812,8 @@ fun HomeScreen(
                         if (wait > 0) delay(wait)
                         revealedCards = revealedCards + index
                     }
+                // 一轮错峰只播一次：播完复位，之后滚动新进视口的卡片直接出现
+                staggerLoad = false
             }
             // 首次进入该页、分类变化、切换筛选条件、切站源或进出子目录时触发加载
             LaunchedEffect(pageCategory?.id, currentSiteKey, siteReady, siteStyle, folderStack.value, reloadToken, homeCacheVersion, pageExtend) {
@@ -870,7 +882,11 @@ fun HomeScreen(
                     }
                 }
                 // 下拉刷新时不清空、不盖居中转圈：旧卡片留在原地，指示器已经说明在刷新
-                if (!forceNetwork) pageLoading = true
+                if (!forceNetwork) {
+                    pageLoading = true
+                    // 这一轮真的要转圈等网络（缓存分支上面已经 return 了）→ 出卡片时播错峰渐显
+                    staggerLoad = true
+                }
                 val startedAt = System.currentTimeMillis()
                 try {
                     val recTab = pageCategory.id == HOME_REC_CATEGORY_ID
@@ -924,7 +940,8 @@ fun HomeScreen(
                     // 下拉刷新不重播渐显（旧卡片本来就在屏上，重播会闪）
                     if (forceNetwork) {
                         revealedCards = list.indices.toSet()
-                    } else if (list.isNotEmpty() && animateNewCards) {
+                    } else if (list.isNotEmpty() && staggerLoad) {
+                        // 和启动首屏一致：等第一张淡入完成再收转圈，避免「圈没了但卡片还是透明的」
                         delay(CARD_FADE_IN_MILLIS.toLong())
                     }
                 } finally {
@@ -1218,7 +1235,7 @@ fun HomeScreen(
                             // 逐个渐显：alpha 只在绘制层读取，淡入全程不重组卡片；
                             // 动画播完把图层整层摘掉，静止滚动时每张卡不额外挂 RenderNode
                             // （与 tvCardEffect 的缩放层同一套做法）。尺寸/位置/间距不变
-                            val revealed = !animateNewCards || index in revealedCards
+                            val revealed = !staggerCards || index in revealedCards
                             // 已揭示的新卡（常态滚动）不创建渐显状态/副作用，直接不下发修饰符
                             val fadeModifier = revealFadeModifier(revealed)
                             when (cardShape) {
