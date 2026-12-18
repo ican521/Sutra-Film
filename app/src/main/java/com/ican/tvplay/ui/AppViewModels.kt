@@ -397,6 +397,12 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     fun cachedCategoryVideosSync(categoryId: String): List<Video>? =
         categoryCache[categoryCacheKey(categoryId)]
 
+    /** 写入分类全局缓存（普通分类页走 getCategoryVideosPage 时手动写入） */
+    fun cacheCategoryVideos(categoryId: String, list: List<Video>) {
+        if (list.isEmpty()) return
+        categoryCache[categoryCacheKey(categoryId)] = list
+    }
+
     /** 已访问过的分类数据；未就绪返回 null */
     suspend fun cachedCategoryVideos(categoryId: String): List<Video>? =
         categoryCacheLock.withLock { categoryCache[categoryCacheKey(categoryId)] }
@@ -435,7 +441,14 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
         page: Int,
         extend: Map<String, String>,
         force: Boolean = false,
-    ): com.ican.tvplay.data.VideoPage = repo.getVideosPage(categoryId, page, extend, force)
+    ): com.ican.tvplay.data.VideoPage {
+        val result = repo.getVideosPage(categoryId, page, extend, force)
+        // 第一页且站点默认筛选：写入已访问分类缓存 —— 切走 tab 再切回来直接铺卡片不转圈
+        if (page == 1 && result.videos.isNotEmpty() && extend == repo.defaultExtend(categoryId)) {
+            cacheCategoryVideos(categoryId, result.videos)
+        }
+        return result
+    }
 
     /** 网盘目录触底分页（fongmi FolderFragment → TypeFragment 同款分页） */
     suspend fun getFolderVideosPage(
