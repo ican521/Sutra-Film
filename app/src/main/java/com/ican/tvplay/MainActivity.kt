@@ -71,14 +71,8 @@ class MainActivity : ComponentActivity() {
         // 实测窗口格式为 TRANSLUCENT（系统/edge-to-edge 造成），即使铺了黑色背景，
         // 1px 的结构缝仍会透出壁纸，表现为小窗底部/放大过程中的白线。强制不透明表面。
         window.setFormat(android.graphics.PixelFormat.OPAQUE)
-        // 显式声明支持高刷：MIUI/HyperOS 自适应刷新率策略（FrameRateCategoryRate）在 App 不主动声明时
-        // 默认锁 60Hz，滑动也只临时放 90Hz；setFrameRate(165f) 让 SurfaceFlinger 真给 165Hz VSYNC。
-        // Pad 实测：没声明时 active mode peakRefreshRate=60，声明后立即变 165。
-        // 反射规避编译期 API 可见性；FRAME_RATE_COMPATIBILITY_DEFAULT = 0
-        runCatching {
-            val m = window.javaClass.getMethod("setFrameRate", Float::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-            m.invoke(window, 165f, 0)
-        }
+        // 不再强制请求高刷：让 MIUI/HyperOS 自适应刷新率策略自由调度（静止时走 0fps 省电，
+        // 滑动时临时放 90Hz），避免 active mode 锁 165Hz 导致静止时每 6ms 空跑一次 BufferQueue。
         // 不再强制锁方向：整个 Activity 跟随系统方向（fongmi 同款），
         // 只在播放全屏时临时请求横屏，退出全屏后按用户自动旋转设置恢复。
         // targetSdk 35+ 对声明 supportsPictureInPicture 的 Activity 默认开启「手势回桌面自动进 PiP」，
