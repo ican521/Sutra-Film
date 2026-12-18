@@ -24,6 +24,7 @@ private const val TAG = "DoubanHero"
  * 数据全部来自豆瓣，和站源 `Video` **完全解耦**——点击时按 [title] 去跨站源搜索页现搜片源，
  * 与榜单条目同一套做法（见 [RankItem]）。
  */
+@Serializable
 data class HeroItem(
     /** 豆瓣 subject id，仅用于列表 key */
     val id: String,

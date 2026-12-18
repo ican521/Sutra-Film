@@ -19,6 +19,7 @@ private const val TAG = "DoubanChart"
  * 榜单条目：只承载首页榜单要展示的字段，**与站源 [com.ican.tvplay.data.model.Video] 完全解耦**。
  * 站源没有「热门榜」这种排序能力，榜单是豆瓣的元数据，点击后按 [title] 去跨站源搜索页找片源。
  */
+@Serializable
 data class RankItem(
     /** 豆瓣 subject id（只用于列表 key，不参与站源详情请求） */
     val id: String,
@@ -32,6 +33,7 @@ data class RankItem(
 )
 
 /** 一个榜：剧集榜 / 电影榜 / 动漫榜 */
+@Serializable
 data class RankBoard(val title: String, val items: List<RankItem>)
 
 private data class BoardSpec(val title: String, val collection: String)

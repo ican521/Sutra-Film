@@ -10,9 +10,14 @@ import com.ican.tvplay.data.model.VideoFilter
 import com.ican.tvplay.data.model.VideoFilterValue
 import com.ican.tvplay.data.remote.DoubanChannelSource
 import com.ican.tvplay.data.remote.DoubanChannels
+import com.ican.tvplay.data.remote.DoubanHomeDisk
+import com.ican.tvplay.data.remote.DOUBAN_HOME_DISK_TTL_MS
 import com.ican.tvplay.data.remote.FeedItem
+import com.ican.tvplay.data.remote.FeedShelf
+import com.ican.tvplay.data.remote.HeroItem
 import com.ican.tvplay.data.remote.JxParser
 import com.ican.tvplay.data.remote.LoadedSite
+import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.data.remote.SpiderManager
 import com.ican.tvplay.data.remote.TvBoxConfig
 import com.ican.tvplay.data.remote.TvBoxSite
@@ -236,6 +241,82 @@ class VideoRepository(
                 )
                 Log.d(REPO_TAG, "home disk cache persisted sections=${sections.size}")
             }
+        }
+
+    // ===== 豆瓣内置「首页」三块内容（hero / 三榜 / 五片单）磁盘缓存 =====
+    // 首页冷启动秒出：这三块原本只在 HomeViewModel 的内存 StateFlow 里，进程一死就空，
+    // 冷启动要等网络才出现内容。这里合成一份快照落盘，启动先读盘上屏，网络回来再静默覆盖。
+    private val doubanHomeFile: java.io.File by lazy {
+        java.io.File(appContext.filesDir, "douban_home.json")
+    }
+
+    /** 落盘协程 + 防抖句柄：三块任意一块刷新成功都合并写一次 */
+    private var persistDoubanHomeJob: kotlinx.coroutines.Job? = null
+
+    /** 冷启动读取上次的 hero / 榜单 / 片单；文件不存在、解析失败或超过 3 天都返回 null */
+    suspend fun loadDoubanHomeDisk(): DoubanHomeDisk? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!doubanHomeFile.exists()) return@runCatching null
+            val disk = rawJson.decodeFromString(DoubanHomeDisk.serializer(), doubanHomeFile.readText())
+            if (disk.isEmpty) return@runCatching null
+            val age = System.currentTimeMillis() - disk.updatedAt
+            if (age > DOUBAN_HOME_DISK_TTL_MS) {
+                doubanHomeFile.delete()
+                Log.d(REPO_TAG, "douban home disk expired age=${age}ms")
+                return@runCatching null
+            }
+            Log.d(
+                REPO_TAG,
+                "douban home disk hit age=${age}ms hero=${disk.hero.size} " +
+                    "ranks=${disk.ranks.size} shelves=${disk.shelves.size}",
+            )
+            disk
+        }.onFailure {
+            // 结构变化 / 写坏都当没有，直接删掉重来，绝不因为缓存让首页崩
+            Log.d(REPO_TAG, "douban home disk miss: ${it.message}")
+            runCatching { doubanHomeFile.delete() }
+        }.getOrNull()
+    }
+
+    /** 防抖落盘（800ms）：三块里任意一块刷新成功都合并当前全量快照写一次 */
+    fun schedulePersistDoubanHome(
+        hero: List<HeroItem>,
+        ranks: List<RankBoard>,
+        shelves: List<FeedShelf>,
+    ) {
+        val snapshot = DoubanHomeDisk(
+            updatedAt = System.currentTimeMillis(),
+            hero = hero,
+            ranks = ranks,
+            shelves = shelves,
+        )
+        if (snapshot.isEmpty) return
+        persistDoubanHomeJob?.cancel()
+        persistDoubanHomeJob = houseKeepingScope.launch {
+            delay(800)
+            persistDoubanHome(snapshot)
+        }
+    }
+
+    /** 先写 .tmp 再 rename 原子替换：写一半被杀进程也不会留下半个 JSON */
+    private suspend fun persistDoubanHome(snapshot: DoubanHomeDisk) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val tmp = java.io.File(doubanHomeFile.parentFile, "douban_home.json.tmp")
+                tmp.writeText(rawJson.encodeToString(DoubanHomeDisk.serializer(), snapshot))
+                if (!tmp.renameTo(doubanHomeFile)) {
+                    doubanHomeFile.delete()
+                    if (!tmp.renameTo(doubanHomeFile)) {
+                        Log.d(REPO_TAG, "douban home disk rename failed")
+                        return@withContext
+                    }
+                }
+                Log.d(
+                    REPO_TAG,
+                    "douban home disk persisted hero=${snapshot.hero.size} " +
+                        "ranks=${snapshot.ranks.size} shelves=${snapshot.shelves.size}",
+                )
+            }.onFailure { Log.d(REPO_TAG, "douban home disk persist fail: ${it.message}") }
         }
 
     // isLenient + coerceInputValues：兼容网盘站源返回的类型不规范字段

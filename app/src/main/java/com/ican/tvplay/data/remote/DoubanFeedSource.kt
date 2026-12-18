@@ -23,6 +23,7 @@ private const val FEED_TAG = "DoubanFeed"
  * 首页内置片单里的一条：只承载卡片要展示的字段，**与站源 [com.ican.tvplay.data.model.Video] 解耦**。
  * 片源要现搜，所以这里只留「片名 + 海报 + 年份/类型 + 评分」。
  */
+@Serializable
 data class FeedItem(
     /** 豆瓣 subject id（只用于列表 key，不参与站源详情请求） */
     val id: String,
@@ -40,6 +41,7 @@ data class FeedItem(
 )
 
 /** 首页一块内置片单：界面上「一块标题 + 一排海报卡」 */
+@Serializable
 data class FeedShelf(
     /** 稳定 key：与内置豆瓣站源的频道 key 一致（见 [DoubanChannels]），顺序设置与「更多」跳转都按它对齐 */
     val key: String,

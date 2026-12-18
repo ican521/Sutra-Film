@@ -255,6 +255,7 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
             try {
                 com.ican.tvplay.data.remote.DoubanChartSource.fetch(force)?.let {
                     _rankBoards.value = it
+                    persistDoubanHome()
                 }
             } finally {
                 rankLoading = false
@@ -269,6 +270,13 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     // 拉不到就是空列表，推荐页只留 hero 与榜单，其他分类不受影响。
     private val _doubanShelves = MutableStateFlow<List<HomeDoubanShelf>>(emptyList())
     val doubanShelves: StateFlow<List<HomeDoubanShelf>> = _doubanShelves.asStateFlow()
+
+    /**
+     * 片单的原始豆瓣快照（界面拿到的是转成 Video 的 [HomeDoubanShelf]）。
+     * 只用于写磁盘缓存（见 [com.ican.tvplay.data.remote.DoubanHomeDisk]）：冷启动从盘里读回后
+     * 也要把它放进来，否则下一次落盘会把片单写成空。
+     */
+    private var feedSnapshot: List<FeedShelf> = emptyList()
 
     /** 首轮片单请求是否还没收尾（与 [rankPending] 同义，占位/加载态用） */
     private val _feedPending = MutableStateFlow(true)
@@ -285,19 +293,31 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
             try {
                 // 失败（null）时保留上一次的内容，避免一次弱网把整页刷空
                 com.ican.tvplay.data.remote.DoubanFeedSource.fetch(force)?.let { shelves ->
-                    _doubanShelves.value = shelves.ordered().map { shelf ->
+                    val ordered = shelves.ordered()
+                    feedSnapshot = ordered
+                    _doubanShelves.value = ordered.map { shelf ->
                             HomeDoubanShelf(
                                 key = shelf.key,
                                 title = shelf.title,
                                 videos = shelf.items.map { it.toVideo() },
                             )
                         }
+                    persistDoubanHome()
                 }
             } finally {
                 feedLoading = false
                 _feedPending.value = false
             }
         }
+    }
+
+    /** 三块（hero / 三榜 / 片单）任意一块刷新成功后，合并当前全量快照落盘 */
+    private fun persistDoubanHome() {
+        repo.schedulePersistDoubanHome(
+            hero = _heroItems.value,
+            ranks = _rankBoards.value,
+            shelves = feedSnapshot,
+        )
     }
 
     /** 按个性化设置里的片单顺序重排（未知 key 排最后） */
@@ -339,6 +359,7 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
                 // 失败（null）时保留上一次的内容，避免已经有图了还被一次弱网刷成空
                 com.ican.tvplay.data.remote.DoubanHeroSource.fetch(force)?.let {
                     _heroItems.value = it
+                    persistDoubanHome()
                 }
             } finally {
                 heroLoading = false
@@ -352,7 +373,31 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     private val categoryCacheLock = Mutex()
 
     init {
-        // 首页一进来就拉榜单、顶部轮播与内置片单（异步，不阻塞推荐流）
+        // ① 冷启动先读磁盘：hero / 三榜 / 五片单一打开就有内容（见 DoubanHomeDisk）。
+        //    读完立刻上屏，占位块同步收起；网络请求随后在后台静默覆盖，不出现「空 → 有」的跳变。
+        viewModelScope.launch {
+            val disk = repo.loadDoubanHomeDisk() ?: return@launch
+            if (disk.hero.isNotEmpty()) _heroItems.value = disk.hero
+            if (disk.ranks.isNotEmpty()) {
+                _rankBoards.value = disk.ranks
+                // 有盘就不画榜单占位块，避免「占位 → 真实数据」闪一下
+                _rankPending.value = false
+            }
+            if (disk.shelves.isNotEmpty()) {
+                // 盘里存的是当时设置下的顺序，按当前个性化设置再排一次
+                val ordered = disk.shelves.ordered()
+                feedSnapshot = ordered
+                _doubanShelves.value = ordered.map { shelf ->
+                    HomeDoubanShelf(
+                        key = shelf.key,
+                        title = shelf.title,
+                        videos = shelf.items.map { it.toVideo() },
+                    )
+                }
+                _feedPending.value = false
+            }
+        }
+        // ② 网络刷新（异步，不阻塞首帧）：回来后就地覆盖并落盘
         refreshRanks()
         refreshHero()
         refreshDoubanFeed()
