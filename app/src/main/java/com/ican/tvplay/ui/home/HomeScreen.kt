@@ -627,7 +627,7 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .pagerGestureOverride(pagerState, PagerInterceptionMode.CrossAxisInterceptor),
-            beyondViewportPageCount = 1,
+            beyondViewportPageCount = 0,
             userScrollEnabled = false,
             flingBehavior = pagerFling,
             pageNestedScrollConnection = PagerGestureNestedScrollConnection,
