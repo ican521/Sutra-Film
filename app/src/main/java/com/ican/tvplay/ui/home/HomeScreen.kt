@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -103,6 +104,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -2002,8 +2004,8 @@ private fun HomeTopBar(
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         modifier = Modifier.fillMaxWidth().height(Spacing.topBarHeight),
     ) {
-        // 嫌弃 GIF 按钮：单击=功能菜单（站源 / 链接解析 / 筛选），长按=链接解析（保留旧快捷方式）；
-        // 透明底循环播放；无圆底背景，GIF 缩到 40dp 居中，完整落在 48dp 圆形点击区内，不被圆形容器边缘裁切；
+        // 嫌弃按钮：单击=功能菜单（站源 / 链接解析 / 筛选），长按=链接解析（保留旧快捷方式）；
+        // 静态首帧图（原循环 GIF 每帧 invalidate，导致首页静止时仍满帧重绘）；缩到 40dp 居中，完整落在 48dp 圆形点击区内；
         // 按压去掉黑色蒙层（pressEffect=false），仅保留 pressable+SinkFeedback 的缩放效果
         Box(
             contentAlignment = Alignment.Center,
@@ -2023,8 +2025,8 @@ private fun HomeTopBar(
                     pressEffect = false,
                 ),
         ) {
-            AsyncImage(
-                model = R.raw.xianqi,
+            Image(
+                painter = painterResource(R.drawable.xianqi_static),
                 contentDescription = "站源",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.size(40.dp),

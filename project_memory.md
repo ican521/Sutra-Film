@@ -453,3 +453,14 @@
      那里必须给「跨站源搜索」按钮（`Players.requestSearch(keyword)` → `AppRoot` 收集后 `navigator.push(Route.Search(keyword))`），
      不能只留一个「返回」让用户卡死。非豆瓣条目（普通站源）不显示这颗按钮。
    - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。
+
+### 首页静止零帧（2026-12-18 下午排查定论）
+- 现象：Scene 显示 165fps / gfxinfo 静止 3 秒约 1000 帧（发烫、耗电），Scene 里 KernelSU 是 0 帧。
+- 根因两处（其它 page content / LaunchedEffect / Hero / Categorized 全是烟雾弹，被 GIF 满帧掩盖）：
+  1. 左上角嫌弃按钮 AsyncImage(model = R.raw.xianqi) 是 155KB 循环 GIF，每帧 invalidate → 165Hz 重绘；
+     已改为静态首帧 es/drawable-nodpi/xianqi_static.png + Image(painterResource(...))，点击/长按/尺寸不变，
+     xianqi.gif 资源保留不删（方便回退）。
+  2. Hero 轮播进度条原 while(true){ withFrameNanos{...} } 按 33ms 刷新 progress 约 30fps 重绘；
+     已去掉 progress 状态与 30Hz 循环，**视觉上不显示进度条**（当前页那格直接铺主题色高亮），
+     自动切页改 delay 100ms 轮询计时 7 秒切一页（按住暂停、松手继续、手动滑动重置计时），不写 State 不重绘。
+- 验收：改完后静止 gfxinfo = 0 帧（主人已实测确认）。以后排查静止重绘先查 GIF/循环动画。
