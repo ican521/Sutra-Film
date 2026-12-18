@@ -86,13 +86,13 @@ import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.blur.highlight.BloomStroke
 import top.yukonga.miuix.kmp.blur.highlight.Highlight
 import top.yukonga.miuix.kmp.blur.highlight.LightPosition
 import top.yukonga.miuix.kmp.blur.highlight.LightSource
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.sensor.rememberDeviceTilt
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -301,9 +301,6 @@ fun FloatingBottomBar(
             }
         }
     }
-    // 只有拖到两端回弹（offset != 0）时才挂平移图层；静止时整条胶囊/内容层不再常驻 graphicsLayer
-    val panelOffsetting by remember { derivedStateOf { panelOffset != 0f } }
-
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
@@ -406,6 +403,7 @@ fun FloatingBottomBar(
     // 高光光源跟随重力：胶囊 -45°、指示器 +90°（与 KernelSU 完全一致）
     val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
     val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
+    // 照搬 KernelSU：底栏玻璃层 + 指示器要采的 tab 副本层，两块叠一起给指示器采样
     val combinedBackdrop: Backdrop = if (backdrop != null) {
         rememberCombinedBackdrop(backdrop, tabsBackdrop)
     } else {
@@ -424,13 +422,8 @@ fun FloatingBottomBar(
                     tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
                 }
                 .selectableGroup()
-                .then(
-                    if (panelOffsetting) {
-                        Modifier.graphicsLayer { translationX = panelOffset }
-                    } else {
-                        Modifier
-                    },
-                )
+                // 照搬 KernelSU：平移层常驻（只在两端回弹时有非零位移）
+                .graphicsLayer { translationX = panelOffset }
                 // 阴影照搬 KernelSU：dropShadow 一圈对称模糊（radius 10dp，黑，浅色 0.1 / 深色 0.2）
                 .dropShadow(
                     shape = pillShape,
@@ -533,9 +526,9 @@ fun FloatingBottomBar(
             }
         }
 
-        // 玻璃态：把同一份 tab 内容再画一份到独立图层（不可见），供指示器胶囊折射采样。
-        // 这份副本自己也要走一遍 backdrop（vibrancy + blur + lens），指示器采样到的才是
-        // 「已经过玻璃」的图标，而不是原始图标（照搬 KernelSU）
+        // 玻璃态：把同一份 tab 内容再画一份到独立图层（不可见），供指示器胶囊采样。
+        // 照搬 KernelSU：这份副本自己也要走一遍 backdrop（vibrancy + blur + lens），
+        // 指示器采样到的才是「已经过玻璃」的图标，而不是原始图标
         if (glassActive) {
             CompositionLocalProvider(
                 LocalFloatingBottomBarTabScale provides {
@@ -548,13 +541,7 @@ fun FloatingBottomBar(
                         .clearAndSetSemantics {}
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
-                        .then(
-                            if (panelOffsetting) {
-                                Modifier.graphicsLayer { translationX = panelOffset }
-                            } else {
-                                Modifier
-                            },
-                        )
+                        .graphicsLayer { translationX = panelOffset }
                         .drawBackdrop(
                             backdrop = backdrop!!,
                             shape = { pillShape },
@@ -570,10 +557,10 @@ fun FloatingBottomBar(
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(interactiveHighlight?.modifier ?: Modifier)
-                        // 节点尺寸照搬 KernelSU：56dp 高 + 只有横向 4dp 内衬。
-                        // 之前写成 height(64dp)+四周 4dp 内衬，内容高度同样是 56dp（看不见的副本画面对）,
+                        // 照搬 KernelSU：56dp 高 + 只有横向 4dp 内衬。
+                        // 之前写成 height(64dp)+四周 4dp 内衬，内容高度同样是 56dp、看着没差，
                         // 但登记给 tabsBackdrop 的图层是 64dp 高：指示器（56dp）采样它时纵向 UV 差 ~14%，
-                        // 长按折射的边缘会错位、看着"不贴"。这里把外层节点压到 56dp。
+                        // 长按折射边缘会错位、看着「不贴」。
                         .height(56.dp)
                         .padding(horizontal = Spacing.bottomBarInnerPadding),
                     verticalAlignment = Alignment.CenterVertically,
@@ -593,6 +580,8 @@ fun FloatingBottomBar(
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
                         }
                         .drawBackdrop(
+                            // 照搬 KernelSU：采「底栏玻璃层 + tab 副本层」的合成图，
+                            // 选中那格的图标是从副本里采样出来的
                             backdrop = combinedBackdrop,
                             shape = { pillShape },
                             effects = {
@@ -647,6 +636,7 @@ fun FloatingBottomBar(
                                 null
                             }
                         }
+                        // 照搬 KernelSU：不裁切，图标由 combinedBackdrop 采样得到
                         .height(56.dp)
                         .width(tabWidthDp),
                 )

@@ -123,6 +123,18 @@
     关掉液态玻璃时保持无缩放，开着才吃按压。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
+  - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
+    `manager/.../ui/component/FloatingBottomBar.kt`）：主 Row 与副本 Row 的
+    `.graphicsLayer { translationX = panelOffset }` **常驻不删**（曾按性能理由改成「仅回弹时挂」，
+    已回退），指示器采 `combinedBackdrop = CombinedBackdrop(页面 backdrop, tabsBackdrop)`，
+    不要改成「把 tab 内容直接画进指示器」那种写法。
+  - **指示器整格空洞（2026.12.18 主人截图反馈）**：指示器先铺的是不透明页面画面，
+    图标只来自 `tabsBackdrop` 的图层采样；而 miuix `LayerBackdrop.drawBackdrop` 第一句就是
+    `layerCoordinates ?: return`，副本当帧没登记坐标 / 没 record 就整格采不到 → 选中 tab 看着是空的。
+    排查方向按「副本是否被登记、坐标是否对得上」查，不要靠改绘制顺序掩盖。
+  - 我们与 KernelSU 仍有一处宿主差异：底栏套在 `AnimatedVisibility(slideIn + fadeOut/slideOut)` 里，
+    而 KernelSU 是直接放 `Scaffold(bottomBar=…)`、backdrop 登记在 `HorizontalPager` 本体上，
+    底座层是按页 `BarBlurHost` 登记。玻璃态出问题先看这层包裹。
   - 高光光源跟随重力（`rememberDeviceTilt`，3° 量化）：胶囊 `-45°`、指示器 `+90°`。
   - 实现：`ui/components/BarBlur.kt`（`LocalBarBlurEnabled` / `LocalBarBlurBackdrop` /
     `rememberBarBlurBackdrop` / `BarBlurHost` / `barBackdropLayer()` / `barBlurBackground()`）
