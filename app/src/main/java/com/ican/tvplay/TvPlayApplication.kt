@@ -4,6 +4,7 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.gif.GifDecoder
+import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.ican.tvplay.data.AppContainer
 import com.ican.tvplay.data.remote.VodApiClient
@@ -117,6 +118,11 @@ class TvPlayApplication : Application(), SingletonImageLoader.Factory {
             .components {
                 add(OkHttpNetworkFetcherFactory(callFactory = { client }))
                 add(GifDecoder.Factory())
+            }
+            // coil 默认 memory cache = maxMemory/10，OPPO Find X8 上约 180MB；显式提至 15% 让 Java 层缓存
+            // 与 HardwareBitmap native buffer 回收联动，避免滑动时 HardwareBitmap 单独堆到 400MB+
+            .memoryCache {
+                MemoryCache.Builder().maxSizePercent(context, 0.15).build()
             }
             .build()
     }

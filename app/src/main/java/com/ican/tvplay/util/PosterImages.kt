@@ -1,9 +1,11 @@
 package com.ican.tvplay.util
 
 import android.content.Context
+import android.graphics.Bitmap
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
 import org.json.JSONObject
 
 /**
@@ -17,9 +19,9 @@ import org.json.JSONObject
  *  2. 豆瓣等防盗链图床会直接返回 403/418。
  *
  * 返回值直接作为 Coil AsyncImage 的 model：
- *  - 无后缀的普通地址 / data: URI 原样返回字符串；
- *  - 带后缀的地址返回携带 NetworkHeaders 的 ImageRequest；
- *  - 空地址返回 null。
+ *  - 空地址返回 null；
+ *  - data: URI 原样返回字符串（可能有 alpha，保持 coil 默认 ARGB_8888）；
+ *  - 其余所有情况统一返回 ImageRequest，强制 RGB_565（海报不透明，省一半显存/内存）。
  */
 fun posterModel(context: Context, raw: String?): Any? {
     val url = raw?.trim().orEmpty()
@@ -57,13 +59,15 @@ fun posterModel(context: Context, raw: String?): Any? {
         headers.add("User-Agent", it)
     }
 
-    if (!hasSuffix) return url
     val cleanUrl = url.substringBefore("@")
     if (cleanUrl.isEmpty()) return null
 
     return ImageRequest.Builder(context)
         .data(cleanUrl)
-        .httpHeaders(headers.build())
+        .bitmapConfig(Bitmap.Config.RGB_565)
+        .apply {
+            if (hasSuffix) httpHeaders(headers.build())
+        }
         .build()
 }
 
