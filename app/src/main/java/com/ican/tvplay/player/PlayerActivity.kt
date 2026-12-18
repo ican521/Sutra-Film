@@ -12,6 +12,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -99,6 +100,12 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
             android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK),
         )
         window.setFormat(android.graphics.PixelFormat.OPAQUE)
+        // 同 MainActivity：显式声明支持高刷，让 MIUI Pad 的 SurfaceFlinger 真给 165Hz VSYNC
+        // 反射规避编译期 API 可见性；FRAME_RATE_COMPATIBILITY_DEFAULT = 0
+        runCatching {
+            val m = window.javaClass.getMethod("setFrameRate", Float::class.javaPrimitiveType, Int::class.javaPrimitiveType)
+            m.invoke(window, 165f, 0)
+        }
         // targetSdk 35+ 对手势回桌面默认开启自动进 PiP：播放页由 onUserLeaveHint 显式控制
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching {
