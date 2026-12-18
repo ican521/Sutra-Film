@@ -2099,13 +2099,22 @@ private fun CategoryChips(
     tappedIndex: Int?,
     onSelect: (Int) -> Unit,
 ) {
-    // 高亮目标：点击瞬间切换；手势滑动时跟随 pager 最近页
-    val colorTargetIndex = tappedIndex
-        ?: (pagerState.currentPage + pagerState.currentPageOffsetFraction.toInt())
-            .coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+    // Tab 名字只在分类真的变化时生成一次：原来每帧新建 List，会让
+    // UnderlineTabRow 里 remember(tabs)/LaunchedEffect(tabWidths) 全部逐帧失效，
+    // 横滑期间每帧重测全部 Tab 文字并反复重启滚动动画（实测 UI 线程 0.7→3.6ms）
+    val names = remember(categories) { categories.map { it.name } }
+    // 高亮目标：点击瞬间切换；手势滑动时跟随 pager 最近页。
+    // offsetFraction 每帧都在变，包进 derivedStateOf 后只有「跨过半页、下标真变化」才触发重组
+    val swipeIndex by remember(pagerState, categories.size) {
+        derivedStateOf {
+            (pagerState.currentPage + pagerState.currentPageOffsetFraction.toInt())
+                .coerceIn(0, (categories.size - 1).coerceAtLeast(0))
+        }
+    }
+    val colorTargetIndex = tappedIndex ?: swipeIndex
 
     UnderlineTabRow(
-        tabs = categories.map { it.name },
+        tabs = names,
         selectedTabIndex = colorTargetIndex,
         onTabSelected = onSelect,
         pagerState = pagerState,
