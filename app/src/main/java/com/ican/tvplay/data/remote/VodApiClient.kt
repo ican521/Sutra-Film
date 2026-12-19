@@ -479,6 +479,16 @@ class VodApiClient(
                     Log.w(TAG, "preferred site key=$preferredKey not found, fallback auto")
                 }
 
+                // 没有记录时默认用配置里第一个站（对齐 fongmi VodConfig.initSite：
+                // 找不到 config.home 就取 sites[0]）。配置作者一般把主推站排在第一位，
+                // 比下面「第一个可搜索且可换源的 spider」更接近用户说的「推荐站」
+                val firstSite = config.sites.firstOrNull { it.isSpider() || it.api.startsWith("http") }
+                if (firstSite != null) {
+                    val jar = if (firstSite.isSpider()) firstSite.jar.ifBlank { config.spider } else ""
+                    Log.d(TAG, "chosen first=${firstSite.name} api=${firstSite.api.take(60)}")
+                    return@runCatching LoadedSite(firstSite, jar)
+                }
+
                 // 优先纯内容 spider 站（searchable=changeable=1），避免选中云盘/配置类站点
                 val spiderSite = config.sites.firstOrNull { s ->
                     s.isSpider() && s.searchable == 1 && s.changeable == 1 &&

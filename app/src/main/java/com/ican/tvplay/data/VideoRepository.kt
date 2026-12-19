@@ -446,9 +446,16 @@ class VideoRepository(
             }
             return false
         }
+        // 站源按配置分别记（对齐 fongmi Config.home）：优先该配置上次选中的站；
+        // 没有记录时沿用当前 siteKey（老版本升级上来、还没写过映射的用户不丢已选站点），
+        // 两者都没有才按配置里第一个站走
+        val remembered = settingsRepository.siteKeyForConfig(url)
+        val preferredKey = remembered.ifBlank {
+            settingsRepository.siteKey.value.takeIf { it != BUILTIN_DOUBAN_SITE_KEY }.orEmpty()
+        }
         val loaded = run {
-            Log.d("Startup", "reload: loadHomeSite begin")
-            val r = apiClient.loadHomeSite(url, settingsRepository.siteKey.value)
+            Log.d("Startup", "reload: loadHomeSite begin preferred=$preferredKey")
+            val r = apiClient.loadHomeSite(url, preferredKey)
             Log.d("Startup", "reload: loadHomeSite done site=${r?.site?.key}")
             r
         }
@@ -461,9 +468,10 @@ class VideoRepository(
             return false
         }
         _currentSite.value = loaded
-        // siteKey 为空表示「跟着配置走、用配置里的默认站点」：把实际选中的站点 key 记下来，
-        // 否则下次冷启动会再回落到默认的「豆瓣（内置）」站源
-        if (settingsRepository.siteKey.value.isBlank()) settingsRepository.setSiteKey(loaded.site.key)
+        // 站源记录必须与实际生效站点一致：以前只在 siteKey 为空时写回，
+        // 换配置后旧 key（新配置里根本没有这个站）会一直留着，站源列表高亮不到任何一项
+        settingsRepository.setSiteKey(loaded.site.key)
+        settingsRepository.setSiteKeyForConfig(url, loaded.site.key)
         if (loaded.site.isSpider()) {
             // spider 站：先加载 spider，再用 homeContent 拿分类
             Log.d("Startup", "reload: getSpider begin")
@@ -835,6 +843,9 @@ class VideoRepository(
             commitLatestSiteLoad(gen) {
                 currentSpider = spider
                 _currentSite.value = loaded
+                // 实际生效站点可能是回退选出来的（点了配置里已下线的站）：记录要跟着实际站点走
+                settingsRepository.setSiteKey(loaded.site.key)
+                settingsRepository.setSiteKeyForConfig(url, loaded.site.key)
                 loadDiskCacheIntoMemory(loaded.site.key)
                 publishCategories(loaded.site.key, cats, rec)
                 persistConfigCache(loaded)
@@ -850,6 +861,8 @@ class VideoRepository(
             commitLatestSiteLoad(gen) {
                 currentSpider = null
                 _currentSite.value = loaded
+                settingsRepository.setSiteKey(loaded.site.key)
+                settingsRepository.setSiteKeyForConfig(url, loaded.site.key)
                 loadDiskCacheIntoMemory(loaded.site.key)
                 publishCategories(loaded.site.key, cats, rec)
                 persistConfigCache(loaded)

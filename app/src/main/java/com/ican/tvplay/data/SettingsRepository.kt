@@ -279,6 +279,28 @@ class SettingsRepository(context: Context) {
         _siteKey.value = key
     }
 
+    // ---- 每个接口配置各自记住选中的站源（fongmi Config.home：按配置 url 分别保存）----
+
+    /** 某个配置链接上次选中的站源 key；没有记录返回空串（调用方按配置第一个站兜底） */
+    fun siteKeyForConfig(url: String): String {
+        if (url.isBlank()) return ""
+        return runCatching {
+            org.json.JSONObject(prefs.getString(KEY_SITE_KEY_BY_CONFIG, "{}").orEmpty())
+                .optString(url, "")
+        }.getOrDefault("")
+    }
+
+    /** 记录某个配置链接当前使用的站源；「豆瓣（内置）」不记，免得下次用该配置时又落回内置 */
+    fun setSiteKeyForConfig(url: String, key: String) {
+        if (url.isBlank() || key.isBlank() || key == BUILTIN_DOUBAN_SITE_KEY) return
+        runCatching {
+            val obj = org.json.JSONObject(prefs.getString(KEY_SITE_KEY_BY_CONFIG, "{}").orEmpty())
+            if (obj.optString(url) == key) return@runCatching
+            obj.put(url, key)
+            prefs.edit().putString(KEY_SITE_KEY_BY_CONFIG, obj.toString()).apply()
+        }
+    }
+
     // ---- 站源开关（fongmi Site.searchable/changeable 同款；0=配置锁定关，1=开，2=用户关） ----
 
     private fun effectiveFlag(configValue: Int, override: Int): Boolean {
@@ -862,6 +884,8 @@ class SettingsRepository(context: Context) {
         const val KEY_SEARCH_CARD_STYLE = "search_card_style"
         const val KEY_CONFIG_URL = "config_url"
         const val KEY_SITE_KEY = "site_key"
+        /** 每个配置链接上一次选中的站源：JSON 对象 {配置url: 站源key} */
+        const val KEY_SITE_KEY_BY_CONFIG = "site_key_by_config"
         const val KEY_SITE_SEARCHABLE_PREFIX = "site_searchable_"
         const val KEY_SITE_CHANGEABLE_PREFIX = "site_changeable_"
         const val KEY_PLAYER_SPEED = "player_speed"

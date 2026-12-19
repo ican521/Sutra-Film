@@ -373,6 +373,13 @@
      踩过的坑：以前只在「首次配置链接（oldUrl 为空）」时清 siteKey，之后停在内置站源再换配置，
      `refreshFromNetwork` 第一行就按内置站源 `return true`，一次请求都不发，界面却弹「配置加载成功」。
      另加空分类保险：配置解析成功但分类与推荐都为空（链接错、站点空壳、homeContent 被拦）也判失败并回滚。
+   - **站源按配置分别记（2026-12-20 对齐 fongmi `Config.home`）**：`SettingsRepository` 新增
+     `site_key_by_config`（JSON 对象 `{配置url: 站源key}`，`siteKeyForConfig` / `setSiteKeyForConfig`，
+     「豆瓣（内置）」不写进映射）。`refreshFromNetwork` 优先用该配置上次的站 → 没记录才沿用当前 `siteKey`
+     （老版本用户不丢已选站）→ 都没有就取配置里第一个站（`VodApiClient.loadHomeSite` 的 `sites[0]` 兜底，
+     对齐 fongmi `initSite`）。加载成功/切站成功后 `siteKey` 与映射都同步成**实际生效站点**。
+     踩过的坑：以前只在 `siteKey` 为空时写回，换配置后旧 key（新配置里根本没有）一直留着，
+     站源列表高亮不到任何一项、实际站点和记录对不上。
      站源选择弹窗里内置项**不画**搜索/换源两个开关图标（`searchable=0/changeable=0`）；分类页点卡片（id 前缀 `douban-`）
      走 `onRankTitleClick` 按片名跨站源搜索，绝不进站源详情。
    - **豆瓣频道数据源** `data/remote/DoubanChannelSource.kt`：照熊猫 `listChannel` 默认态，
