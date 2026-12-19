@@ -124,8 +124,9 @@ class FavoriteUpdateChecker(
 ) {
 
     companion object {
-        /** 整轮检测时间预算：到点就收工，剩余剧留给下一轮，避免用户无限等 */
-        private const val CHECK_BUDGET_MS = 60_000L
+        /** 整轮检测时间预算：到点就收工，剩余剧留给下一轮，避免用户无限等。
+         *  spider 站源改为逐部请求后，慢源（玩偶这类）需要多留一点时间给后面的剧 */
+        private const val CHECK_BUDGET_MS = 90_000L
 
         /** 批量详情上限（同一站源合并一次拉） */
         private const val BATCH_TIMEOUT_MS = 25_000L
@@ -279,28 +280,56 @@ class FavoriteUpdateChecker(
                                 ?: defaultSite
                                 ?: return@withPermit 0
                             val siteStart = System.currentTimeMillis()
-                            val counts = runCatching {
-                                fetchEpisodeCounts(site, config.spider, items.map { it.videoId })
-                            }.onFailure {
-                                Log.d(TAG, "check fail site=$sourceKey: ${it.message}")
-                            }.getOrDefault(emptyMap())
-                            var hit = 0
-                            items.forEach { favorite ->
-                                val latest = counts[favorite.videoId] ?: 0
-                                if (latest > 0) {
-                                    noteSuccess(favorite.videoId)
-                                    if (applyResult(favorite, latest, System.currentTimeMillis())) {
-                                        onItemUpdated?.invoke()
-                                        hit++
-                                    }
-                                } else {
+
+                            /** 单条结果落库：成功记基线/新增，失败记一次（连续 2 次进 2h 退避） */
+                            suspend fun applyOne(favorite: FavoriteEntity, latest: Int): Boolean {
+                                if (latest <= 0) {
                                     noteFailure(favorite.videoId, System.currentTimeMillis())
+                                    return false
                                 }
-                                onProgress?.invoke(doneCount.incrementAndGet(), totalCount)
+                                noteSuccess(favorite.videoId)
+                                val updated = applyResult(favorite, latest, System.currentTimeMillis())
+                                if (updated) onItemUpdated?.invoke()
+                                return updated
+                            }
+
+                            var got = 0
+                            var hit = 0
+                            if (site.isSpider()) {
+                                // spider 的 jar 非线程安全（实例级串行锁），一次塞十几个 id 会串着跑、
+                                // 往往顶满整轮预算，最后整批都记失败。改成逐部单独请求：哪部回来先落库，
+                                // 慢源/坏 id 只影响自己，不拖垮同轮的其他站源。
+                                items.forEach { favorite ->
+                                    val latest = runCatching {
+                                        fetchEpisodeCount(site, config.spider, favorite.videoId)
+                                    }.onFailure {
+                                        Log.d(
+                                            TAG,
+                                            "check fail site=$sourceKey id=${favorite.videoId}: ${it.message}",
+                                        )
+                                    }.getOrDefault(0)
+                                    if (latest > 0) got++
+                                    if (applyOne(favorite, latest)) hit++
+                                    Log.d(TAG, "item done site=$sourceKey id=${favorite.videoId} latest=$latest")
+                                    onProgress?.invoke(doneCount.incrementAndGet(), totalCount)
+                                }
+                            } else {
+                                // HTTP 采集站支持多 id，一次批量拿回，再逐条落库
+                                val counts = runCatching {
+                                    fetchEpisodeCounts(site, config.spider, items.map { it.videoId })
+                                }.onFailure {
+                                    Log.d(TAG, "check fail site=$sourceKey: ${it.message}")
+                                }.getOrDefault(emptyMap())
+                                items.forEach { favorite ->
+                                    val latest = counts[favorite.videoId] ?: 0
+                                    if (latest > 0) got++
+                                    if (applyOne(favorite, latest)) hit++
+                                    onProgress?.invoke(doneCount.incrementAndGet(), totalCount)
+                                }
                             }
                             Log.d(
                                 TAG,
-                                "site done key=$sourceKey items=${items.size} hit=${counts.size} " +
+                                "site done key=$sourceKey items=${items.size} got=$got hit=$hit " +
                                     "elapsed=${System.currentTimeMillis() - siteStart}ms",
                             )
                             hit
@@ -340,6 +369,22 @@ class FavoriteUpdateChecker(
         val daysFromMonday = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
         cal.add(java.util.Calendar.DAY_OF_MONTH, -daysFromMonday)
         return cal.timeInMillis
+    }
+
+    /**
+     * 单部取最新集数（spider 站源逐部调用）：
+     * jar 自己已有 DETAIL_TIMEOUT 硬超时，这里再包一层协程超时，避免阻塞调用把本轮拖住。
+     */
+    private suspend fun fetchEpisodeCount(
+        site: TvBoxSite,
+        configSpider: String,
+        videoId: String,
+    ): Int {
+        if (videoId.isBlank()) return 0
+        val item = withTimeoutOrNull(SINGLE_TIMEOUT_MS) {
+            fetchItems(site, configSpider, listOf(videoId)).firstOrNull()
+        } ?: return 0
+        return episodeCountOf(item)
     }
 
     /**

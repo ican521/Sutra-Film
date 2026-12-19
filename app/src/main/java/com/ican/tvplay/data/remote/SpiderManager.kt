@@ -46,6 +46,10 @@ private const val HOME_CONTENT_TIMEOUT_MS = 10_000L
  *  与 homeContent 不同：超时不丢弃实例（fongmi 也不丢），保持一致。 */
 private const val PLAYER_CONTENT_TIMEOUT_MS = 30_000L
 
+/** detailContent 最长等待：jar 内部 HTTP 没有超时，慢源一次批量详情能卡到一分钟以上，
+ *  并把整轮追更检测拖死。超时后丢弃实例（同 homeContent），避免僵尸调用长期占着串行锁。 */
+private const val DETAIL_TIMEOUT_MS = 15_000L
+
 /**
  * TVBox Spider（csp_Xxx）加载器：
  * - 下载伪装成 .jpg 的 jar 到私有目录（去除 `;md5;xxx` 后缀，可选 md5 校验）
@@ -310,12 +314,31 @@ class SpiderManager(private val appContext: Context) {
         if (com.ican.tvplay.BuildConfig.DEBUG) {
             Log.d("ICAN_DETAIL", "detailContent ids=$ids 调用栈:\n" + Log.getStackTraceString(Throwable()))
         }
-        lockOf(spider).withLock {
-            runCatching {
-                spider.javaClass.getMethod("detailContent", List::class.java)
-                    .invoke(spider, ids) as? String ?: ""
+        try {
+            lockOf(spider).withLock {
+                withTimeout(DETAIL_TIMEOUT_MS) {
+                    runInterruptible {
+                        spider.javaClass.getMethod("detailContent", List::class.java)
+                            .invoke(spider, ids) as? String ?: ""
+                    }
+                }
             }
-        }.onFailure { Log.e(TAG, "detailContent fail", it) }.getOrDefault("")
+        } catch (t: Throwable) {
+            when {
+                t is TimeoutCancellationException -> {
+                    discardSpider(spider)
+                    Log.w(
+                        TAG,
+                        "detailContent timeout(${DETAIL_TIMEOUT_MS}ms) ids=${ids.size}, spider discarded",
+                    )
+                    ""
+                }
+                else -> {
+                    Log.e(TAG, "detailContent fail", t)
+                    ""
+                }
+            }
+        }
     }
 
     /** searchContent(key, quick) → JSON {list} */
