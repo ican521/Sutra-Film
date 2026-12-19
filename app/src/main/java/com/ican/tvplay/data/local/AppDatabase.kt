@@ -110,6 +110,10 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorites")
     suspend fun getAll(): List<FavoriteEntity>
 
+    /** 点开详情单部补刷：取单条收藏快照 */
+    @Query("SELECT * FROM favorites WHERE videoId = :videoId LIMIT 1")
+    suspend fun getOne(videoId: String): FavoriteEntity?
+
     /** 追更检测：写回集数/已看基线/更新时间 */
     @Query(
         "UPDATE favorites SET episodeCount = :episodeCount, ackEpisodeCount = :ackEpisodeCount, " +

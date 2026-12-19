@@ -473,3 +473,14 @@
 - 同批修复（c512e35）：横滑切页后立刻竖滑被网格对齐钩子抢滚动导致卡住+抖动 →
   `alignGridToCollapse` / `mirrorGridToCollapse` 跳过 `isScrollInProgress` 的页；钩子② 跳过 `targetPage`；
   钩子③ 落点页改用同步 `mirrorGridToCollapse`。
+
+### 收藏追更检测（2026-12-19）
+- 集数来源：收藏副标题「共 X 集」= Room `favorites.episodeCount`；`EpisodeNumber.latest(v)` 从选集标题解析最大集号，
+  `vod_remarks` 只判完结，不用站源备注当集数主数据源。
+- 后台检测器 `FavoriteUpdateChecker`：启动延迟 60s、避开播放会话；spider 站逐部请求（单部 12s 硬超时），
+  HTTP 站批量；整轮预算 90s；连续失败 2 次退避 2h（手动「重新检查」force 不受限）。
+- **进详情/播放页单部补刷（C 方案，2026-12-19）**：`refreshFavoriteOnce(videoId, siteKey, latest)` 复用页面已加载
+  详情选集算集数回写收藏，**不再发第二次详情请求（零额外流量）**；站点与收藏记录 `sourceKey` 不一致不回写
+  （旧数据 sourceKey 为空兜底放行）；**不受周期节流 / 退避 / 追更开关约束**——收藏副标题集数与
+  「追番更新检测是否打开」无关。触发点在 `PlayerScreen` 详情就绪块，与 `resumeAfterDetail()` 并列。
+  DAO 新增 `FavoriteDao.getOne(videoId)` 单条查询。

@@ -174,6 +174,26 @@ class FavoriteUpdateChecker(
     private val resumeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
+     * 点开详情/播放页时单部补刷：复用页面已加载详情算出的最新集数回写收藏，
+     * 不再发第二次详情请求（零额外流量）。不受周期节流、退避与追更开关约束——
+     * 收藏副标题的集数与追番更新检测是否打开无关。
+     * 仅当当前详情站点与收藏记录站点一致时回写，避免串站源覆盖；站点记录为空的旧数据兜底放行。
+     */
+    suspend fun refreshFavoriteOnce(videoId: String, siteKey: String, latest: Int) =
+        withContext(Dispatchers.IO) {
+            if (videoId.isBlank() || latest <= 0) return@withContext
+            val favorite = favoriteDao.getOne(videoId) ?: return@withContext
+            if (favorite.sourceKey.isNotBlank() && siteKey.isNotBlank() &&
+                favorite.sourceKey != siteKey
+            ) {
+                Log.d(TAG, "refresh skip site mismatch id=$videoId fav=${favorite.sourceKey} cur=$siteKey")
+                return@withContext
+            }
+            runCatching { applyResult(favorite, latest, System.currentTimeMillis()) }
+                .onFailure { Log.e(TAG, "refresh fail id=$videoId", it) }
+        }
+
+    /**
      * 详情页/播放已经进入后，恢复刚才为让路而取消的追番检测：
      * - 延迟 [delayMs] 再跑，避开详情渲染/起播缓冲的带宽峰值；
      * - 跳过 [skipWithinMs] 内已经检测过的剧，上一轮跑完的不重复拉；
