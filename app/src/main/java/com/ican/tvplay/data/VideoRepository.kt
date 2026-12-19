@@ -380,18 +380,20 @@ class VideoRepository(
      */
     suspend fun switchConfigUrl(url: String): Boolean {
         val oldUrl = settingsRepository.configUrl.value
-        if (url == oldUrl) return reload()
         // 回滚快照：换配置期间界面正被加载框挡住，内存态短暂变化用户看不到
         val oldSite = _currentSite.value
         val oldCategories = _categories.value
         val oldSpider = currentSpider
         val oldSiteKey = settingsRepository.siteKey.value
-        settingsRepository.setConfigUrl(url)
-        // 首次配置链接（之前一条都没配过）且当前停在默认的「豆瓣（内置）」站源：
-        // 清掉站源 key，让 reload 按新配置里的默认站点走。否则用户配完链接页面毫无变化，
-        // 会以为配置没生效（之后想回豆瓣内置，在站源列表里再选一次即可）
-        if (oldUrl.isBlank() && oldSiteKey == BUILTIN_DOUBAN_SITE_KEY) {
+        if (url != oldUrl) settingsRepository.setConfigUrl(url)
+        // 停在「豆瓣（内置）」站源时换配置：必须先离开内置站源，否则 refreshFromNetwork 第一行
+        // 就按内置站源提前返回 true，配置一次请求都不发，界面却弹「配置加载成功」（假成功）。
+        // 这里清掉站源 key 让 reload 按新配置里的默认站点走；失败走下面的整体回滚，
+        // 之后想回豆瓣内置，在站源列表里再选一次即可。
+        if (oldSiteKey == BUILTIN_DOUBAN_SITE_KEY && url.isNotBlank()) {
             settingsRepository.setSiteKey("")
+        } else if (url == oldUrl) {
+            return reload()
         }
         val ok = reload()
         if (!ok) {
@@ -428,7 +430,9 @@ class VideoRepository(
     /** 网络全链路：配置下载 → spider → 分类。preserveState=true 时失败/为空都保留现有缓存态。
      *  返回 true = 配置已加载且分类已发布；false = 链接为空 / 配置读取失败 / spider 起不来 */
     private suspend fun refreshFromNetwork(preserveState: Boolean): Boolean {
-        // 内置豆瓣站源：不发任何配置/分类请求（换配置后仍停留在内置站源，配置留给切回普通站源时用）
+        // 内置豆瓣站源：不发任何配置/分类请求（手动选回内置站源时保持豆瓣五分类，
+        // 配置留给切回普通站源时用）。注意：换配置链接不能走到这里——
+        // switchConfigUrl 会先清掉内置 siteKey，否则就是「报成功但一次请求都没发」的假成功。
         if (settingsRepository.siteKey.value == BUILTIN_DOUBAN_SITE_KEY) {
             applyBuiltinDoubanState()
             return true
@@ -477,6 +481,16 @@ class VideoRepository(
             val filterMap = parseFilters(homeJson)
             Log.d("Startup", "reload: homeContent done classes=${classes.size} filterTypes=${filterMap.size}")
             val rec = homeRecVideos(spider, homeJson)
+            // 空分类保险：配置下载/解析成功，但站源一个分类都没给（新链接填错、站点空壳、
+            // homeContent 被拦）时不算加载成功，交给上层回滚，避免"报成功、页面却空白"
+            if (classes.isEmpty() && rec.isEmpty()) {
+                Log.e(REPO_TAG, "reload: empty classes & rec, treat as failure")
+                if (!preserveState) {
+                    _categories.value = emptyList()
+                    currentSpider = null
+                }
+                return false
+            }
             // 分类就绪后把上次落盘的首页数据读回内存（冷启动秒出）；先读盘再发布，避免旧的推荐卡片覆盖新抓的
             loadDiskCacheIntoMemory(loaded.site.key)
             publishCategories(loaded.site.key, classes.map { it.toCategory(filterMap[it.typeId]) }, rec)
@@ -487,6 +501,14 @@ class VideoRepository(
             val (classes, recList) = apiClient.homeClassesAndList(loaded.site)
             val rec = recList.map {
                 it.toVideo(VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME))
+            }
+            if (classes.isEmpty() && rec.isEmpty()) {
+                Log.e(REPO_TAG, "reload: empty classes & rec, treat as failure")
+                if (!preserveState) {
+                    _categories.value = emptyList()
+                    currentSpider = null
+                }
+                return false
             }
             loadDiskCacheIntoMemory(loaded.site.key)
             publishCategories(loaded.site.key, classes.map { it.toCategory() }, rec)

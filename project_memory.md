@@ -366,11 +366,13 @@
    - **「豆瓣（内置）」站源**：`BUILTIN_DOUBAN_SITE_KEY = "builtin_douban"`，`listSites()` 永远置顶返回它（没配置也能选）；
      选中不发任何网络/配置请求，`VideoRepository.applyBuiltinDoubanState()` 直接把 `_categories` 发布成豆瓣五分类
      `douban_<key>`（key：tv/movie/variety/anime/doc，见 `DoubanChannels`）。`ensureLoaded` / `refreshFromNetwork` /
-     `switchSite` 三处都先判内置 key；导入配置（`reload`）时若仍在内置站源，只保存新配置不离开内置站源。
-     **唯一的例外是「首次配置链接」**：`switchConfigUrl` 里当 `oldUrl` 为空、当前又是默认的豆瓣内置站源时，
-     先把 `siteKey` 清空让 reload 按配置里的默认站点走（`refreshFromNetwork` 加载成功后把实际站点 key 写回
-     `settingsRepository`，失败则连同 siteKey 一起回滚）。否则用户配完链接页面毫无变化，会以为没生效。
-     有配置之后再手动选豆瓣内置，就按上一条一直停留。
+     `switchSite` 三处都先判内置 key；**换配置链接时一律离开内置站源真正加载**（2026-12-20 修正）：
+     `switchConfigUrl` 只要当前 `siteKey == builtin_douban` 且新链接非空，就先清空 siteKey 再 `reload()`，
+     让配置真正下载并按配置里的默认站点发布分类；失败整体回滚 `configUrl` / `siteKey` / 站点 / 分类 / spider，
+     提示「配置加载失败，已保留原配置」。想回豆瓣内置，在站源列表里再选一次即可。
+     踩过的坑：以前只在「首次配置链接（oldUrl 为空）」时清 siteKey，之后停在内置站源再换配置，
+     `refreshFromNetwork` 第一行就按内置站源 `return true`，一次请求都不发，界面却弹「配置加载成功」。
+     另加空分类保险：配置解析成功但分类与推荐都为空（链接错、站点空壳、homeContent 被拦）也判失败并回滚。
      站源选择弹窗里内置项**不画**搜索/换源两个开关图标（`searchable=0/changeable=0`）；分类页点卡片（id 前缀 `douban-`）
      走 `onRankTitleClick` 按片名跨站源搜索，绝不进站源详情。
    - **豆瓣频道数据源** `data/remote/DoubanChannelSource.kt`：照熊猫 `listChannel` 默认态，
