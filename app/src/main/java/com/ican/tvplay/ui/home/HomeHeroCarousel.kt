@@ -38,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -46,23 +45,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,57 +77,6 @@ private const val PROGRESS_REFRESH_NANOS = 33_000_000L
 
 /** hero 卡高度（平板）：熊猫 `clamp(180px, 30vh, 280px)` 的中值 */
 private val HeroTabletHeight = 260.dp
-
-/**
- * 沉浸式海报高度：照 CatTV `HeroSpotlight.heroSpotlightHeight`——屏高 58%，夹在 360–560dp。
- * 沉浸式下手机与平板同一套（不再按 16:9 / 260dp 分档）。
- */
-private val HeroImmersiveMinHeight = 360.dp
-private val HeroImmersiveMaxHeight = 560.dp
-
-fun heroImmersiveHeight(screenHeightDp: Int): Dp =
-    (screenHeightDp * 0.58f).dp.coerceIn(HeroImmersiveMinHeight, HeroImmersiveMaxHeight)
-
-/**
- * 沉浸式的底部淡出曲线（照 CatTV `HeroSpotlightFadeStops`）：位置 → 淡出程度。
- * 上半段完全不透明，从 45% 起一路削到 100% 透明，海报下缘直接溶进页面底色。
- */
-private val HeroImmersiveFadeStops = arrayOf(
-    0.45f to 0f,
-    0.55f to 0.22f,
-    0.65f to 0.47f,
-    0.75f to 0.70f,
-    0.85f to 0.90f,
-    0.93f to 0.975f,
-    1f to 1f,
-)
-
-/**
- * 沉浸式通栏出血：网格 item 的槽位宽度是「屏宽 - 左右页面边距」，
- * 这里按「槽宽 + 两侧出血」重新测量子节点，再把它向左上各挪一个出血量。
- *
- * - [horizontal]：左右各出血多少（= 页面左右边距），挪完正好贴到屏幕左右缘；
- * - [top]：向上出血多少（= 顶栏展开高度），把图顶到状态栏后面；
- *   报给网格的槽位高度相应减掉这段，所以下方内容的位置不变。
- *
- * 网格不会裁剪单个 item（只裁视口），因此画到边距区域是安全的。
- */
-private fun Modifier.heroBleed(horizontal: Dp, top: Dp): Modifier = this.layout { measurable, constraints ->
-    val hBleed = horizontal.roundToPx().coerceAtLeast(0)
-    val vBleed = top.roundToPx().coerceAtLeast(0)
-    val slotWidth = constraints.maxWidth
-    val placeable = measurable.measure(
-        Constraints(
-            minWidth = slotWidth + hBleed * 2,
-            maxWidth = slotWidth + hBleed * 2,
-            minHeight = 0,
-            maxHeight = constraints.maxHeight,
-        ),
-    )
-    layout(slotWidth, (placeable.height - vBleed).coerceAtLeast(0)) {
-        placeable.place(-hBleed, -vBleed)
-    }
-}
 
 /** 侧栏宽度：熊猫 `clamp(240px, 25vw, 300px)` 取 260 */
 private val HeroSideWidth = 260.dp
@@ -177,35 +119,14 @@ fun HomeHeroCarousel(
     // 卡片（含右侧榜单侧栏）在窗口里的矩形，交给首页根节点的「手势闸门」判断按下点是否落在卡内；
     // 卡片离开组合时回调 null
     onBoundsChanged: (Rect?) -> Unit = {},
-    // 沉浸式（个性化「沉浸式海报」开关）：通栏、58% 屏高、顶部出血、底部淡出，且不出侧栏
-    immersive: Boolean = false,
-    // 沉浸式左右出血量（= 首页页面左右边距）
-    bleedHorizontal: Dp = 0.dp,
-    // 沉浸式向上出血量（= 顶栏展开高度，把图顶到状态栏后面）
-    topBleed: Dp = 0.dp,
 ) {
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
     val sideReady = sideBoard != null && sideBoard.items.isNotEmpty()
-    // 沉浸式不出侧栏：平板也整宽铺满，动漫榜回到下方三榜（调用方已按同一口径剔除）
-    val showSide = !immersive && heroShowsSideBoard(container) && (sideReady || sidePlaceholder)
+    val showSide = heroShowsSideBoard(container) && (sideReady || sidePlaceholder)
 
     DisposableEffect(Unit) {
         onDispose { onBoundsChanged(null) }
-    }
-
-    if (immersive) {
-        HeroPager(
-            items = items,
-            onItemClick = onItemClick,
-            immersive = true,
-            modifier = modifier
-                .fillMaxWidth()
-                .heroBleed(bleedHorizontal, topBleed)
-                .height(heroImmersiveHeight(LocalConfiguration.current.screenHeightDp))
-                .onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) },
-        )
-        return
     }
 
     if (showSide) {
@@ -255,21 +176,12 @@ private fun HeroPager(
     items: List<HeroItem>,
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
-    immersive: Boolean = false,
 ) {
     val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
-            .then(if (immersive) Modifier else Modifier.clip(shape))
-            // 只有空海报（数据没到 / 没网）才铺底色占位；有图时不铺 ——
-            // 否则沉浸式 DstIn 淡出的下缘露出来的是这块底色，而不是页面底色
-            .then(
-                if (items.isEmpty()) {
-                    Modifier.background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                } else {
-                    Modifier
-                },
-            ),
+            .clip(shape)
+            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
     ) {
         // 空海报占位：只有底色，不画任何文字/进度条（数据没到或没网时保持位置不跳）
         if (items.isEmpty()) return@Box
@@ -283,62 +195,31 @@ private fun HeroPager(
         Box(
             modifier = Modifier.fillMaxSize(),
         ) {
-            // 画面层：沉浸式下整层做 DstIn 淡出 —— 海报下缘按曲线削掉 alpha，
-            // 直接溶进页面底色（照 CatTV），不再压黑；普通态保持原样，交给下面那层黑色渐变
+            Crossfade(
+                targetState = currentIndex,
+                modifier = Modifier.fillMaxSize(),
+                animationSpec = tween(180),
+                label = "heroBackdrop",
+            ) { index ->
+                HeroBackdrop(
+                    item = items[index.coerceIn(0, items.lastIndex)],
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (immersive) {
-                            Modifier
-                                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            *HeroImmersiveFadeStops
-                                                .map { (position, fade) ->
-                                                    position to Color.White.copy(alpha = 1f - fade)
-                                                }
-                                                .toTypedArray(),
-                                        ),
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                }
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                Crossfade(
-                    targetState = currentIndex,
-                    modifier = Modifier.fillMaxSize(),
-                    animationSpec = tween(180),
-                    label = "heroBackdrop",
-                ) { index ->
-                    HeroBackdrop(
-                        item = items[index.coerceIn(0, items.lastIndex)],
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-            }
-
-            // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一。
-            // 沉浸式不压：那层已经淡出到底色，再压黑就断成一条黑边
-            if (!immersive) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.30f to Color.Transparent,
-                                0.64f to Color.Black.copy(alpha = 0.45f),
-                                1.00f to Color.Black.copy(alpha = 0.88f),
-                            ),
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.30f to Color.Transparent,
+                            0.64f to Color.Black.copy(alpha = 0.45f),
+                            1.00f to Color.Black.copy(alpha = 0.88f),
                         ),
-                )
-            }
+                    ),
+            )
 
             val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
             val current = items[currentIndex.coerceIn(0, items.lastIndex)]
@@ -362,8 +243,7 @@ private fun HeroPager(
                         text = item.title,
                         fontSize = if (wide) 22.sp else 18.sp,
                         fontWeight = FontWeight.Bold,
-                        // 沉浸式底部已经是页面底色，白字会糊掉 → 改主题色
-                        color = if (immersive) MiuixTheme.colorScheme.onSurface else Color.White,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -372,11 +252,7 @@ private fun HeroPager(
                             text = item.subtitle,
                             modifier = Modifier.padding(top = 4.dp),
                             fontSize = if (wide) 13.sp else 12.sp,
-                            color = if (immersive) {
-                                MiuixTheme.colorScheme.onSurfaceVariantSummary
-                            } else {
-                                Color.White.copy(alpha = 0.8f)
-                            },
+                            color = Color.White.copy(alpha = 0.8f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -410,14 +286,7 @@ private fun HeroPager(
                                 .fillMaxWidth()
                                 .height(4.dp)
                                 .clip(CircleShape)
-                                // 沉浸式落在页面底色上，白色底槽看不见 → 用 onSurface 15%
-                                .background(
-                                    if (immersive) {
-                                        MiuixTheme.colorScheme.onSurface.copy(alpha = 0.15f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.5f)
-                                    },
-                                )
+                                .background(Color.White.copy(alpha = 0.5f))
                                 .then(
                                     if (active) {
                                         // 进度只在绘制阶段读，避免每帧重组整排指示器

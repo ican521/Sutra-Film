@@ -70,7 +70,6 @@ fun PersonalizationScreen(
     val viewModel = appViewModel { SettingsViewModel(this) }
     val blurEnabled by viewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by viewModel.glassEnabled.collectAsStateWithLifecycle()
-    val immersiveHero by viewModel.immersiveHero.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
@@ -178,19 +177,6 @@ fun PersonalizationScreen(
                         checked = glassEnabled,
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setGlassEnabled(it) },
-                    )
-                }
-            }
-
-            // 沉浸式海报单独一张卡：它改变的是首页顶部的整体形态，与上面几个底栏/顶栏项无关
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
-                        title = "沉浸式海报",
-                        summary = "首页顶部改成通栏大海报：顶到状态栏后、左右通栏、底部淡出到页面底色；" +
-                            "开启后所有站源的首页都会显示豆瓣海报，平板不再出右侧榜单侧栏",
-                        checked = immersiveHero,
-                        onCheckedChange = { viewModel.setImmersiveHero(it) },
                     )
                 }
             }

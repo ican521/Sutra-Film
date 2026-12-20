@@ -493,16 +493,3 @@
   （旧数据 sourceKey 为空兜底放行）；**不受周期节流 / 退避 / 追更开关约束**——收藏副标题集数与
   「追番更新检测是否打开」无关。触发点在 `PlayerScreen` 详情就绪块，与 `resumeAfterDetail()` 并列。
   DAO 新增 `FavoriteDao.getOne(videoId)` 单条查询。
-
-### 沉浸式海报（2026-12-20，默认关）
-- 挂在「个性化定制 → 沉浸式海报」开关（`SettingsRepository.immersiveHero`，key `immersive_hero`，默认 `false`）。
-  **关闭态必须与加入前完全一致**（卡片式 hero、圆角、黑渐变、平板右侧榜单侧栏），同「顶栏底栏模糊 / 液态玻璃」口径。
-- 打开后：hero 出现在**每个站源的第一个分类页**（`page == 0`）顶部，对齐 CatTV「hero 只在首页」；
-  数据仍取豆瓣 hero（`DoubanHeroSource`，App 级缓存 + 磁盘快照），点卡仍按片名跳跨站源搜索。
-- 形态照 CatTV：高度 `0.58 × 屏高` 夹 360–560dp（`heroImmersiveHeight`）；左右通栏 + 顶部压到状态栏后
-  （`Modifier.heroBleed`：按槽宽 + 两侧出血重测、左上各挪出血量，报回去的槽高减掉顶部出血，下方内容不跳）；
-  底部用 `DstIn` 垂直渐变淡出到页面底色（不再压黑）；标题/副标题改主题色，进度条底槽 `onSurface 15%`。
-- 沉浸式**不出平板侧栏**，动漫榜不再从下方三榜剔除（`heroSideSlot` 里带 `!immersiveHero`）。
-- 顶区在沉浸式下不再铺不透明底：`drawBehind` 里按滚动位置（`heroBandReveal`）画同色渐变压暗，
-  海报在屏时透出、滚出后自动回不透明；透明度在绘制阶段读滚动，不触发重组。
-- 未做（主人明确否决）：整页 1.3x + 40dp 模糊背景、按图取主色。
