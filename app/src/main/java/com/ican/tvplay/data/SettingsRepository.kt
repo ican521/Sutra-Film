@@ -142,6 +142,20 @@ class SettingsRepository(context: Context) {
         _glassEnabled.value = enabled
     }
 
+    /**
+     * 个性化：沉浸式海报（默认关）。
+     * 关：首页顶部维持卡片式 hero —— 只有「豆瓣（内置）」首页有，平板带右侧榜单侧栏；
+     * 开：每个站源**第一个分类页**顶部铺一块通栏大海报（数据仍取豆瓣 hero，见 DoubanHeroSource），
+     *     高度按屏高 58% 取，左右通栏、顶部压到状态栏后、底部淡出到页面底色；平板不再出侧栏。
+     */
+    private val _immersiveHero = MutableStateFlow(prefs.getBoolean(KEY_IMMERSIVE_HERO, false))
+    val immersiveHero: StateFlow<Boolean> = _immersiveHero.asStateFlow()
+
+    fun setImmersiveHero(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_IMMERSIVE_HERO, enabled).apply()
+        _immersiveHero.value = enabled
+    }
+
     /** 检查更新开关（默认开；关掉后 App 完全不请求更新信息） */
     private val _checkUpdateEnabled = MutableStateFlow(prefs.getBoolean(KEY_CHECK_UPDATE, true))
     val checkUpdateEnabled: StateFlow<Boolean> = _checkUpdateEnabled.asStateFlow()
@@ -813,6 +827,7 @@ class SettingsRepository(context: Context) {
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
         _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
+        _immersiveHero.value = prefs.getBoolean(KEY_IMMERSIVE_HERO, false)
         _doubanShelfOrder.value = DoubanChannels.parseOrder(prefs.getString(KEY_DOUBAN_SHELF_ORDER, null))
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
@@ -878,6 +893,8 @@ class SettingsRepository(context: Context) {
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
+        /** 个性化：沉浸式海报（默认关，见 [immersiveHero]） */
+        const val KEY_IMMERSIVE_HERO = "immersive_hero"
         const val KEY_DOUBAN_SHELF_ORDER = "douban_shelf_order"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"

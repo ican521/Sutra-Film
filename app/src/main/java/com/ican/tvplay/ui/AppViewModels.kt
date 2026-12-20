@@ -77,6 +77,8 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：沉浸式海报（默认关） */
+    val immersiveHero: StateFlow<Boolean> = settings.immersiveHero
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
     val configReady: StateFlow<Boolean> = videoRepository.currentSite
@@ -116,6 +118,9 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
     /** 首页宽卡（4:3）列数覆盖（横屏 / 竖屏；null = 默认，即普通卡片列的 0.6 倍） */
     val wideColumnsLandscape: StateFlow<Int?> = container.settingsRepository.wideColumnsLandscape
     val wideColumnsPortrait: StateFlow<Int?> = container.settingsRepository.wideColumnsPortrait
+
+    /** 个性化：沉浸式海报（默认关；关掉时首页 hero 与加入前完全一致） */
+    val immersiveHero: StateFlow<Boolean> = container.settingsRepository.immersiveHero
 
     /** 分类列表：响应式，配置异步加载完成后自动推送 */
     val categories: StateFlow<List<VideoCategory>> = repo.categoriesFlow
@@ -956,6 +961,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：沉浸式海报（默认关） */
+    val immersiveHero: StateFlow<Boolean> = settings.immersiveHero
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
 
@@ -995,6 +1002,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setMergeRecords(enabled: Boolean) = settings.setMergeRecords(enabled)
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
+    fun setImmersiveHero(enabled: Boolean) = settings.setImmersiveHero(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
     fun setDoubanShelfOrder(order: List<String>) = settings.setDoubanShelfOrder(order)
 

@@ -27,6 +27,8 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -95,6 +97,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
@@ -230,6 +233,16 @@ private fun mirrorGridToCollapse(gs: LazyGridState, collapsePx: Float) {
     gs.dispatchRawDelta(delta.toFloat())
 }
 
+/**
+ * 沉浸式顶区的「海报露出程度」：1 = 大海报正贴在屏幕最上沿，0 = 已滚出屏（顶区回到不透明底）。
+ * 只在绘制阶段读滚动位置：滑动时只重绘顶区这一层，不触发重组。
+ */
+private fun heroBandReveal(state: LazyGridState, heroHeightPx: Float): Float {
+    if (heroHeightPx <= 0f) return 0f
+    if (state.firstVisibleItemIndex != 0) return 0f
+    return (1f - state.firstVisibleItemScrollOffset / heroHeightPx).coerceIn(0f, 1f)
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
@@ -267,13 +280,17 @@ fun HomeScreen(
     val doubanShelves by viewModel.doubanShelves.collectAsStateWithLifecycle()
     // 顶部大横卡轮播（剧集热榜前 3 + 最新电影前 2）：空列表时显示空海报占位，不隐藏
     val heroItems by viewModel.heroItems.collectAsStateWithLifecycle()
+    // 个性化「沉浸式海报」：开 = 每个站源第一个分类页顶部铺通栏大海报，平板不出侧栏；
+    // 关 = 维持原样式（只有豆瓣内置首页有 hero，平板带右侧榜单侧栏）
+    val immersiveHero by viewModel.immersiveHero.collectAsStateWithLifecycle()
     // 平板横屏时 hero 右侧会占用一榜（动漫榜；缺失时退到最后一个榜）：
-    // 这一榜要从下方榜单里剔掉，否则同一个榜在页面上出现两次
+    // 这一榜要从下方榜单里剔掉，否则同一个榜在页面上出现两次。
+    // 沉浸式没有侧栏，这一榜留在下方三榜里，不剔
     val heroSideBoard = remember(rankBoards) {
         rankBoards.firstOrNull { it.title == "动漫榜" } ?: rankBoards.lastOrNull()
     }
     // 侧栏位：尺寸允许（平板横屏宽屏）就先留出；真实侧栏要等榜单数据
-    val heroSideSlot = heroShowsSideBoard(LocalWindowInfo.current.containerDpSize)
+    val heroSideSlot = !immersiveHero && heroShowsSideBoard(LocalWindowInfo.current.containerDpSize)
     val heroSideEnabled = heroSideSlot && heroSideBoard != null
     // 侧栏占位：尺寸允许、榜单还没到、首轮请求也没收尾 → 右侧先画空侧栏，
     // 让冷启动首帧就是「hero 窄卡 + 侧栏 + 下方榜单」三块，数据到达就地替换
@@ -1125,9 +1142,15 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.cardGapH),
                         verticalArrangement = Arrangement.spacedBy(Spacing.cardGapV),
                     ) {
-                        // 内置「首页」顶部大横卡（hero 轮播）：整块占满一行。
-                        // 数据没到 / 没网时仍占位显示空海报，列表位置不跳；站源分类与目录页不显示
-                        if (!folderPage && pageCategory?.id == HOME_BUILTIN_CATEGORY_ID) {
+                        // 顶部大横卡（hero 轮播）：整块占满一行。
+                        // 普通态只在「豆瓣（内置）」首页出现；沉浸式下每个站源的第一个分类页都铺一块。
+                        // 数据没到 / 没网时仍占位显示空海报，列表位置不跳；目录页不显示
+                        if (!folderPage && if (immersiveHero) {
+                                page == 0
+                            } else {
+                                pageCategory?.id == HOME_BUILTIN_CATEGORY_ID
+                            }
+                        ) {
                             item(
                                 key = "home_hero",
                                 contentType = "hero",
@@ -1143,6 +1166,10 @@ fun HomeScreen(
                                     // 上报卡片窗口矩形：根节点的手势闸门据此判断「按在卡上」，
                                     // 让卡内横滑优先于分类切页
                                     onBoundsChanged = { heroWindowRect = it },
+                                    immersive = immersiveHero,
+                                    // 通栏出血量 = 首页页面左右边距；顶部出血量 = 顶栏展开高度
+                                    bleedHorizontal = contentPadding.calculateLeftPadding(LayoutDirection.Ltr),
+                                    topBleed = with(density) { topBarHeightPx.toDp() },
                                 )
                             }
                         }
@@ -1435,12 +1462,39 @@ fun HomeScreen(
                 },
         ) {
             Box {
+                // 沉浸式：顶区不再铺不透明底 —— 海报在屏时只画一段同色渐变压暗（上浓下透），
+                // 让大海报从后面透出来；海报滚出屏后自动回到不透明底，内容不会在后面乱穿。
+                // 透明度在绘制阶段读滚动位置，滑动时只重绘这一层，不触发重组。
+                val bandColor = barContainerColor()
+                val bandHeroState = if (immersiveHero) gridStates[0] else null
+                val bandHeroPx = with(density) {
+                    heroImmersiveHeight(LocalConfiguration.current.screenHeightDp).toPx()
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(bandHeightDp)
-                        // 顶区毛玻璃：与底栏毛玻璃同一套参数（vibrancy 1.5 + blur 4dp + 85% 底色）
-                        .barBlurBackground(barContainerColor()),
+                        .then(
+                            if (bandHeroState != null) {
+                                Modifier.drawBehind {
+                                    val reveal = heroBandReveal(bandHeroState, bandHeroPx)
+                                    val topAlpha = 1f - 0.12f * reveal
+                                    val bottomAlpha = 1f - reveal
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to bandColor.copy(alpha = topAlpha),
+                                            0.55f to bandColor.copy(
+                                                alpha = (topAlpha + bottomAlpha) / 2f,
+                                            ),
+                                            1f to bandColor.copy(alpha = bottomAlpha),
+                                        ),
+                                    )
+                                }
+                            } else {
+                                // 顶区毛玻璃：与底栏毛玻璃同一套参数（vibrancy 1.5 + blur 4dp + 85% 底色）
+                                Modifier.barBlurBackground(bandColor)
+                            },
+                        ),
                 ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))
