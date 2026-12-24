@@ -154,8 +154,6 @@ object Players {
          * 播放页据此区分「HTTP 403/404 可重取地址」与其他错误（fongmi ErrorAction.REFRESH 分支）
          */
         val errorCode: Int = 0,
-        /** 实时网络速度（bps），缓冲时显示在转圈下方 */
-        val networkSpeedBps: Long = 0L,
         /** 视频宽高比（宽/高，fongmi onVideoSizeChanged 同款）：竖屏顶部预览小窗高度随视频比例调整，默认 16:9 */
         val videoAspectRatio: Float = DEFAULT_VIDEO_ASPECT_RATIO,
         /** 当前源是 ISO 光盘镜像：EXO 无容器能力（start 会自动切 MPV），播放内核弹窗据此把 EXO 置灰 */
@@ -387,36 +385,6 @@ object Players {
     /** 带宽计：仍保留给 media3 做码率估计，但不再驱动 UI 网速显示 */
     private var bandwidthMeter: DefaultBandwidthMeter? = null
     private val bandwidthListener = BandwidthMeter.EventListener { _, _, _ -> }
-
-    /**
-     * UI 网速显示（对齐蜂米 `Traffic.getSpeed()`）：用 `TrafficStats.getUidRxBytes(本 App uid)`
-     * 按 1 秒差值算，统计的是整个进程的真实接收字节（jar 从网盘拉的、接口、封面图都算），
-     * 与系统状态栏同源，只是范围限定在本 App。
-     *
-     * 之前用 media3 的 BandwidthMeter：它只统计播放器从数据源读到的字节。走本地代理时
-     * 读的是 127.0.0.1，读多快取决于代理里攒了多少，和真实下载完全脱节，所以会和状态栏对不上。
-     */
-    private var lastTrafficRx = -1L
-    private var lastTrafficMs = 0L
-
-    private fun updateTrafficSpeed() {
-        val rx = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid())
-        if (rx < 0L) return  // TrafficStats.UNSUPPORTED
-        val now = System.currentTimeMillis()
-        if (lastTrafficRx < 0) {
-            lastTrafficRx = rx
-            lastTrafficMs = now
-            return
-        }
-        val dt = now - lastTrafficMs
-        if (dt < 1000L) return
-        val bps = ((rx - lastTrafficRx).coerceAtLeast(0L)) * 8 * 1000 / dt
-        lastTrafficRx = rx
-        lastTrafficMs = now
-        if (_state.value.networkSpeedBps != bps) {
-            _state.value = _state.value.copy(networkSpeedBps = bps)
-        }
-    }
 
     var player: Player? = null
         private set
@@ -805,7 +773,6 @@ object Players {
                 }
             }
             syncCurrentPreload(p)
-            updateTrafficSpeed()
             // 后台续播（页面已退出）时的片尾自动切下一集；页面存活时由 PlayerScreen 负责
             val ctx = playbackContext
             if (uiEpisodeNavigator == null && ctx != null && ctx.endingMs > 0 &&
@@ -1045,8 +1012,6 @@ object Players {
         currentSpec = spec
         retryCount = 0  // 新源重置错误计数
         proxyReseekCount = 0  // 新源重置「续读错位」重定位计数
-        lastTrafficRx = -1L   // 新源重置网速采样基准
-        lastTrafficMs = 0L
         handler.removeCallbacks(seekPump)  // 丢弃上一集排队的 seek
         pendingSeekMs = -1L
         lastProxySeekMs = 0L
@@ -1417,7 +1382,6 @@ object Players {
             ready = false, playing = false, buffering = false, switching = false,
             audioTracks = emptyList(), textTracks = emptyList(),
             subtitleOffsetMs = 0L, error = null, errorAction = "", errorCode = 0, middleSkip = null,
-            networkSpeedBps = 0L,
         )
         _progress.value = ProgressState()
     }
