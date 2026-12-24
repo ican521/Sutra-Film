@@ -39,6 +39,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -361,11 +363,19 @@ fun MusicPlayerScreen(
     MiuixTheme(colors = miuixColors) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
             val isLandscape = maxWidth > maxHeight
+            // 左右边距按屏宽比例（10%）自适应
+            val sidePad = maxWidth * 0.10f
+            val coverSide = minOf(
+                (maxWidth - sidePad * 2 - 32.dp) * 0.39f,
+                maxHeight - 180.dp,
+            ).coerceAtLeast(120.dp)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
+                    .then(
+                        if (isLandscape) Modifier
+                        else Modifier.statusBarsPadding().navigationBarsPadding()
+                    ),
             ) {
                 MusicTopBar(
                     title = title,
@@ -373,113 +383,155 @@ fun MusicPlayerScreen(
                     collected = collected,
                     scheme = scheme,
                     showTitle = !isLandscape,
+                    showBack = !isLandscape,
+                    showCollect = !isLandscape,
                     onBack = onBack,
                     onToggleCollect = onToggleCollect,
                 )
 
-                BoxWithConstraints(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 8.dp),
-                ) {
-                    val boxMaxWidth = maxWidth
-                    val boxMaxHeight = maxHeight
-                    if (isLandscape) {
-                        MusicLandscapeBody(
-                            title = title,
-                            subtitle = subtitle,
-                            artworkModel = shownArtworkModel,
-                            lyrics = shownLyrics,
-                            positionMs = positionMs,
-                            lyricScale = lyricScale,
-                            contentAlpha = contentAlpha,
-                            scheme = scheme,
-                            onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
-                            onSeekLine = onSeek,
+                if (isLandscape) {
+                    MusicLandscapeBody(
+                        title = title,
+                        subtitle = subtitle,
+                        artworkModel = shownArtworkModel,
+                        lyrics = shownLyrics,
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        lyricScale = lyricScale,
+                        waveSeed = waveSeed,
+                        playing = playing,
+                        buffering = buffering,
+                        collected = collected,
+                        contentAlpha = contentAlpha,
+                        scheme = scheme,
+                        onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
+                        onSeekLine = onSeek,
+                        onTogglePlay = onTogglePlay,
+                        onPrevious = onPrevious,
+                        onNext = onNext,
+                        onSeek = onSeek,
+                        onToggleCollect = onToggleCollect,
+                        coverSide = coverSide,
+                        playMode = playMode,
+                        timerActive = timerDeadline > 0L,
+                        onCyclePlayMode = onCyclePlayMode,
+                        onOpenTimer = { timerVisible = true },
+                        onOpenQueue = { queueVisible = true },
+                        onOpenSettings = { settingsVisible = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    )
+                } else {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp, vertical = 8.dp),
+                    ) {
+                        val boxMaxWidth = maxWidth
+                        val boxMaxHeight = maxHeight
+                        val pagerState = rememberPagerState(pageCount = { 2 })
+                        HorizontalPager(
+                            state = pagerState,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                val side = minOf(boxMaxWidth * 0.88f, boxMaxHeight)
-                                Box(modifier = Modifier.alpha(contentAlpha)) {
-                                    MusicCover(
-                                        artworkModel = shownArtworkModel,
-                                        side = side,
-                                        scheme = scheme,
-                                        onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
-                                    )
+                        ) { page ->
+                            if (page == 0) {
+                                // 海报页：正方形海报整页居中
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    val side = minOf(boxMaxWidth * 0.88f, boxMaxHeight)
+                                    Box(modifier = Modifier.alpha(contentAlpha)) {
+                                        MusicCover(
+                                            artworkModel = shownArtworkModel,
+                                            side = side,
+                                            scheme = scheme,
+                                            onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
+                                        )
+                                    }
                                 }
-                            }
-
-                            // 歌词区常驻占位并随封面共用同一透明度，避免切歌时一个先消失/一个后出现
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .alpha(contentAlpha),
-                            ) {
-                                if (shownLyrics.isNotEmpty()) {
-                                    MusicLyrics(
-                                        lines = shownLyrics,
-                                        positionMs = positionMs,
-                                        lyricScale = lyricScale,
-                                        onSeekLine = onSeek,
-                                        scheme = scheme,
+                            } else {
+                                // 歌词页
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .alpha(contentAlpha),
+                                ) {
+                                    if (shownLyrics.isNotEmpty()) {
+                                        MusicLyrics(
+                                            lines = shownLyrics,
+                                            positionMs = positionMs,
+                                            lyricScale = lyricScale,
+                                            onSeekLine = onSeek,
+                                            scheme = scheme,
+                                            centerActive = true,
+                                            centerOffset = 0.5f,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(horizontal = 24.dp),
+                                        )
+                                    }
+                                    // 上下渐隐遮罩：与横屏一致，顶部/底部用背景色淡出，中间透明
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
-                                            .padding(horizontal = 24.dp),
+                                            .background(
+                                                Brush.verticalGradient(
+                                                    colorStops = arrayOf(
+                                                        0.0f to scheme.surface,
+                                                        0.38f to Color.Transparent,
+                                                        0.62f to Color.Transparent,
+                                                        1.0f to scheme.surface,
+                                                    ),
+                                                ),
+                                            ),
                                     )
                                 }
                             }
                         }
                     }
+
+                    MusicWaveProgress(
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        waveSeed = waveSeed,
+                        playing = playing,
+                        scheme = scheme,
+                        onSeek = onSeek,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 28.dp)
+                            .padding(top = 8.dp),
+                    )
+
+                    MusicControls(
+                        playing = playing,
+                        buffering = buffering,
+                        scheme = scheme,
+                        onTogglePlay = onTogglePlay,
+                        onPrevious = onPrevious,
+                        onNext = onNext,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp),
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    MusicBottomActions(
+                        playMode = playMode,
+                        timerActive = timerDeadline > 0L,
+                        scheme = scheme,
+                        onCyclePlayMode = onCyclePlayMode,
+                        onOpenTimer = { timerVisible = true },
+                        onOpenQueue = { queueVisible = true },
+                        onOpenSettings = { settingsVisible = true },
+                    )
+
+                    Spacer(Modifier.height(16.dp))
                 }
-
-                MusicWaveProgress(
-                    positionMs = positionMs,
-                    durationMs = durationMs,
-                    waveSeed = waveSeed,
-                    playing = playing,
-                    scheme = scheme,
-                    onSeek = onSeek,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp)
-                        .padding(top = 8.dp),
-                )
-
-                MusicControls(
-                    playing = playing,
-                    buffering = buffering,
-                    scheme = scheme,
-                    onTogglePlay = onTogglePlay,
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 16.dp),
-                )
-
-                Spacer(Modifier.height(12.dp))
-
-                MusicBottomActions(
-                    playMode = playMode,
-                    timerActive = timerDeadline > 0L,
-                    scheme = scheme,
-                    onCyclePlayMode = onCyclePlayMode,
-                    onOpenTimer = { timerVisible = true },
-                    onOpenQueue = { queueVisible = true },
-                    onOpenSettings = { settingsVisible = true },
-                )
-
-                Spacer(Modifier.height(16.dp))
             }
 
             MusicTipOverlay(msg = error.orEmpty(), loading = false, err = true, scheme = scheme)
@@ -800,21 +852,20 @@ private fun MusicTopBar(
     collected: Boolean,
     scheme: MusicScheme,
     showTitle: Boolean = true,
+    showBack: Boolean = true,
+    showCollect: Boolean = true,
     onBack: () -> Unit,
     onToggleCollect: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    // 切歌时重置爱心动画状态，避免上一首的绽放粒子在新歌收藏态下重播
-    var beat by remember(title, subtitle) { mutableIntStateOf(-1) }
-    val heartScale = remember(title, subtitle) { Animatable(1f) }
-    val heartScaleValue = heartScale.value
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiuixBackButton(onClick = onBack, showBackground = false)
+        if (showBack) {
+            MiuixBackButton(onClick = onBack, showBackground = false)
+        }
         if (showTitle) {
             Column(
                 modifier = Modifier
@@ -846,55 +897,77 @@ private fun MusicTopBar(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        Box(
-            modifier = Modifier
-                .size(Spacing.circleButton)
-                .tvCardEffect(
-                    onClick = {
-                        val newFav = !collected
-                        if (newFav) beat++
-                        scope.launch {
-                            if (newFav) {
-                                heartScale.snapTo(0f)
-                                heartScale.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow,
-                                    ),
-                                )
-                            } else {
-                                heartScale.animateTo(0.82f, tween(durationMillis = 70))
-                                heartScale.animateTo(1f, tween(durationMillis = 120))
-                            }
-                        }
-                        onToggleCollect()
-                    },
-                    shape = CircleShape,
-                    focusedScale = 1.1f,
-                    glow = false,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (collected && beat >= 0) {
-                FavoriteBloom(beat = beat)
-            }
-            Icon(
-                imageVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                contentDescription = if (collected) "取消收藏" else "收藏",
-                tint = if (collected) {
-                    BrandPink
-                } else {
-                    MiuixTheme.colorScheme.onSurfaceVariantSummary
-                },
-                modifier = Modifier
-                    .size(24.dp)
-                    .graphicsLayer {
-                        scaleX = heartScaleValue
-                        scaleY = heartScaleValue
-                    },
+        if (showCollect) {
+            MusicFavoriteButton(
+                collected = collected,
+                scheme = scheme,
+                onToggleCollect = onToggleCollect,
             )
         }
+    }
+}
+
+/** 收藏心形按钮：自带缩放与绽放粒子动效，顶栏与横屏标题行复用。 */
+@Composable
+private fun MusicFavoriteButton(
+    collected: Boolean,
+    scheme: MusicScheme,
+    onToggleCollect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    // 切歌/切换收藏态时重置爱心动画状态，避免上一首的绽放粒子重播
+    var beat by remember(collected) { mutableIntStateOf(-1) }
+    val heartScale = remember(collected) { Animatable(1f) }
+    val heartScaleValue = heartScale.value
+    Box(
+        modifier = modifier
+            .size(Spacing.circleButton)
+            .tvCardEffect(
+                onClick = {
+                    val newFav = !collected
+                    if (newFav) beat++
+                    scope.launch {
+                        if (newFav) {
+                            heartScale.snapTo(0f)
+                            heartScale.animateTo(
+                                targetValue = 1f,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                                    stiffness = Spring.StiffnessLow,
+                                ),
+                            )
+                        } else {
+                            heartScale.animateTo(0.82f, tween(durationMillis = 70))
+                            heartScale.animateTo(1f, tween(durationMillis = 120))
+                        }
+                    }
+                    onToggleCollect()
+                },
+                shape = CircleShape,
+                focusedScale = 1.1f,
+                glow = false,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (collected && beat >= 0) {
+            FavoriteBloom(beat = beat)
+        }
+        Icon(
+            imageVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
+            contentDescription = if (collected) "取消收藏" else "收藏",
+            tint = if (collected) {
+                BrandPink
+            } else {
+                MiuixTheme.colorScheme.onSurfaceVariantSummary
+            },
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    scaleX = heartScaleValue
+                    scaleY = heartScaleValue
+                },
+        )
     }
 }
 
@@ -989,16 +1062,26 @@ private fun MusicBottomActions(
     playMode: MusicPlayMode,
     timerActive: Boolean,
     scheme: MusicScheme,
+    alignStart: Boolean = false,
+    startPadding: Dp = 0.dp,
+    coverWidth: Dp = 0.dp,
     onCyclePlayMode: () -> Unit,
     onOpenTimer: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val segmentCount = 4
     Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = startPadding),
+        contentAlignment = if (coverWidth > 0.dp) Alignment.CenterStart else (if (alignStart) Alignment.CenterStart else Alignment.Center),
     ) {
+        Box(
+            modifier = if (coverWidth > 0.dp) Modifier.width(coverWidth) else Modifier,
+            contentAlignment = Alignment.Center,
+        ) {
         Box(
             modifier = Modifier
                 .width(296.dp)
@@ -1063,6 +1146,7 @@ private fun MusicBottomActions(
                     onClick = onOpenSettings,
                     modifier = Modifier.weight(1f),
                 )
+            }
             }
         }
     }
@@ -1145,37 +1229,89 @@ private fun MusicLandscapeBody(
     artworkModel: Any?,
     lyrics: List<LyricLine>,
     positionMs: Long,
+    durationMs: Long,
     lyricScale: Float,
+    waveSeed: Int,
+    playing: Boolean,
+    buffering: Boolean,
+    collected: Boolean,
     contentAlpha: Float,
     scheme: MusicScheme,
     onArtworkLoaded: () -> Unit,
     onSeekLine: (Long) -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onToggleCollect: () -> Unit,
+    coverSide: Dp,
+    playMode: MusicPlayMode,
+    timerActive: Boolean,
+    onCyclePlayMode: () -> Unit,
+    onOpenTimer: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        // 海报正方形边长：高度留出标题副标题空间，宽度不超过左栏份额
-        val titleReserve = 84.dp
-        val coverSide = minOf(
-            maxHeight - titleReserve,
-            (maxWidth - 32.dp) * 0.42f,
-        ).coerceAtLeast(120.dp)
-
+        // 左栏相对主体左边的留白：按屏宽比例（10%）自适应
+        val startPadding = maxWidth * 0.10f
+        // 歌词栏上下边距：按屏宽比例（5%）自适应，从物理屏幕顶/底起算
+        val lyricPadV = maxWidth * 0.05f
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            // 左栏：正方形海报 + 标题副标题
+            // 左栏：标题副标题 + 收藏 → 海报 → 进度条 → 三键控制 → 胶囊
             Column(
                 modifier = Modifier
-                    .width(coverSide)
-                    .alpha(contentAlpha),
+                    .width(coverSide + startPadding)
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(start = startPadding),
                 horizontalAlignment = Alignment.Start,
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = title,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.alpha(contentAlpha),
+                        )
+                        if (subtitle.isNotEmpty()) {
+                            Text(
+                                text = subtitle,
+                                fontSize = 14.sp,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .alpha(contentAlpha),
+                            )
+                        }
+                    }
+                    MusicFavoriteButton(
+                        collected = collected,
+                        scheme = scheme,
+                        onToggleCollect = onToggleCollect,
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(1f),
+                        .aspectRatio(1f)
+                        .padding(top = 16.dp)
+                        .alpha(contentAlpha),
                     contentAlignment = Alignment.Center,
                 ) {
                     MusicCover(
@@ -1186,32 +1322,53 @@ private fun MusicLandscapeBody(
                         fill = true,
                     )
                 }
-                Text(
-                    text = title,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 16.dp),
+
+                MusicWaveProgress(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    waveSeed = waveSeed,
+                    playing = playing,
+                    scheme = scheme,
+                    onSeek = onSeek,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
                 )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 14.sp,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                }
+
+                MusicControls(
+                    playing = playing,
+                    buffering = buffering,
+                    scheme = scheme,
+                    onTogglePlay = onTogglePlay,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                )
+
+                MusicBottomActions(
+                    playMode = playMode,
+                    timerActive = timerActive,
+                    scheme = scheme,
+                    alignStart = true,
+                    startPadding = 0.dp,
+                    coverWidth = coverSide,
+                    onCyclePlayMode = onCyclePlayMode,
+                    onOpenTimer = onOpenTimer,
+                    onOpenQueue = onOpenQueue,
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                )
             }
 
-            // 右栏：歌词，与海报等高，上下边缘渐隐
+            // 右栏：歌词整栏撑满，上下边缘渐隐
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(coverSide)
+                    .fillMaxHeight()
                     .alpha(contentAlpha),
             ) {
                 if (lyrics.isNotEmpty()) {
@@ -1221,9 +1378,17 @@ private fun MusicLandscapeBody(
                         lyricScale = lyricScale,
                         onSeekLine = onSeekLine,
                         scheme = scheme,
+                        centerActive = true,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(horizontal = 24.dp),
+                            .padding(end = startPadding, top = lyricPadV, bottom = lyricPadV),
+                    )
+                } else {
+                    MusicEmptyLyrics(
+                        scheme = scheme,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(end = startPadding, top = lyricPadV, bottom = lyricPadV),
                     )
                 }
                 // 上下渐隐遮罩：顶部/底部用背景色淡出，中间透明，不拦截点击
@@ -1234,14 +1399,37 @@ private fun MusicLandscapeBody(
                             Brush.verticalGradient(
                                 colorStops = arrayOf(
                                     0.0f to scheme.surface,
-                                    0.15f to Color.Transparent,
-                                    0.85f to Color.Transparent,
+                                    0.38f to Color.Transparent,
+                                    0.62f to Color.Transparent,
                                     1.0f to scheme.surface,
                                 ),
                             ),
                         ),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun MusicEmptyLyrics(
+    scheme: MusicScheme,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(
+                painter = painterResource(R.drawable.ic_music_note),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(40.dp),
+            )
+            Text(
+                text = "暂无歌词",
+                fontSize = 15.sp,
+                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                modifier = Modifier.padding(top = 12.dp),
+            )
         }
     }
 }
@@ -1287,23 +1475,35 @@ private fun MusicLyrics(
     onSeekLine: (Long) -> Unit,
     scheme: MusicScheme,
     modifier: Modifier = Modifier,
+    centerActive: Boolean = false,
+    centerOffset: Float = 0.3f,
 ) {
     val listState = rememberLazyListState()
     val current = remember(lines, positionMs) { lyricIndex(lines, positionMs) }
     LaunchedEffect(current) {
-        if (current >= 0) listState.animateScrollToItem((current - 1).coerceAtLeast(0))
+        if (current < 0) return@LaunchedEffect
+        if (centerActive) {
+            // 上下半屏内边距兜底，配合滚动到当前句，使其落在歌词栏垂直中线附近
+            listState.animateScrollToItem(current)
+        } else {
+            listState.animateScrollToItem((current - 1).coerceAtLeast(0))
+        }
     }
+    val density = LocalDensity.current
+    val halfPadPx = if (centerActive) (listState.layoutInfo.viewportSize.height * centerOffset).toInt() else 0
+    val halfPad = with(density) { halfPadPx.toDp() }
     LazyColumn(
         state = listState,
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = if (centerActive) Arrangement.Top else Arrangement.Center,
+        contentPadding = PaddingValues(top = halfPad, bottom = halfPad),
     ) {
         itemsIndexed(lines) { index, line ->
             val active = index == current
             Text(
                 text = line.text,
-                fontSize = ((if (active) 16f else 14f) * lyricScale).sp,
+                fontSize = ((if (active) 16f else 14f) * 1.8f * lyricScale).sp,
                 color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,
@@ -1371,16 +1571,14 @@ private fun MusicWaveProgress(
 
     val phaseState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
-        if (!playing) {
-            phaseState.value = 0f
-            return@LaunchedEffect
-        }
+        if (!playing) return@LaunchedEffect
         var startNanos = 0L
         var lastEmitNanos = 0L
         while (true) {
             withFrameNanos { now ->
                 if (startNanos == 0L) {
-                    startNanos = now
+                    // 沿用暂停前的相位：按当前相位反推起点，恢复后不跳回默认形状
+                    startNanos = (now - (phaseState.value / TWO_PI) * WAVE_PERIOD_NANOS).toLong()
                     lastEmitNanos = now
                 }
                 if (now - lastEmitNanos >= WAVE_FRAME_INTERVAL_NANOS) {

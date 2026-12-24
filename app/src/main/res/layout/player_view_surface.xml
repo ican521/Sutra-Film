@@ -11,4 +11,6 @@
     android:background="@android:color/black"
     app:surface_type="surface_view"
     app:use_controller="false"
+    app:use_artwork="true"
+    app:artwork_display_mode="fit"
     app:keep_content_on_player_reset="false" />

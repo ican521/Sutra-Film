@@ -117,4 +117,6 @@ data class Video(
     val director: String = "",
     /** 演员（vod_actor）：通常是用逗号分隔的一串名字，空 = 站源没给 */
     val actor: String = "",
+    /** 音乐站源（配置里 genre == "music"）：播放页据此切到独立音乐播放器界面，对齐 CatTV */
+    val isMusic: Boolean = false,
 )
