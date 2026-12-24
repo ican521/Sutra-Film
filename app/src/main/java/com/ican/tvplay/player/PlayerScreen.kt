@@ -223,6 +223,13 @@ import com.ican.tvplay.player.core.PlaySpec
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.player.core.SubItem
 import com.ican.tvplay.player.core.SubtitleStyle
+import com.ican.tvplay.player.music.LyricLine
+import com.ican.tvplay.player.music.MusicLrc
+import com.ican.tvplay.player.music.MusicPlayMode
+import com.ican.tvplay.player.music.MusicPlayerHost
+import com.ican.tvplay.player.music.MusicPlayerScreen
+import com.ican.tvplay.player.music.looksLikeAudioUrl
+import com.ican.tvplay.player.music.lyricFromSubs
 import com.ican.tvplay.player.core.MediaItemFactory
 import com.ican.tvplay.player.cast.CastSheet
 import com.ican.tvplay.player.cast.CastVideo
@@ -376,8 +383,15 @@ fun PlayerScreen(
     val savedSubtitleScale by settings.subtitleScale.collectAsStateWithLifecycle()
     val savedSubtitlePosition by settings.subtitlePosition.collectAsStateWithLifecycle()
     val savedSubtitleStyle by settings.subtitleStyle.collectAsStateWithLifecycle()
+    val savedMusicPlayMode by settings.musicPlayMode.collectAsStateWithLifecycle()
 
     var video by remember { mutableStateOf<Video?>(null) }
+    // 入口缓存快照：音乐站源点击播放时首帧即可判定音乐模式，直接渲染音乐播放器加载态，
+    // 不再先画视频播放详情页骨架再切页面
+    val entryMusicCache = remember(videoId) {
+        Players.cachedVideo?.takeIf { it.video.id == videoId }
+    }
+    val entryMusicHint = entryMusicCache?.video?.isMusic == true
     // 画面比例的重置放在下面的 LaunchedEffect(videoId) 里（加载入口、续播分支之后）：
     // 不能在 video?.id 变化时重置——那是详情拉完才赋值，会让进页面先按上一部片的比例
     // 撑高小窗、再缩回 16:9 来回跳两帧。
@@ -417,6 +431,11 @@ fun PlayerScreen(
     var qualityRequest by remember { mutableIntStateOf(-1) }
     // 播放中显示用的封面（纯音频源靠它顶替画面）：站点下发的 artwork 优先，回退详情页封面
     var artworkUrl by remember { mutableStateOf("") }
+    // 音乐/纯音频播放（对齐 CatTV 独立音乐播放器页）：站源 genre=music 或播放结果为音频时进入
+    var audioOnlySource by remember { mutableStateOf(false) }
+    var lyricUrl by remember { mutableStateOf("") }
+    var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var musicCollected by remember { mutableStateOf(false) }
 
     // 控制层状态：进入播放页默认隐藏，用户单击预览小窗后才呼出
     var controlsVisible by remember { mutableStateOf(false) }
@@ -609,8 +628,14 @@ fun PlayerScreen(
     // 纯音频源（音乐站源等）没有视频轨：照 fongmi VideoActivity.setArtwork 做法，
     // 把封面设成 PlayerView 的 defaultArtwork。media3 只在「没有视频轨」时画这张图，
     // 有视频轨的片子完全不受影响。
-    LaunchedEffect(artworkUrl) {
-        val url = artworkUrl.trim()
+    // 对齐 fongmi VodPlaybackMedia.artwork：播放结果下发 artwork 优先，否则回退详情/历史封面。
+    // 封面图对视频源无影响（有视频轨时 media3 会隐藏 artwork），只在整个播放过程没有视频轨的
+    // 纯音频源（音乐站源）里露出来当作画面。
+    LaunchedEffect(artworkUrl, video?.cover) {
+        val url = artworkUrl.trim().ifBlank { video?.cover.orEmpty().trim() }
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d("PlayerScreen", "artworkEffect url=$url artworkUrl=$artworkUrl cover=${video?.cover}")
+        }
         if (url.isEmpty()) {
             sharedPlayerView.setDefaultArtwork(null)
             return@LaunchedEffect
@@ -620,14 +645,34 @@ fun PlayerScreen(
             sharedPlayerView.setDefaultArtwork(null)
             return@LaunchedEffect
         }
+        // posterModel 返回的本身就是 ImageRequest：直接交给 ImageLoader 执行。
+        // 不能再套一层 `Builder(context).data(model)`——Coil 不认 ImageRequest 作为 data，加载必失败。
+        val request = model as? coil3.request.ImageRequest
+            ?: coil3.request.ImageRequest.Builder(context).data(model).build()
         val drawable = withContext(Dispatchers.IO) {
             runCatching {
-                val request = coil3.request.ImageRequest.Builder(context).data(model).build()
                 coil3.SingletonImageLoader.get(context).execute(request).image
                     ?.asDrawable(context.resources)
+            }.onFailure {
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.w("PlayerScreen", "artwork load fail url=$url", it)
+                }
             }.getOrNull()
         }
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "PlayerScreen",
+                "artworkEffect loaded drawable=${drawable?.javaClass?.simpleName} " +
+                    "intrinsic=${drawable?.intrinsicWidth}x${drawable?.intrinsicHeight} " +
+                    "mode=${sharedPlayerView.artworkDisplayMode} useArtwork=${sharedPlayerView.useArtwork}",
+            )
+        }
         if (drawable != null) sharedPlayerView.setDefaultArtwork(drawable)
+    }
+
+    // 音乐播放器页歌词：拿到歌词地址/数据后拉取解析（LRC/SRT/ASS），空则清空
+    LaunchedEffect(lyricUrl) {
+        lyricLines = if (lyricUrl.isBlank()) emptyList() else MusicLrc.load(lyricUrl)
     }
 
     // 应用持久化设置到 Players（统一走命令层 PlaybackAction，命令可打日志、可复用给通知栏/遥控器）
@@ -732,6 +777,7 @@ fun PlayerScreen(
     }
     DisposableEffect(Unit) {
         onDispose {
+            if (com.ican.tvplay.BuildConfig.DEBUG) android.util.Log.d("PlayerScreen", "dispose videoId=$videoId")
             Players.setPipTransition(false)
             Players.setVideoPresent(false)
             activityWindow?.setBackgroundDrawable(
@@ -1044,11 +1090,21 @@ fun PlayerScreen(
     // LaunchedEffect 会为同一集再解析一次；网盘类 jar 每次 playerContent 都重弹扫码窗，
     // 后一个把前一个顶掉，表现就是进播放页时扫码窗闪一下。
     var activeParseKey by remember { mutableStateOf("") }
+    // 发起当前 activeParseKey 的那一轮解析协程：key 相同的 effect 重启时用它区分
+    // 「上一轮还在跑（去重跳过）」和「上一轮已被取消（必须重试）」。
+    // 对齐 fongmi：新请求顶掉旧请求后旧请求作废，但不会把新一轮也当成重复请求吞掉。
+    var activeParseJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
 
     // 解析并播放（换站源/换线路/换集时 key 变化才重解析，同一份请求不重复解析）
     LaunchedEffect(
         initialized, historyLoaded, video?.id, episodeIndex, lineFlag, qualityRequest, refreshNonce,
     ) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "PlayerScreen",
+                "parseEffect start init=$initialized hist=$historyLoaded vid=${video?.id} ep=$episodeIndex flag=$lineFlag q=$qualityRequest n=$refreshNonce activeKey=$activeParseKey",
+            )
+        }
         if (!initialized) return@LaunchedEffect
         // 历史进度/所选线路还没还原就解析，会先用「第 0 集 + 空线路」白解析一次，
         // 等历史回来再重启解析——网盘类 jar 被连调两次，第一次弹出的扫码窗会被第二次
@@ -1068,10 +1124,22 @@ fun PlayerScreen(
             v.id, cached?.site?.key.orEmpty(), curFlag,
             episodeIndex.toString(), qualityRequest.toString(), refreshNonce.toString(),
         ).joinToString("|")
-        if (parseKey == activeParseKey) return@LaunchedEffect
+        // 同一次解析请求（站/片/线路/集/画质/刷新轮次全相同）：上一轮仍在跑或已正常结束时跳过，
+        // 避免 jar 被连调两次；上一轮已被取消（被新一轮顶掉 / 组合重启）时必须重新发起，
+        // 否则取消发生得比新 effect 启动晚时，新 effect 会被去重标记直接吞掉、页面永远卡住。
+        val prevJob = activeParseJob
+        if (parseKey == activeParseKey && prevJob?.isCancelled != true) {
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.d("PlayerScreen", "parseEffect skip key=$parseKey prevActive=${prevJob?.isActive} prevCancelled=${prevJob?.isCancelled}")
+            }
+            return@LaunchedEffect
+        }
         activeParseKey = parseKey
+        val thisParseJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        activeParseJob = thisParseJob
         val pos = pendingPosition
         pendingPosition = 0L
+        lyricUrl = ""
 
         // 预加载命中（对齐 fongmi seekToPreloaded）：这一集的地址已提前解析过、或正在解析中，
         // 直接等它，不再调 jar 的 playerContent——网盘类源这里省掉的就是五六秒。
@@ -1128,6 +1196,18 @@ fun PlayerScreen(
             // 站点下发的字幕（fongmi Result.subs，音乐源的歌词）随播放一起挂上；
             // artwork 决定纯音频源显示什么画面（没有则回退详情页封面）
             artworkUrl = source.artwork.ifBlank { v.cover }
+            // 音乐模式判定兜底：播放结果声明音频 MIME 或地址是音频后缀（站源 genre=music 由 video.isMusic 负责）
+            audioOnlySource = source.format.startsWith("audio/", ignoreCase = true) ||
+                looksLikeAudioUrl(source.url)
+            // 歌词：优先站点下发的 lyric/lyrics，其次名称像歌词的 subs
+            lyricUrl = source.lyric.ifBlank { lyricFromSubs(source.subs) }
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.d(
+                    "PlayerScreen",
+                    "parseEffect source artwork=${source.artwork} cover=${v.cover} format=${source.format} " +
+                        "url=${source.url} lyric=${lyricUrl.take(100)} audioOnly=$audioOnlySource",
+                )
+            }
             // 站源下发的可跳过片段（fongmi Result.skips）：
             // 片头 → 换算成既有的 openingMs（比手动标记的准，且写回历史下次直接生效）
             // 片尾 → 记下绝对起点，等播放器报出总时长后换算成 endingMs（见下方 effect）
@@ -1173,8 +1253,18 @@ fun PlayerScreen(
             Players.setSkipSegments(jarSkips)
         } catch (t: Throwable) {
             if (t is kotlinx.coroutines.CancellationException) {
-                // 本轮解析被新一轮请求取消：放掉去重标记，让新请求能正常发起
-                if (activeParseKey == parseKey) activeParseKey = ""
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.w(
+                        "PlayerScreen",
+                        "parseEffect cancelled key=$parseKey now: init=$initialized hist=$historyLoaded vid=${video?.id} ep=$episodeIndex flag=$lineFlag q=$qualityRequest n=$refreshNonce activeKey=$activeParseKey",
+                        t,
+                    )
+                }
+                // 本轮解析被新一轮请求取消：只清理仍属于本轮的去重标记，避免迟到的取消把新轮标记清掉
+                if (activeParseJob === thisParseJob) {
+                    activeParseKey = ""
+                    activeParseJob = null
+                }
                 throw t
             }
             android.util.Log.e("PlayerScreen", "resolve/play fail: ${v.id} ep=$episodeIndex", t)
@@ -1622,8 +1712,10 @@ fun PlayerScreen(
     }
 
     // 连播：一集播完（STATE_ENDED）后自动进下一集；关掉则停在最后一帧等手动切
+    // 音乐模式不在这里切：由音乐播放器自己的播放模式（顺序/列表/单曲）处理
     LaunchedEffect(playerState.ended, savedAutoNext, episodeIndex) {
         if (!playerState.ended || !savedAutoNext) return@LaunchedEffect
+        if (video?.isMusic == true || audioOnlySource) return@LaunchedEffect
         if (episodeIndex >= lineEpisodes.size - 1) return@LaunchedEffect
         delay(AUTO_NEXT_DELAY_MS)
         // 停顿期间用户可能手动切集/关连播/退出，结束态已变就放弃
@@ -1918,6 +2010,36 @@ fun PlayerScreen(
     // 只在原布局上让视频铺满、隐藏全部覆盖层与信息流（对齐 fongmi 行为）
 
     val current = video
+    // 音乐播放器模式：站源声明 genre=music，或播放结果是纯音频（format 音频 / 音频后缀地址）
+    val musicMode = current != null && (current.isMusic || audioOnlySource || entryMusicHint)
+    val musicPlayMode = MusicPlayMode.of(savedMusicPlayMode)
+
+    // 音乐收藏状态同步
+    LaunchedEffect(musicMode, current?.id) {
+        val v = current
+        if (musicMode && v != null) {
+            musicCollected = runCatching { container.favoriteDao.isFavorite(v.id) }.getOrDefault(false)
+        }
+    }
+
+    // 音乐播完按播放模式处理（对齐 CatTV MusicPlayerViewModel.songCompletedAction）：
+    // 单曲循环重播 / 列表循环下一首（到底回第一首）/ 顺序播放下一首（到尾停）
+    LaunchedEffect(musicMode, playerState.ended, musicPlayMode, episodeIndex, lineEpisodes.size) {
+        if (!musicMode || !playerState.ended) return@LaunchedEffect
+        delay(300L)
+        when (musicPlayMode) {
+            MusicPlayMode.SINGLE -> {
+                PlaybackAction.dispatch(PlaybackIntent.SeekTo(0L))
+                Players.onResume()
+            }
+            MusicPlayMode.LIST -> if (lineEpisodes.isNotEmpty()) {
+                requestEpisodeChange((episodeIndex + 1) % lineEpisodes.size)
+            }
+            MusicPlayMode.ORDER -> if (episodeIndex < lineEpisodes.size - 1) {
+                requestEpisodeChange(episodeIndex + 1)
+            }
+        }
+    }
 
     // video 加载中 → 黑底转圈过渡页（LaunchedEffect 是异步的，初始帧 video 必为 null，
     // 不能立即渲染错误页，否则加载期间会闪错误页）
@@ -1925,6 +2047,37 @@ fun PlayerScreen(
         // PiP 理论上只在播放中（current 非空）进入；极端时序下给纯黑兜底，
         // 避免空数据把错误页/信息流投进画中画
         if (inPip || !initialized) {
+            // 音乐站源直达：首帧直接给音乐播放器界面（浅色底 + 占位封面 + 加载转圈），
+            // 不渲染视频播放详情页骨架，避免先闪一帧视频详情页再跳到音乐播放器
+            if (!inPip && entryMusicHint) {
+                val entryVideo = entryMusicCache?.video
+                MusicPlayerScreen(
+                    title = entryVideo?.title?.ifBlank { titleHint }.orEmpty().ifBlank { "正在加载…" },
+                    subtitle = "",
+                    sourceName = entryVideo?.sourceName.orEmpty(),
+                    artwork = entryVideo?.cover.orEmpty(),
+                    lyrics = emptyList(),
+                    playing = false,
+                    buffering = true,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    playMode = musicPlayMode,
+                    collected = musicCollected,
+                    queue = emptyList(),
+                    queueIndex = 0,
+                    onBack = { handleBack() },
+                    onTogglePlay = {},
+                    onPrevious = {},
+                    onNext = {},
+                    onSeek = {},
+                    onSelectQueue = {},
+                    onCyclePlayMode = {},
+                    onToggleCollect = {},
+                    onCast = {},
+                    onTimer = {},
+                )
+                return
+            }
             if (landLayout) {
                 // 横版档位（平板，含平板竖屏）/ 转屏挂起期：沿用原来的整屏黑兜底
                 Box(
@@ -2445,6 +2598,73 @@ fun PlayerScreen(
         when {
         // 画中画（含退出过渡）：只保留最底层视频，不挂任何覆盖层/信息流
         inPip || pipExitHold -> Unit
+        // 音乐/纯音频：独立音乐播放器界面（移植自 CatTV MusicPlayerScreen）
+        musicMode -> {
+            val v = current
+            val episodeTitle = lineEpisodes.getOrNull(episodeIndex)?.title?.trim().orEmpty()
+            // 副标题：当前曲目名（与详情标题不同才显示），否则用演员行里的歌手名（去掉「专辑：xxx」）
+            val subtitle = episodeTitle.takeIf { it.isNotEmpty() && it != v?.title }
+                ?: buildClickableText(v?.actor.orEmpty().trim()).substringBefore("专辑").trim()
+            MusicPlayerHost(
+                title = v?.title.orEmpty(),
+                subtitle = subtitle,
+                sourceName = v?.sourceName.orEmpty(),
+                artwork = artworkUrl.ifBlank { v?.cover.orEmpty() },
+                lyrics = lyricLines,
+                playMode = musicPlayMode,
+                collected = musicCollected,
+                queue = lineEpisodes.mapIndexed { index, ep ->
+                    ep.title.trim().ifEmpty { "第 ${index + 1} 首" }
+                },
+                queueIndex = episodeIndex,
+                onBack = { handleBack() },
+                onTogglePlay = { PlaybackAction.dispatch(PlaybackIntent.TogglePlayPause) },
+                onPrevious = { if (episodeIndex > 0) requestEpisodeChange(episodeIndex - 1) },
+                onNext = { if (episodeIndex < lineEpisodes.size - 1) requestEpisodeChange(episodeIndex + 1) },
+                onSeek = { ms -> PlaybackAction.dispatch(PlaybackIntent.SeekTo(ms)) },
+                onSelectQueue = requestEpisodeChange,
+                onCyclePlayMode = { settings.setMusicPlayMode(musicPlayMode.toggled().name) },
+                onToggleCollect = {
+                    val newFav = !musicCollected
+                    musicCollected = newFav
+                    if (v != null) {
+                        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                            if (newFav) {
+                                val cached = Players.cachedVideo
+                                val favSiteKey = cached?.siteKey ?: ""
+                                val favSiteName = v.sourceName.ifBlank {
+                                    com.ican.tvplay.ui.components.siteShortName(
+                                        cached?.site?.name.orEmpty(),
+                                        favSiteKey,
+                                    )
+                                }
+                                val episodeCount = com.ican.tvplay.data.EpisodeNumber.latest(v)
+                                val now = System.currentTimeMillis()
+                                container.favoriteDao.upsert(
+                                    FavoriteEntity(
+                                        videoId = v.id,
+                                        title = v.title,
+                                        cover = v.cover,
+                                        categoryName = v.categoryName,
+                                        addedAt = now,
+                                        sourceKey = favSiteKey,
+                                        sourceName = favSiteName,
+                                        episodeCount = episodeCount,
+                                        ackEpisodeCount = episodeCount,
+                                        lastUpdatedAt = 0L,
+                                        lastCheckedAt = now,
+                                        configUrl = container.settingsRepository.configUrl.value,
+                                    ),
+                                )
+                            } else {
+                                container.favoriteDao.delete(v.id)
+                            }
+                        }
+                    }
+                },
+                onCast = castEntry,
+            )
+        }
         renderFullscreen -> {
         FullscreenPlayLayout(
             current = current,
@@ -2877,15 +3097,18 @@ private fun DetailInfoColumn(
             metaTopPadding = Spacing.videoTitleToMetaGap,
         )
 
-        // 简介紧跟信息行下方（无「简介」标题，默认 2 行、点击展开/收起）
-        Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
-        DescriptionSection(
-            v = v,
-            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
-        )
+        // 简介紧跟信息行下方（无「简介」标题，默认 2 行、点击展开/收起）；
+        // 站源没给简介、或简介只是重复了标题/专辑名（音乐站源）时整块连同上下间距一起隐藏
+        if (visibleDescription(v).isNotEmpty()) {
+            Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
+            DescriptionSection(
+                v = v,
+                modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+            )
 
-        // 简介 → 线路：统一走板块主间距（选项→下一个标题 16dp）
-        Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
+            // 简介 → 线路：统一走板块主间距（选项→下一个标题 16dp）
+            Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
+        }
 
         // 线路（标题↔chips 的次间距在组件内部）
         LineSection(
@@ -3459,6 +3682,14 @@ private fun PreviewPlayerArea(
     }
 }
 
+/** fongmi Sniffer.CLICKER：`[a=cr:{...}/]显示名[/a]` → 显示名（去首尾空白），其它文本原样保留 */
+private val ClickerRegex = Regex("""\[a=cr:(\{.*?\})\/](.*?)\[\/a]""")
+
+private fun buildClickableText(text: String): String {
+    if (!text.contains("[a=cr:")) return text
+    return ClickerRegex.replace(text) { it.groupValues[2].trim() }
+}
+
 /**
  * 影片基础信息区块（竖屏信息流 / 横屏右侧信息列共用）：
  * 标题+收藏，下方两行——第一行只有站源；第二行 年份 · 地区 · 类型 · 更新至第X集。
@@ -3553,11 +3784,12 @@ private fun VideoMetaSection(
         }.takeIf { it.isNotEmpty() }
         val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
         // 导演：对齐 fongmi Vod.getDirector() 原样 trim，不拆分/不重排（音乐站把「专辑」放在这个字段，
-        // 专辑名常含 / 、空格等分隔符，按分隔符拆开会把专辑名切碎）
-        val directorText = v.director.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
+        // 专辑名常含 / 、空格等分隔符，按分隔符拆开会把专辑名切碎）；
+        // Clicker 标记按 fm Sniffer.buildClickable 解析成显示名（[a=cr:{...}/]文夫[/a] → 文夫）
+        val directorText = buildClickableText(v.director.trim()).trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
         // 演员不做任何拆分/改标点：站源怎么写就怎么显示（源里常用空格或逗号混排，
-        // 强行统一分隔符反而会把名字切碎），只去掉首尾空白和「未知/无」这种空值
-        val actorText = v.actor.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
+        // 强行统一分隔符反而会把名字切碎）；Clicker 标记同样解析成显示名
+        val actorText = buildClickableText(v.actor.trim()).trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
         // 站源不再单独占行，收进「年份·地区·类型」这一行并排在第一位
         val detailItems = buildList {
             sourceText?.let { add(it) }
@@ -4258,6 +4490,26 @@ private fun cleanDescription(raw: String): String {
     return text.replace(Regex("^免费分享[\\s\\u3000]*"), "").trim()
 }
 
+/**
+ * 简介是否值得单独展示（整块显隐与正文共用同一判定）。
+ *
+ * 音乐站源（酷狗等 jar）会把「专辑名」塞进 vod_content，而同一张专辑名已经作为
+ * 「专辑：xxx」跟在演员行里展示（如演员：JMSN 专辑：Love Me，vod_content=Love Me）；
+ * 有些源干脆把片名塞进 vod_content。这两类都是已有信息的重复，不再作为「简介」重复一行。
+ * 只有简介为空或与标题/专辑名重复时才隐藏，正常影视简介不受影响。
+ */
+private fun visibleDescription(v: Video): String {
+    val text = cleanDescription(v.description)
+    if (text.isEmpty()) return ""
+    if (text == v.title.trim()) return ""
+    val actorText = buildClickableText(v.actor.trim())
+    val directorText = buildClickableText(v.director.trim())
+    val albumMarkers = listOf("专辑：$text", "专辑:$text")
+    val duplicated = albumMarkers.any { actorText.contains(it) || directorText.contains(it) } ||
+        actorText.trim() == text || directorText.trim() == text
+    return if (duplicated) "" else text
+}
+
 /** 退出全屏/离开播放页后恢复屏幕方向：统一由播放页宿主 Activity 决定 */
 private fun Activity?.restoreDefaultOrientation() {
     (this as? PlayerHost)?.restoreDefaultOrientation()
@@ -4278,11 +4530,15 @@ private fun DescriptionSection(
     collapsedLines: Int = 3,
     expandedMaxLines: Int? = null,
 ) {
+    val descriptionText = visibleDescription(v)
+    // 对齐 fongmi setText(mBinding.content)：vod_content 为空时整块「简介」隐藏，
+    // 不展示「暂无简介」占位（音乐站源详情不返回简介，FM 上就只剩标题/演员/选集）
+    if (descriptionText.isEmpty()) return
     var expanded by remember(v.id) { mutableStateOf(false) }
     // 收起态是否真的溢出：没溢出的短简介不接管点击
     var overflows by remember(v.id) { mutableStateOf(false) }
     Text(
-        text = cleanDescription(v.description).ifBlank { "暂无简介" },
+        text = descriptionText,
         style = MaterialTheme.typography.bodyMedium,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         maxLines = if (expanded) (expandedMaxLines ?: Int.MAX_VALUE) else collapsedLines,

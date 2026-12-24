@@ -288,7 +288,14 @@ private fun handlePlayClick(
     onPlay: (String, Int, String, Boolean) -> Unit,
 ) {
     val entry = vm.siteEntry(siteKey) ?: return
-    Players.cacheVideo(video, siteKey, entry.site, entry.jarSpec)
+    Players.cacheVideo(
+        video.copy(
+            isMusic = video.isMusic || entry.site.genre.equals("music", ignoreCase = true),
+        ),
+        siteKey,
+        entry.site,
+        entry.jarSpec,
+    )
     // 与 fongmi 一致：搜索页绝不在卡片上直接调 spider 的 detailContent。
     // 网盘类 jar（如 BpanSo/Pan）在详情失败时会反射取「当前栈顶 Activity」并 finish()，
     // 搜索页调一次 + 播放页再调一次会连关两个 Activity（播放页关掉后栈顶变成本页宿主

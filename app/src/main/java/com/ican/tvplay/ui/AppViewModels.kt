@@ -172,6 +172,8 @@ class HomeViewModel(container: AppContainer) : ViewModel() {
                 sourceName = com.ican.tvplay.ui.components.siteShortName(
                     loaded.site.name, loaded.site.key,
                 ),
+                // 音乐站源在点击瞬间就带上标记：播放页首帧直接进音乐播放器，不闪视频详情页
+                isMusic = video.isMusic || loaded.site.genre.equals("music", ignoreCase = true),
             ),
             siteKey = loaded.site.key,
             site = loaded.site,
@@ -672,6 +674,7 @@ class CollectionViewModel(container: AppContainer) : ViewModel() {
                 playFrom = "",
                 playSources = emptyList(),
                 sourceName = sourceName,
+                isMusic = site.genre.equals("music", ignoreCase = true),
             )
             PreparedFavoritePlay(video, site.key, site, jarSpec, firstFlag = lineFlag)
         }
