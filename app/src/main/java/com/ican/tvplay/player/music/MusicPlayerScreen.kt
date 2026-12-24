@@ -3,6 +3,8 @@ package com.ican.tvplay.player.music
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -253,6 +256,11 @@ fun MusicPlayerScreen(
     }
     val waveSeed = remember(title, sourceName) { (title + "|" + sourceName).hashCode() }
     val miuixColors = appMiuixColors(0, dark)
+    val lyricsAlpha by animateFloatAsState(
+        targetValue = if (lyrics.isNotEmpty()) 1f else 0f,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "musicLyricsFade",
+    )
 
     MiuixTheme(colors = miuixColors) {
         Box(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
@@ -286,17 +294,24 @@ fun MusicPlayerScreen(
                     )
                 }
 
-                if (lyrics.isNotEmpty()) {
-                    MusicLyrics(
-                        lines = lyrics,
-                        positionMs = positionMs,
-                        onSeekLine = onSeek,
-                        scheme = scheme,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp),
-                    )
+                // 歌词区常驻占位并渐显，避免歌词到达时封面区和控制栏上下跳动
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .alpha(lyricsAlpha),
+                ) {
+                    if (lyrics.isNotEmpty()) {
+                        MusicLyrics(
+                            lines = lyrics,
+                            positionMs = positionMs,
+                            onSeekLine = onSeek,
+                            scheme = scheme,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 24.dp),
+                        )
+                    }
                 }
 
                 MusicWaveProgress(
@@ -778,27 +793,33 @@ private fun MusicCover(
     side: Dp,
     scheme: MusicScheme,
 ) {
+    // 海报加载完成才渐显；未加载/无海报时封面区域保持空白，不显示占位图
+    var artworkLoaded by remember(artworkModel) { mutableStateOf(false) }
+    val artworkAlpha by animateFloatAsState(
+        targetValue = if (artworkModel != null && artworkLoaded) 1f else 0f,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "musicArtworkFade",
+    )
     Box(
-        modifier = Modifier
-            .size(side)
-            .clip(RoundedCornerShape(16.dp))
-            .background(scheme.surfaceContainerHigh),
+        modifier = Modifier.size(side),
         contentAlignment = Alignment.Center,
     ) {
         if (artworkModel != null) {
-            AsyncImage(
-                model = artworkModel,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                painter = painterResource(R.drawable.ic_music_note),
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(72.dp),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(artworkAlpha)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceContainerHigh),
+            ) {
+                AsyncImage(
+                    model = artworkModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { artworkLoaded = true },
+                )
+            }
         }
     }
 }
@@ -1080,6 +1101,9 @@ private fun MusicTipOverlay(
         }
     }
 }
+
+/** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
+private const val MUSIC_CONTENT_FADE_MS = 200
 
 private val TWO_PI = (2f * PI).toFloat()
 
