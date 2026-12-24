@@ -565,7 +565,7 @@ private fun MusicTopBar(
             .padding(horizontal = 12.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MiuixBackButton(onClick = onBack)
+        MiuixBackButton(onClick = onBack, showBackground = false)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -601,9 +601,7 @@ private fun MusicTopBar(
                     shape = CircleShape,
                     focusedScale = 1.1f,
                     glow = false,
-                )
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
