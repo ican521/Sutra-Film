@@ -45,6 +45,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -83,10 +84,13 @@ import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.appMiuixColors
 import com.ican.tvplay.util.posterModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
@@ -162,6 +166,15 @@ fun MusicPlayerHost(
     val playerState by Players.state.collectAsStateWithLifecycle()
     val progress by Players.progress.collectAsStateWithLifecycle()
     val timerDeadline by MusicTimerState.deadline.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    // 用户拖动进度条 seek 引起的缓冲不显示播放按钮转圈，等 seek 完成恢复就绪后再清除
+    var suppressSeekBuffering by remember { mutableStateOf(false) }
+    var seekFeedbackJob by remember { mutableStateOf<Job?>(null) }
+    LaunchedEffect(queueIndex) {
+        seekFeedbackJob?.cancel()
+        seekFeedbackJob = null
+        suppressSeekBuffering = false
+    }
     LaunchedEffect(timerDeadline) {
         if (timerDeadline <= 0L) return@LaunchedEffect
         while (true) {
@@ -181,7 +194,7 @@ fun MusicPlayerHost(
         artwork = artwork,
         lyrics = lyrics,
         playing = playerState.playing,
-        buffering = (loading || playerState.buffering) && !playerState.playing,
+        buffering = (loading || (playerState.buffering && !suppressSeekBuffering)) && !playerState.playing,
         positionMs = progress.positionMs,
         durationMs = progress.durationMs,
         playMode = playMode,
@@ -194,7 +207,19 @@ fun MusicPlayerHost(
         onTogglePlay = onTogglePlay,
         onPrevious = onPrevious,
         onNext = onNext,
-        onSeek = onSeek,
+        onSeek = { ms ->
+            onSeek(ms)
+            seekFeedbackJob?.cancel()
+            suppressSeekBuffering = true
+            seekFeedbackJob = scope.launch {
+                // 给播放器留出进入 seek 缓冲的时间，再等其恢复就绪后去掉抑制
+                delay(150L)
+                kotlinx.coroutines.withTimeoutOrNull(4_000L) {
+                    Players.state.first { !it.buffering && it.ready }
+                }
+                suppressSeekBuffering = false
+            }
+        },
         onSelectQueue = onSelectQueue,
         onCyclePlayMode = onCyclePlayMode,
         onToggleCollect = onToggleCollect,
