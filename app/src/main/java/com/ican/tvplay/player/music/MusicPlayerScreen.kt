@@ -912,10 +912,39 @@ private fun MusicWaveProgress(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    // 松手/点击后的目标位置：进度回调追上之前继续显示目标点，避免先闪回旧位置再跳过去
+    var pendingSeekFraction by remember { mutableStateOf<Float?>(null) }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val amplitudes = remember { WaveAmplitudeCache() }
     val duration = durationMs.coerceAtLeast(1L)
-    val fraction = if (dragging) dragFraction else (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    val fraction = when {
+        dragging -> dragFraction
+        pendingSeekFraction != null -> pendingSeekFraction ?: 0f
+        else -> (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+    }
+    val displayPositionMs = when {
+        dragging -> (dragFraction * durationMs).toLong()
+        pendingSeekFraction != null -> ((pendingSeekFraction ?: 0f) * durationMs).toLong()
+        else -> positionMs
+    }
+    LaunchedEffect(pendingSeekFraction, positionMs, durationMs) {
+        val pending = pendingSeekFraction ?: return@LaunchedEffect
+        if (durationMs <= 0) {
+            pendingSeekFraction = null
+            return@LaunchedEffect
+        }
+        val target = (pending * durationMs).toLong()
+        // 播放进度追上 seek 目标（允许少量误差）后交还给真实进度
+        if (kotlin.math.abs(positionMs - target) <= 600L) {
+            pendingSeekFraction = null
+        }
+    }
+    LaunchedEffect(pendingSeekFraction) {
+        val pending = pendingSeekFraction ?: return@LaunchedEffect
+        // 极端情况下 seek 未生效也不能一直钉在目标点
+        delay(2_500L)
+        if (pendingSeekFraction == pending) pendingSeekFraction = null
+    }
 
     val phaseState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(playing) {
@@ -953,6 +982,7 @@ private fun MusicWaveProgress(
                     detectTapGestures { offset ->
                         if (durationMs > 0) {
                             val target = (offset.x / size.width).coerceIn(0f, 1f)
+                            pendingSeekFraction = target
                             onSeek((target * durationMs).toLong())
                         }
                     }
@@ -963,12 +993,17 @@ private fun MusicWaveProgress(
                         dragFraction = (dragFraction + delta / widthPx).coerceIn(0f, 1f)
                     },
                     onDragStarted = { offset ->
+                        pendingSeekFraction = null
                         dragging = true
                         dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
                     },
                     onDragStopped = {
+                        val targetFraction = dragFraction
                         dragging = false
-                        if (durationMs > 0) onSeek((dragFraction * durationMs).toLong())
+                        if (durationMs > 0) {
+                            pendingSeekFraction = targetFraction
+                            onSeek((targetFraction * durationMs).toLong())
+                        }
                     },
                 ),
         ) {
@@ -1004,7 +1039,7 @@ private fun MusicWaveProgress(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = formatDuration(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
+                text = formatDuration(displayPositionMs),
                 fontSize = 12.sp,
                 color = scheme.onSurfaceVariant,
             )
