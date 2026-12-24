@@ -169,11 +169,14 @@ fun MusicPlayerHost(
     val scope = rememberCoroutineScope()
     // 用户拖动进度条 seek 引起的缓冲不显示播放按钮转圈，等 seek 完成恢复就绪后再清除
     var suppressSeekBuffering by remember { mutableStateOf(false) }
+    // seek 前是否正在播放：缓冲瞬间 isPlaying 会短暂变 false，UI 保持播放态不动，不显示暂停
+    var wasPlayingOnSeek by remember { mutableStateOf(false) }
     var seekFeedbackJob by remember { mutableStateOf<Job?>(null) }
     LaunchedEffect(queueIndex) {
         seekFeedbackJob?.cancel()
         seekFeedbackJob = null
         suppressSeekBuffering = false
+        wasPlayingOnSeek = false
     }
     LaunchedEffect(timerDeadline) {
         if (timerDeadline <= 0L) return@LaunchedEffect
@@ -193,7 +196,7 @@ fun MusicPlayerHost(
         sourceName = sourceName,
         artwork = artwork,
         lyrics = lyrics,
-        playing = playerState.playing,
+        playing = playerState.playing || (suppressSeekBuffering && wasPlayingOnSeek),
         // 拖动 seek 期间 ready 会被缓冲态冲掉而误判为 loading，这里统一抑制整段转圈
         buffering = !suppressSeekBuffering &&
             (loading || playerState.buffering) && !playerState.playing,
@@ -210,9 +213,10 @@ fun MusicPlayerHost(
         onPrevious = onPrevious,
         onNext = onNext,
         onSeek = { ms ->
+            wasPlayingOnSeek = playerState.playing
+            suppressSeekBuffering = true
             onSeek(ms)
             seekFeedbackJob?.cancel()
-            suppressSeekBuffering = true
             seekFeedbackJob = scope.launch {
                 // 给播放器留出进入 seek 缓冲的时间，再等其恢复就绪后去掉抑制
                 delay(150L)
