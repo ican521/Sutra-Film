@@ -2056,7 +2056,7 @@ fun PlayerScreen(
                     title = entryVideo?.title?.ifBlank { titleHint }.orEmpty().ifBlank { "正在加载…" },
                     subtitle = "",
                     sourceName = entryVideo?.sourceName.orEmpty(),
-                    artwork = entryVideo?.cover.orEmpty(),
+                    artwork = "",
                     lyrics = emptyList(),
                     playing = false,
                     buffering = true,
@@ -2610,7 +2610,9 @@ fun PlayerScreen(
                 title = v?.title.orEmpty(),
                 subtitle = subtitle,
                 sourceName = v?.sourceName.orEmpty(),
-                artwork = artworkUrl.ifBlank { v?.cover.orEmpty() },
+                // 海报只等播放解析完成后下发的真实 artwork（无 artwork 时为详情页封面），
+                // 不用入口缓存的卡片封面占位，避免先闪一下卡片封面再换成正式海报
+                artwork = artworkUrl,
                 lyrics = lyricLines,
                 playMode = musicPlayMode,
                 collected = musicCollected,
