@@ -531,3 +531,4 @@
   - 歌词：`SpiderManager.dataToLyricUri` 必须把 `data` 当 UTF-8 原文再做 Base64（对齐 CatTV `PlaybackFetch.getSubtitleUrl`），不能再把原文直接拼进 `data:text/plain;base64,`；`MusicLrc.decode` 用 `UniversalDetector` + BOM 检测编码；不再用无时间标签的纯文本兜底，避免二进制乱码被当歌词展示。
   - 后续对齐（2026-12-24）：顶部中间改显示歌名 + 副标题（不再显示站源名，封面下方不再重复标题）；底部动作条收藏由五角星改为项目现有爱心 `AppIcons.Favorite/FavoriteBorder`，激活色用 BrandPink；底部胶囊外底 `#F5F3FB`、分段 `#FBF7FF`、图标纯黑；右上角定时关闭弹窗改用项目统一 `MiuixBottomSheetDialog` + miuix TextField/TextButton 风格。
   - 顶/底栏重排（2026-12-24）：右上角改为收藏爱心（24dp、与左上返回箭头视觉一致，激活 BrandPink）；底栏四位固定为「播放顺序（点击仅切图标/模式，不做整格高亮）→ 定时关闭（`ic_music_timer` 时钟图标）→ 播放列表 → 更多设置（横向三点 `ic_music_more`）」；投屏移入三点设置弹窗，弹窗另有独立歌词字号 `musicLyricScale`（0.7x–1.8x，0.1 步进，仅缩放音乐页歌词 16sp/14sp，不改视频字幕）。
+  - 切歌过渡（2026-12-24）：切上一首/下一首时封面与歌词共用同一个 `contentAlpha`，旧内容一起 200ms 渐隐；等新歌海报加载完成且新歌词到达（无歌词时等缓冲结束并延时兜底）后，新封面+新歌词再共用同一透明度一起 200ms 渐显。

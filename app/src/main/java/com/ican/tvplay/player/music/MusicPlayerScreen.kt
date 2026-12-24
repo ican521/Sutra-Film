@@ -299,11 +299,52 @@ fun MusicPlayerScreen(
     }
     val waveSeed = remember(title, sourceName) { (title + "|" + sourceName).hashCode() }
     val miuixColors = appMiuixColors(0, dark)
-    val lyricsAlpha by animateFloatAsState(
-        targetValue = if (lyrics.isNotEmpty()) 1f else 0f,
+
+    // 切歌时封面与歌词共用一个透明度：先一起渐隐旧内容，等新歌海报与歌词就绪后再一起渐显
+    val trackKey = remember(title, subtitle, queueIndex) { "$title|$subtitle|$queueIndex" }
+    var shownTrackKey by remember { mutableStateOf("") }
+    var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var preparedTrackKey by remember { mutableStateOf("") }
+    var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var fadeOutDoneKey by remember { mutableStateOf("") }
+    var lyricsFallback by remember { mutableStateOf(false) }
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (shownTrackKey == trackKey) 1f else 0f,
         animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "musicLyricsFade",
+        label = "musicContentFade",
     )
+
+    LaunchedEffect(trackKey) {
+        fadeOutDoneKey = ""
+        preparedTrackKey = ""
+        lyricsFallback = false
+        delay(MUSIC_CONTENT_FADE_MS.toLong())
+        fadeOutDoneKey = trackKey
+    }
+    LaunchedEffect(trackKey) {
+        lyricsFallback = false
+        // 纯音乐/无歌词歌曲兜底：等不到歌词时也允许封面单独显示
+        delay((MUSIC_CONTENT_FADE_MS + 1800).toLong())
+        lyricsFallback = true
+    }
+    // 旧内容渐隐完成后，确认新歌数据到位，再把新封面和歌词一起提交到渐显队列
+    LaunchedEffect(trackKey, fadeOutDoneKey, lyrics, lyricsFallback, artworkModel, buffering) {
+        if (fadeOutDoneKey != trackKey) return@LaunchedEffect
+        if (preparedTrackKey == trackKey || shownTrackKey == trackKey) return@LaunchedEffect
+        val freshLyrics = lyrics.isNotEmpty() && lyrics !== shownLyrics
+        val fallbackReady = lyricsFallback && !buffering
+        if (!freshLyrics && !fallbackReady) return@LaunchedEffect
+        shownLyrics = lyrics
+        shownArtworkModel = artworkModel
+        preparedTrackKey = trackKey
+    }
+    val shownArtworkReady = shownArtworkModel == null || loadedArtworkModel == shownArtworkModel
+    LaunchedEffect(trackKey, preparedTrackKey, shownArtworkReady) {
+        if (preparedTrackKey == trackKey && shownArtworkReady && shownTrackKey != trackKey) {
+            shownTrackKey = trackKey
+        }
+    }
 
     MiuixTheme(colors = miuixColors) {
         Box(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
@@ -330,23 +371,26 @@ fun MusicPlayerScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     val side = minOf(maxWidth * 0.88f, maxHeight)
-                    MusicCover(
-                        artworkModel = artworkModel,
-                        side = side,
-                        scheme = scheme,
-                    )
+                    Box(modifier = Modifier.alpha(contentAlpha)) {
+                        MusicCover(
+                            artworkModel = shownArtworkModel,
+                            side = side,
+                            scheme = scheme,
+                            onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
+                        )
+                    }
                 }
 
-                // 歌词区常驻占位并渐显，避免歌词到达时封面区和控制栏上下跳动
+                // 歌词区常驻占位并随封面共用同一透明度，避免切歌时一个先消失/一个后出现
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .alpha(lyricsAlpha),
+                        .alpha(contentAlpha),
                 ) {
-                    if (lyrics.isNotEmpty()) {
+                    if (shownLyrics.isNotEmpty()) {
                         MusicLyrics(
-                            lines = lyrics,
+                            lines = shownLyrics,
                             positionMs = positionMs,
                             lyricScale = lyricScale,
                             onSeekLine = onSeek,
@@ -936,14 +980,9 @@ private fun MusicCover(
     artworkModel: Any?,
     side: Dp,
     scheme: MusicScheme,
+    onArtworkLoaded: () -> Unit,
 ) {
-    // 海报加载完成才渐显；未加载/无海报时封面区域保持空白，不显示占位图
-    var artworkLoaded by remember(artworkModel) { mutableStateOf(false) }
-    val artworkAlpha by animateFloatAsState(
-        targetValue = if (artworkModel != null && artworkLoaded) 1f else 0f,
-        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "musicArtworkFade",
-    )
+    // 海报加载完成后由外层统一渐显；未加载/无海报时封面区域保持空白，不显示占位图
     Box(
         modifier = Modifier.size(side),
         contentAlignment = Alignment.Center,
@@ -952,7 +991,6 @@ private fun MusicCover(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .alpha(artworkAlpha)
                     .clip(RoundedCornerShape(16.dp))
                     .background(scheme.surfaceContainerHigh),
             ) {
@@ -961,7 +999,8 @@ private fun MusicCover(
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
-                    onSuccess = { artworkLoaded = true },
+                    onSuccess = { onArtworkLoaded() },
+                    onError = { onArtworkLoaded() },
                 )
             }
         }
