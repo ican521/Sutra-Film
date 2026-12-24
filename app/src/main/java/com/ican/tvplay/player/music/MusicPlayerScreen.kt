@@ -144,6 +144,8 @@ fun MusicPlayerHost(
     artwork: String,
     lyrics: List<LyricLine>,
     playMode: MusicPlayMode,
+    /** 音乐数据/播放地址仍在加载（尚未 ready）：播放按钮显示加载转圈，数据就绪后停止 */
+    loading: Boolean = false,
     collected: Boolean,
     queue: List<String>,
     queueIndex: Int,
@@ -179,7 +181,7 @@ fun MusicPlayerHost(
         artwork = artwork,
         lyrics = lyrics,
         playing = playerState.playing,
-        buffering = playerState.buffering && !playerState.playing,
+        buffering = (loading || playerState.buffering) && !playerState.playing,
         positionMs = progress.positionMs,
         durationMs = progress.durationMs,
         playMode = playMode,

@@ -2615,6 +2615,8 @@ fun PlayerScreen(
                 artwork = artworkUrl,
                 lyrics = lyricLines,
                 playMode = musicPlayMode,
+                // 数据加载阶段（详情/播放地址未就绪）播放按钮转圈，ready 后停止
+                loading = !playerState.ready && playerState.error == null,
                 collected = musicCollected,
                 queue = lineEpisodes.mapIndexed { index, ep ->
                     ep.title.trim().ifEmpty { "第 ${index + 1} 首" }
