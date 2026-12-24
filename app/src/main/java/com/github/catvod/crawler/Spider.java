@@ -16,7 +16,7 @@ import java.util.Map;
 import okhttp3.Dns;
 import okhttp3.OkHttpClient;
 
-public abstract class Spider {
+public abstract class Spider implements AutoCloseable {
 
     public String siteKey;
 
@@ -32,6 +32,21 @@ public abstract class Spider {
 
     public static OkHttpClient client() {
         return OkHttp.client();
+    }
+
+    /** 对齐 fongmi Spider.getActivity()（宿主未注入时返回 null） */
+    public android.app.Activity getActivity() {
+        return com.github.catvod.Runtime.activity();
+    }
+
+    /** aowu 系 jar 编译期 catvod SDK 把 proxy 拆成 proxyLocal/proxy 两个入口，补上兜底 */
+    public Object[] proxyLocal(Map<String, String> params) throws Exception {
+        return proxy(params);
+    }
+
+    @Override
+    public void close() {
+        destroy();
     }
 
     // ---------------- 本地代理地址（对齐 fongmi Spider） ----------------

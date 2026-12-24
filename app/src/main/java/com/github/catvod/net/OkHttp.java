@@ -71,6 +71,7 @@ public class OkHttp {
     }
 
     public static String string(String url) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) trace("OkHttp.string1 url=" + url);
         if (!url.startsWith("http")) return "";
         try (Response res = newCall(url).execute()) {
             return res.body().string();
@@ -81,6 +82,7 @@ public class OkHttp {
     }
 
     public static String string(String url, Map<String, String> headers) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) trace("OkHttp.string2 url=" + url + " headers=" + headers);
         if (!url.startsWith("http")) return "";
         try (Response res = newCall(url, headers).execute()) {
             return res.body().string();
@@ -88,6 +90,16 @@ public class OkHttp {
             e.printStackTrace();
             return "";
         }
+    }
+
+    private static void trace(String msg) {
+        StringBuilder sb = new StringBuilder(msg).append(" | stack=");
+        StackTraceElement[] st = new Throwable().getStackTrace();
+        for (int i = 0; i < Math.min(st.length, 10); i++) {
+            sb.append(" <- ").append(st[i].toString());
+            if (sb.length() > 1400) break;
+        }
+        android.util.Log.d("CatvodTrace", sb.toString());
     }
 
     public static Call newCall(String url) {
@@ -159,7 +171,7 @@ public class OkHttp {
         // 跳转必须跟随：fongmi 的 client 虽然是 followRedirects(false)，但它挂了 ProxyRedirectInterceptor
         // 自己逐跳重发 30x（最多 20 跳）。我们没移植那个拦截器，所以直接交给 OkHttp 跟随；
         // 否则蜘蛛拿 301/302 的空响应体去解析，就会出现「jar 调通了但列表永远空」。
-        return new OkHttpClient.Builder()
+        OkHttpClient.Builder builder = new OkHttpClient.Builder()
             .connectTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
             .readTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
             .writeTimeout(TIMEOUT, TimeUnit.MILLISECONDS)
@@ -170,6 +182,54 @@ public class OkHttp {
             .followSslRedirects(true)
             .addInterceptor(new QuarkTraceInterceptor())
             .addNetworkInterceptor(new ResponseFixInterceptor());
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            builder.addInterceptor(new NetStartTrace());
+            builder.eventListener(new NetFailTrace());
+        }
+        return builder;
+    }
+
+    /** 临时诊断：打印蜘蛛直连 OkHttp 发出的请求与失败原因（aowu 的 HTTP helper 会吞 IOException）。 */
+    private static class NetStartTrace implements okhttp3.Interceptor {
+        @androidx.annotation.NonNull
+        @Override
+        public Response intercept(@androidx.annotation.NonNull Chain chain) throws java.io.IOException {
+            Request req = chain.request();
+            StringBuilder sb = new StringBuilder("net start ").append(req.method()).append(' ').append(req.url())
+                .append(" thread=").append(Thread.currentThread().getName())
+                .append(" interrupted=").append(Thread.currentThread().isInterrupted())
+                .append(" headers=");
+            for (String name : req.headers().names()) {
+                String v = req.header(name);
+                if (name.equalsIgnoreCase("sign") || name.equalsIgnoreCase("authorization") || name.equalsIgnoreCase("cookie")) v = v == null ? "" : "<len " + v.length() + ">";
+                sb.append(name).append(':').append(v).append("; ");
+                if (sb.length() > 1400) break;
+            }
+            android.util.Log.d("CatvodTrace", sb.toString());
+            try {
+                return chain.proceed(req);
+            } catch (java.io.IOException e) {
+                android.util.Log.e("CatvodTrace", "net failed " + req.method() + " " + req.url(), e);
+                throw e;
+            }
+        }
+    }
+
+    private static class NetFailTrace extends okhttp3.EventListener {
+        @Override
+        public void dnsEnd(@androidx.annotation.NonNull okhttp3.Call call, @androidx.annotation.NonNull String domainName, @androidx.annotation.NonNull java.util.List<java.net.InetAddress> inetAddressList) {
+            android.util.Log.d("CatvodTrace", "dns " + domainName + " -> " + inetAddressList);
+        }
+
+        @Override
+        public void connectFailed(@androidx.annotation.NonNull okhttp3.Call call, @androidx.annotation.NonNull java.net.InetSocketAddress inetSocketAddress, @androidx.annotation.NonNull java.net.Proxy proxy, @androidx.annotation.NonNull okhttp3.Protocol protocol, @androidx.annotation.NonNull java.io.IOException e) {
+            android.util.Log.e("CatvodTrace", "connectFailed " + inetSocketAddress + " proxy=" + proxy + " proto=" + protocol, e);
+        }
+
+        @Override
+        public void callFailed(@androidx.annotation.NonNull okhttp3.Call call, @androidx.annotation.NonNull java.io.IOException e) {
+            android.util.Log.e("CatvodTrace", "callFailed " + call.request().method() + " " + call.request().url(), e);
+        }
     }
 
     /**

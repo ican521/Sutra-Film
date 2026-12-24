@@ -1,6 +1,7 @@
 package com.ican.tvplay.data.remote
 
 import android.content.Context
+import android.util.Base64
 import android.util.Log
 import android.webkit.CookieManager
 import com.github.catvod.net.Net
@@ -320,6 +321,10 @@ class SpiderManager(private val appContext: Context) {
                     runInterruptible {
                         spider.javaClass.getMethod("detailContent", List::class.java)
                             .invoke(spider, ids) as? String ?: ""
+                    }.also { result ->
+                        if (com.ican.tvplay.BuildConfig.DEBUG) {
+                            Log.d("ICAN_DETAIL", "detailContent result ids=$ids: ${result.take(6000)}")
+                        }
                     }
                 }
             }
@@ -393,17 +398,36 @@ class SpiderManager(private val appContext: Context) {
             if (com.ican.tvplay.BuildConfig.DEBUG) {
                 Log.d("ICAN_SPIDER", "playerContent flag=$flag id=$id 调用栈:\n" + Log.getStackTraceString(Throwable()))
             }
+            val self = Thread.currentThread()
+            val selfJob = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+            var cancelHandle: kotlinx.coroutines.DisposableHandle? = null
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                Log.d("ICAN_SPIDER", "enter thread=${self.name} interrupted=${self.isInterrupted} active=${selfJob?.isActive}")
+                cancelHandle = selfJob?.invokeOnCompletion { cause ->
+                    Log.w("ICAN_SPIDER", "job completed/cancelled flag=$flag cause=$cause", Throwable("cancel-origin"))
+                }
+            }
             try {
                 withTimeout(PLAYER_CONTENT_TIMEOUT_MS) {
                     lockOf(spider).withLock {
                         // runInterruptible：协程被取消/超时时打断阻塞在 jar 里的线程
                         runInterruptible(Dispatchers.IO) {
-                            spider.javaClass.getMethod(
-                                "playerContent",
-                                String::class.java,
-                                String::class.java,
-                                List::class.java,
-                            ).invoke(spider, flag, id, vipFlags) as? String ?: ""
+                            val th = Thread.currentThread()
+                            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                                Log.d("ICAN_SPIDER", "invoke start thread=${th.name} interrupted=${th.isInterrupted} active=${selfJob?.isActive}")
+                            }
+                            try {
+                                spider.javaClass.getMethod(
+                                    "playerContent",
+                                    String::class.java,
+                                    String::class.java,
+                                    List::class.java,
+                                ).invoke(spider, flag, id, vipFlags) as? String ?: ""
+                            } finally {
+                                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                                    Log.d("ICAN_SPIDER", "invoke end thread=${th.name} interrupted=${th.isInterrupted} active=${selfJob?.isActive}")
+                                }
+                            }
                         }
                     }
                 }
@@ -416,6 +440,11 @@ class SpiderManager(private val appContext: Context) {
             } catch (t: Throwable) {
                 Log.e(TAG, "playerContent fail flag=$flag id=$id", t)
                 ""
+            } finally {
+                cancelHandle?.dispose()
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    Log.d("ICAN_SPIDER", "exit thread=${Thread.currentThread().name} interrupted=${Thread.currentThread().isInterrupted} active=${selfJob?.isActive}")
+                }
             }
         }
 
@@ -579,6 +608,8 @@ class SpiderManager(private val appContext: Context) {
         val subs = parseSubs(obj["subs"])
         val artwork = obj["artwork"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
             ?.trim().orEmpty()
+        // 音乐源歌词（对齐 CatTV PlaybackFetch：lyric / lyrics[0] / 名称像歌词的 subs，含 base64 data）
+        val lyric = parseLyric(obj)
         // 站点随播放下发的片头/中段/片尾片段（fongmi Result.skips）与续播起点（Result.position）
         val skips = parseSkips(obj["skips"])
         val resumeMs = obj["position"]?.let { el ->
@@ -626,6 +657,7 @@ class SpiderManager(private val appContext: Context) {
             qualityPosition = pos,
             subs = subs,
             artwork = artwork,
+            lyric = lyric,
             skips = skips,
             resumeMs = resumeMs,
             msg = msg,
@@ -716,6 +748,89 @@ class SpiderManager(private val appContext: Context) {
      * 3. 单个字符串："https://.../a.srt"
      * 缺 name 时按序号补，保证字幕轨有可读标签。
      */
+    private fun parseLyric(obj: JsonObject): String {
+        fun asNonBlankString(el: JsonElement?): String? {
+            if (el == null) return null
+            return runCatching { el.jsonPrimitive.contentOrNull }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        }
+        // 0) lyrics 数组/对象（对齐 CatTV PlaybackFetch：存在 lyrics 时优先取第一条，覆盖顶层 lyric）
+        fun fromLyricItem(item: JsonElement): String? {
+            asNonBlankString(item)?.let { return it }
+            if (item is JsonObject) {
+                val url = asNonBlankString(item["url"]).orEmpty()
+                val data = asNonBlankString(item["data"])
+                if (!data.isNullOrEmpty() && (url.isEmpty() || isLocalProxyUrl(url))) {
+                    return dataToLyricUri(data)
+                }
+                if (url.isNotEmpty()) return url
+                data?.let { return dataToLyricUri(it) }
+                asNonBlankString(item["lyric"])?.let { return it }
+            }
+            return null
+        }
+        val lyricsEl = obj["lyrics"]
+        if (lyricsEl is JsonArray) {
+            lyricsEl.forEach { item -> fromLyricItem(item)?.let { return it } }
+        } else if (lyricsEl != null) {
+            fromLyricItem(lyricsEl)?.let { return it }
+        }
+        // 1) 顶层 lyric / lrc 字符串
+        listOf("lyric", "lrc").forEach { key ->
+            asNonBlankString(obj[key])?.let { return it }
+        }
+        // 3) subs 里名字/格式像歌词的条目（歌词/LRC/lyric/ktv），支持 data base64
+        fun isLyricSub(name: String?, url: String?, format: String?): Boolean {
+            val joined = listOfNotNull(name, url, format).joinToString(" ").lowercase()
+            return listOf("歌词", "lyric", "lrc", "ktv").any { joined.contains(it) }
+        }
+        fun fromSub(o: JsonObject): String? {
+            val url = asNonBlankString(o["url"]).orEmpty()
+            val name = asNonBlankString(o["name"])
+            val format = asNonBlankString(o["format"])
+            if (!isLyricSub(name, url.ifEmpty { null }, format)) return null
+            val data = asNonBlankString(o["data"])
+            if (!data.isNullOrEmpty() && (url.isEmpty() || isLocalProxyUrl(url))) {
+                return dataToLyricUri(data)
+            }
+            if (url.isNotEmpty()) return url
+            return data?.let { dataToLyricUri(it) }
+        }
+        val subsEl = obj["subs"]
+        if (subsEl is JsonArray) {
+            subsEl.forEach { item ->
+                if (item is JsonObject) fromSub(item)?.let { return it }
+                if (item is JsonPrimitive) {
+                    val s = item.contentOrNull?.trim().orEmpty()
+                    if (s.isNotEmpty() && isLyricSub(null, s, null)) return s
+                }
+            }
+        } else if (subsEl is JsonObject) {
+            fromSub(subsEl)?.let { return it }
+        }
+        return ""
+    }
+
+    private fun isLocalProxyUrl(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains("127.0.0.1") || lower.contains("localhost") || lower.contains("0.0.0.0")
+    }
+
+    private fun dataToLyricUri(data: String): String {
+        if (data.startsWith("data:")) return data
+        val cleaned = data.trim()
+        // 形如 "base64,xxxx" 的兼容写法
+        if (cleaned.startsWith("base64,")) return "data:text/plain;base64," + cleaned.substring(7)
+        // 对齐 CatTV PlaybackFetch.getSubtitleUrl：data 字段是歌词原文（UTF-8），
+        // 需要先按 UTF-8 做 Base64 编码，不能把原文直接当 Base64 塞进 data URI。
+        val rawBase64 = cleaned.matches(Regex("^[A-Za-z0-9+/]{200,}={0,2}$"))
+        val encoded = if (rawBase64) {
+            cleaned
+        } else {
+            Base64.encodeToString(cleaned.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        }
+        return "data:text/plain;base64,$encoded"
+    }
+
     private fun parseSubs(el: JsonElement?): List<com.ican.tvplay.player.core.SubItem> {
         if (el == null) return emptyList()
         val out = mutableListOf<com.ican.tvplay.player.core.SubItem>()
@@ -925,7 +1040,52 @@ class SpiderManager(private val appContext: Context) {
             val clz = loader.loadClass("com.github.catvod.spider.Init")
             clz.getMethod("init", Context::class.java).invoke(null, appContext)
             Log.d(TAG, "Init.init done")
+            if (com.ican.tvplay.BuildConfig.DEBUG) runCatching { dumpInnerDex(clz) }
+                .onFailure { Log.w(TAG, "dumpInnerDex fail: ${it.message}") }
         }.onFailure { Log.w(TAG, "Init.init fail (plain jar?) : ${it.javaClass.simpleName}") }
+    }
+
+    /** DEBUG 临时：反射 Init.loader() 把 guard jar 内存解密 dex 落到外部目录，便于反编译排查 */
+    private fun dumpInnerDex(initCls: Class<*>) {
+        val inner = runCatching { initCls.getMethod("loader").invoke(null) }.getOrNull() ?: return
+        Log.d(TAG, "inner loader=${inner.javaClass.name}")
+        var k: Class<*>? = inner.javaClass
+        val outDir = java.io.File(appContext.getExternalFilesDir(null), "spider_dump").apply { mkdirs() }
+        while (k != null) {
+            for (f in k.declaredFields) {
+                f.isAccessible = true
+                val v = runCatching { f.get(inner) }.getOrNull()
+                Log.d(TAG, "loader field ${k.name}.${f.name} = ${v?.javaClass?.name ?: "null"}")
+                if (v != null && v.javaClass.name.contains("DexPathList")) {
+                    val ef = v.javaClass.getDeclaredField("dexElements").apply { isAccessible = true }
+                    val arr = ef.get(v) as? Array<*> ?: continue
+                    arr.forEachIndexed { idx, e ->
+                        if (e == null) return@forEachIndexed
+                        for (fe in e.javaClass.declaredFields) {
+                            fe.isAccessible = true
+                            val fv = runCatching { fe.get(e) }.getOrNull()
+                            Log.d(TAG, "  element[$idx].${fe.name} = ${fv?.javaClass?.name ?: "null"}")
+                            if (fv is java.io.File) {
+                                Log.d(TAG, "  element[$idx] file=${fv.absolutePath} exists=${fv.exists()} len=${fv.length()}")
+                                runCatching {
+                                    val dst = java.io.File(outDir, "inner_$idx.dex")
+                                    fv.inputStream().use { inp -> dst.outputStream().use { out -> inp.copyTo(out) } }
+                                    Log.d(TAG, "dumped ${dst.absolutePath} len=${dst.length()}")
+                                }.onFailure { Log.w(TAG, "dump element fail: ${it.message}") }
+                            }
+                            if (fv != null && fv.javaClass.name.contains("DexFile")) {
+                                for (ff in fv.javaClass.declaredFields) {
+                                    ff.isAccessible = true
+                                    val ffv = runCatching { ff.get(fv) }.getOrNull()
+                                    if (ffv != null && (ffv is String || ffv is java.io.File)) Log.d(TAG, "    dexfile.${ff.name} = $ffv")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            k = k.superclass
+        }
     }
 
     /**

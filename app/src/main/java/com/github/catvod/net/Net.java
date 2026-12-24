@@ -136,15 +136,11 @@ public final class Net implements AutoCloseable {
 
     /** jar 传进来的 options 是 JSON（method/headers/body/params/timeout），解析后发一次请求，返回正文。 */
     public String json(String url, String options) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) android.util.Log.d("CatvodTrace", "Net.json url=" + url + " options=" + options);
         Options opt = Options.parse(options);
         String target = opt.appendParams(url);
         Map<String, String> headers = opt.headers;
         String body = opt.body;
-        if (body == null && !opt.params.isEmpty()) {
-            FormBody.Builder form = new FormBody.Builder();
-            for (Map.Entry<String, String> entry : opt.params.entrySet()) form.add(entry.getKey(), entry.getValue());
-            return text(target, "POST", form.build(), headers);
-        }
         return text(target, opt.method, body, headers);
     }
 
@@ -352,10 +348,21 @@ public final class Net implements AutoCloseable {
     // ---------------- 内部实现 ----------------
 
     private String text(String url, String method, Object body, Map<String, String> headers) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            StringBuilder sb = new StringBuilder("Net.text url=" + url + " method=" + method + " body=" + (body == null ? "null" : String.valueOf(body).substring(0, Math.min(80, String.valueOf(body).length()))) + " | stack=");
+            StackTraceElement[] st = new Throwable().getStackTrace();
+            for (int i = 0; i < Math.min(st.length, 10); i++) {
+                sb.append(" <- ").append(st[i].toString());
+                if (sb.length() > 1400) break;
+            }
+            android.util.Log.d("CatvodTrace", sb.toString());
+        }
         if (url == null || url.isEmpty()) return "";
         try (Response response = client.newCall(request(url, method, body, headers)).execute()) {
             ResponseBody payload = response.body();
-            return payload == null ? "" : payload.string();
+            String result = payload == null ? "" : payload.string();
+            if (com.ican.tvplay.BuildConfig.DEBUG) android.util.Log.d("CatvodTrace", "Net.text ret len=" + result.length() + " head=" + result.substring(0, Math.min(80, result.length())));
+            return result;
         } catch (Throwable e) {
             SpiderDebug.log(e);
             return "";
@@ -404,6 +411,7 @@ public final class Net implements AutoCloseable {
 
         private String method = "GET";
         private String body;
+        private String postType = "json";
         private final Map<String, String> headers = new LinkedHashMap<>();
         private final Map<String, String> params = new LinkedHashMap<>();
 
@@ -416,8 +424,29 @@ public final class Net implements AutoCloseable {
                 JsonObject object = element.getAsJsonObject();
                 JsonElement method = object.get("method");
                 if (method != null && method.isJsonPrimitive()) options.method = method.getAsString();
-                JsonElement body = object.get("body") != null ? object.get("body") : object.get("data");
-                if (body != null) options.body = body.isJsonPrimitive() ? body.getAsString() : body.toString();
+                JsonElement postType = object.get("postType");
+                if (postType != null && postType.isJsonPrimitive()) options.postType = postType.getAsString();
+                JsonElement body = object.get("body");
+                JsonElement data = object.get("data");
+                if (body != null && !body.isJsonNull()) {
+                    options.body = body.isJsonPrimitive() ? body.getAsString() : body.toString();
+                } else if (data != null && !data.isJsonNull()) {
+                    if ("form".equalsIgnoreCase(options.postType) && data.isJsonObject()) {
+                        // 对齐 fm NetRequest：postType=form 时对象按表单提交
+                        StringBuilder sb = new StringBuilder();
+                        for (Map.Entry<String, JsonElement> e : data.getAsJsonObject().entrySet()) {
+                            JsonElement v = e.getValue();
+                            if (v == null || v.isJsonNull() || !v.isJsonPrimitive()) continue;
+                            if (sb.length() > 0) sb.append('&');
+                            sb.append(java.net.URLEncoder.encode(e.getKey(), "UTF-8"))
+                              .append('=').append(java.net.URLEncoder.encode(v.getAsString(), "UTF-8"));
+                        }
+                        options.body = sb.toString();
+                        if (!options.headers.containsKey("Content-Type")) options.headers.put("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");
+                    } else {
+                        options.body = data.isJsonPrimitive() ? data.getAsString() : data.toString();
+                    }
+                }
                 readMap(object.get("headers"), options.headers);
                 readMap(object.get("params"), options.params);
             } catch (Throwable ignored) {
@@ -426,11 +455,20 @@ public final class Net implements AutoCloseable {
         }
 
         private static void readMap(JsonElement element, Map<String, String> target) {
+            if (element == null || element.isJsonNull()) return;
+            if (element.isJsonPrimitive()) {
+                try {
+                    element = JsonParser.parseString(element.getAsString());
+                } catch (Throwable e) {
+                    return;
+                }
+            }
             if (element == null || !element.isJsonObject()) return;
             for (Map.Entry<String, JsonElement> entry : element.getAsJsonObject().entrySet()) {
                 JsonElement value = entry.getValue();
                 if (value == null || value.isJsonNull()) continue;
-                target.put(entry.getKey(), value.isJsonPrimitive() ? value.getAsString() : value.toString());
+                String text = value.isJsonPrimitive() ? value.getAsString().trim() : value.toString();
+                target.put(entry.getKey(), text);
             }
         }
 

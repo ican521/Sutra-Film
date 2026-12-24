@@ -21,4 +21,9 @@ public final class Runtime {
         if (context == null) throw new IllegalStateException("Runtime not initialized");
         return context;
     }
+
+    /** 对齐 fongmi Runtime.activity()：宿主未注入前台 Activity 时返回 null */
+    public static android.app.Activity activity() {
+        return null;
+    }
 }

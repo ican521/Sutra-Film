@@ -146,6 +146,7 @@ dependencies {
     implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.foundation)
     implementation(libs.androidx.material3)
+    implementation("com.googlecode.juniversalchardet:juniversalchardet:1.0.3")
     debugImplementation(libs.androidx.ui.tooling)
 
     // Jetpack Compose for TV

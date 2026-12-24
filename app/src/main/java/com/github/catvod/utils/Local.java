@@ -33,10 +33,13 @@ public final class Local {
     }
 
     public String get(String key) {
-        return prefs().getString(key(key), null);
+        String v = prefs().getString(key(key), null);
+        if (com.ican.tvplay.BuildConfig.DEBUG) android.util.Log.d("CatvodTrace", "Local.get[" + name + "] key=" + key + " -> " + (v == null ? "null" : "len=" + v.length() + " head=" + v.substring(0, Math.min(60, v.length()))));
+        return v;
     }
 
     public void set(String key, String value) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) android.util.Log.d("CatvodTrace", "Local.set[" + name + "] key=" + key + " value=" + (value == null ? "null" : "len=" + value.length()));
         if (value == null) {
             delete(key);
             return;
