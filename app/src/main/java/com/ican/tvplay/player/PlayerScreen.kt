@@ -391,7 +391,8 @@ fun PlayerScreen(
     val entryMusicCache = remember(videoId) {
         Players.cachedVideo?.takeIf { it.video.id == videoId }
     }
-    val entryMusicHint = entryMusicCache?.video?.isMusic == true
+    val entryMusicHint = entryMusicCache?.video?.isMusic == true ||
+        entryMusicCache?.site?.looksLikeMusicSource() == true
     // 画面比例的重置放在下面的 LaunchedEffect(videoId) 里（加载入口、续播分支之后）：
     // 不能在 video?.id 变化时重置——那是详情拉完才赋值，会让进页面先按上一部片的比例
     // 撑高小窗、再缩回 16:9 来回跳两帧。

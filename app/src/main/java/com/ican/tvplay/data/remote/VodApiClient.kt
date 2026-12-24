@@ -30,6 +30,10 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "VodApi"
 
+private val MUSIC_SOURCE_HINTS = listOf(
+    "music", "音乐", "听歌", "酷狗", "酷我", "网易云", "歌单", "歌曲", "ktv",
+)
+
 /**
  * TVBox 配置 JSON：
  * - spider：站点共用的 spider jar（csp_Xxx 站点专用），格式 `url[;md5;xxx]`
@@ -55,11 +59,24 @@ data class TvBoxSite(
     val ext: JsonElement? = null,
     /** 站点声明的卡片样式（fongmi Site.style）：原样保留 JSON，解析失败不影响站点加载 */
     val style: JsonElement? = null,
+    /** 站点类型（如 "music" 表示音乐源，酷狗/酷听等）：用于音乐播放页判定 */
+    val genre: String = "",
     /** 站点级请求头（fongmi Site.header）：对象 {"UA":"..."} 或数组 ["UA: ..."] */
     val header: JsonElement? = null,
 ) {
     /** 是否 spider 站（type=3；jar 类蜘蛛的 api 形如 csp_Xxx） */
     fun isSpider(): Boolean = type == 3
+
+    /**
+     * 音乐站源判定：优先配置里的 genre=="music"；
+     * 很多音乐站配置并未写 genre（如易听 api=csp_MusicGuard、站名带「音乐」），
+     * 再按站名/API 关键词兜底，保证点击播放首帧就能直接进音乐播放器
+     */
+    fun looksLikeMusicSource(): Boolean {
+        if (genre.equals("music", ignoreCase = true)) return true
+        val text = "$name $api".lowercase()
+        return MUSIC_SOURCE_HINTS.any { text.contains(it) }
+    }
 
     /** jar 蜘蛛：api 为 csp_Xxx（js/py/node 蜘蛛的 api 不是这个形状，暂不支持） */
     fun isJarSpider(): Boolean = type == 3 && api.startsWith("csp_")

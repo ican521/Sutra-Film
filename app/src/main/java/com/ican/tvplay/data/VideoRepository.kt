@@ -492,7 +492,7 @@ class VideoRepository(
             val classes = parseClasses(homeJson)
             val filterMap = parseFilters(homeJson)
             Log.d("Startup", "reload: homeContent done classes=${classes.size} filterTypes=${filterMap.size}")
-            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.genre.equals("music", ignoreCase = true))
+            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
             // 空分类保险：配置下载/解析成功，但站源一个分类都没给（新链接填错、站点空壳、
             // homeContent 被拦）时不算加载成功，交给上层回滚，避免"报成功、页面却空白"
             if (classes.isEmpty() && rec.isEmpty()) {
@@ -514,7 +514,7 @@ class VideoRepository(
             val rec = recList.map {
                 it.toVideo(
                     VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME),
-                    isMusic = loaded.site.genre.equals("music", ignoreCase = true),
+                    isMusic = loaded.site.looksLikeMusicSource(),
                 )
             }
             if (classes.isEmpty() && rec.isEmpty()) {
@@ -705,7 +705,7 @@ class VideoRepository(
                     val video = detail.toVideo(
                         VideoCategory(id = "", name = detail.typeName.ifBlank { "未知" }),
                         withEpisodes = true,
-                        isMusic = site.genre.equals("music", ignoreCase = true),
+                        isMusic = site.looksLikeMusicSource(),
                     )
                     if (video.playSources.isNotEmpty() || video.episodes.isNotEmpty()) {
                         channel.send(FallbackCandidate(site, jarSpec, video))
@@ -847,7 +847,7 @@ class VideoRepository(
             val filterMap = parseFilters(homeJson)
             val cats = parseClasses(homeJson).map { it.toCategory(filterMap[it.typeId]) }
             // 首页推荐卡片：和分类同一次请求拿到，切源不必再等一次 categoryContent
-            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.genre.equals("music", ignoreCase = true))
+            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
             // 空分类且无推荐卡片视为该源不可用：不写回分类，也不覆盖配置缓存，下次启动仍回到上一个可用源
             if (cats.isEmpty() && rec.isEmpty()) return false
             commitLatestSiteLoad(gen) {
@@ -869,7 +869,7 @@ class VideoRepository(
             val rec = recList.map {
                 it.toVideo(
                     VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME),
-                    isMusic = loaded.site.genre.equals("music", ignoreCase = true),
+                    isMusic = loaded.site.looksLikeMusicSource(),
                 )
             }
             if (cats.isEmpty() && rec.isEmpty()) return false
@@ -962,7 +962,7 @@ class VideoRepository(
             currentSpider
         } ?: return@runCatching emptyList()
         val homeJson = spiderManager.homeContent(spider, filter = true)
-        val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.genre.equals("music", ignoreCase = true))
+        val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
         if (rec.isNotEmpty()) {
             homeCache["${loaded.site.key}|$HOME_REC_CATEGORY_ID"] = rec
             schedulePersistHomeCache(loaded.site.key)
@@ -994,7 +994,7 @@ class VideoRepository(
         val list = items.map {
             it.toVideo(
                 VideoCategory(id = tid, name = it.typeName.ifBlank { tid }),
-                isMusic = loaded.site.genre.equals("music", ignoreCase = true),
+                isMusic = loaded.site.looksLikeMusicSource(),
             )
         }
         Log.d(
@@ -1021,7 +1021,7 @@ class VideoRepository(
         return item.toVideo(
             VideoCategory(id = "", name = catName),
             withEpisodes = true,
-            isMusic = loaded.site.genre.equals("music", ignoreCase = true),
+            isMusic = loaded.site.looksLikeMusicSource(),
         )
             // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
             .copy(
@@ -1059,7 +1059,7 @@ class VideoRepository(
                 // 站源名回填（与 getVideo 同款）：否则详情页只能拿线路名兜底，爱刷会显示成「刷刷刷」
                 .copy(
                     sourceName = com.ican.tvplay.ui.components.siteShortName(site.name, siteKey),
-                    isMusic = site.genre.equals("music", ignoreCase = true),
+                    isMusic = site.looksLikeMusicSource(),
                 )
         }
     }
@@ -1180,7 +1180,7 @@ class VideoRepository(
         return items.map {
             it.toVideo(
                 VideoCategory(id = "", name = it.typeName.ifBlank { "未知" }),
-                isMusic = loaded.site.genre.equals("music", ignoreCase = true),
+                isMusic = loaded.site.looksLikeMusicSource(),
             )
         }
     }
@@ -1330,7 +1330,7 @@ class VideoRepository(
             val (items, pageCount) = parsePage(json)
             VideoPage(
                 items.map {
-                    it.toVideo(cat, isMusic = loaded.site.genre.equals("music", ignoreCase = true))
+                    it.toVideo(cat, isMusic = loaded.site.looksLikeMusicSource())
                 },
                 pageCount,
             )
@@ -1338,7 +1338,7 @@ class VideoRepository(
             val result = apiClient.categoryVideos(loaded.site, cat.id, page)
             VideoPage(
                 result.list.map {
-                    it.toVideo(cat, isMusic = loaded.site.genre.equals("music", ignoreCase = true))
+                    it.toVideo(cat, isMusic = loaded.site.looksLikeMusicSource())
                 },
                 result.pageCount,
             )

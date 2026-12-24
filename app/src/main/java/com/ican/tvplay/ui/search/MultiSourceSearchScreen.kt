@@ -290,7 +290,7 @@ private fun handlePlayClick(
     val entry = vm.siteEntry(siteKey) ?: return
     Players.cacheVideo(
         video.copy(
-            isMusic = video.isMusic || entry.site.genre.equals("music", ignoreCase = true),
+            isMusic = video.isMusic || entry.site.looksLikeMusicSource(),
         ),
         siteKey,
         entry.site,
