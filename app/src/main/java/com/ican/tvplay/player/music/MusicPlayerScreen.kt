@@ -194,7 +194,9 @@ fun MusicPlayerHost(
         artwork = artwork,
         lyrics = lyrics,
         playing = playerState.playing,
-        buffering = (loading || (playerState.buffering && !suppressSeekBuffering)) && !playerState.playing,
+        // 拖动 seek 期间 ready 会被缓冲态冲掉而误判为 loading，这里统一抑制整段转圈
+        buffering = !suppressSeekBuffering &&
+            (loading || playerState.buffering) && !playerState.playing,
         positionMs = progress.positionMs,
         durationMs = progress.durationMs,
         playMode = playMode,
