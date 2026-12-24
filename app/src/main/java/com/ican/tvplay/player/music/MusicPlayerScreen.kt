@@ -3,8 +3,13 @@ package com.ican.tvplay.player.music
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -42,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,17 +64,21 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -347,7 +359,8 @@ fun MusicPlayerScreen(
     }
 
     MiuixTheme(colors = miuixColors) {
-        Box(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
+            val isLandscape = maxWidth > maxHeight
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -359,6 +372,7 @@ fun MusicPlayerScreen(
                     subtitle = subtitle,
                     collected = collected,
                     scheme = scheme,
+                    showTitle = !isLandscape,
                     onBack = onBack,
                     onToggleCollect = onToggleCollect,
                 )
@@ -368,37 +382,63 @@ fun MusicPlayerScreen(
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 28.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
                 ) {
-                    val side = minOf(maxWidth * 0.88f, maxHeight)
-                    Box(modifier = Modifier.alpha(contentAlpha)) {
-                        MusicCover(
+                    val boxMaxWidth = maxWidth
+                    val boxMaxHeight = maxHeight
+                    if (isLandscape) {
+                        MusicLandscapeBody(
+                            title = title,
+                            subtitle = subtitle,
                             artworkModel = shownArtworkModel,
-                            side = side,
-                            scheme = scheme,
-                            onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
-                        )
-                    }
-                }
-
-                // 歌词区常驻占位并随封面共用同一透明度，避免切歌时一个先消失/一个后出现
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .alpha(contentAlpha),
-                ) {
-                    if (shownLyrics.isNotEmpty()) {
-                        MusicLyrics(
-                            lines = shownLyrics,
+                            lyrics = shownLyrics,
                             positionMs = positionMs,
                             lyricScale = lyricScale,
-                            onSeekLine = onSeek,
+                            contentAlpha = contentAlpha,
                             scheme = scheme,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 24.dp),
+                            onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
+                            onSeekLine = onSeek,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val side = minOf(boxMaxWidth * 0.88f, boxMaxHeight)
+                                Box(modifier = Modifier.alpha(contentAlpha)) {
+                                    MusicCover(
+                                        artworkModel = shownArtworkModel,
+                                        side = side,
+                                        scheme = scheme,
+                                        onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
+                                    )
+                                }
+                            }
+
+                            // 歌词区常驻占位并随封面共用同一透明度，避免切歌时一个先消失/一个后出现
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .alpha(contentAlpha),
+                            ) {
+                                if (shownLyrics.isNotEmpty()) {
+                                    MusicLyrics(
+                                        lines = shownLyrics,
+                                        positionMs = positionMs,
+                                        lyricScale = lyricScale,
+                                        onSeekLine = onSeek,
+                                        scheme = scheme,
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = 24.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -759,9 +799,15 @@ private fun MusicTopBar(
     subtitle: String,
     collected: Boolean,
     scheme: MusicScheme,
+    showTitle: Boolean = true,
     onBack: () -> Unit,
     onToggleCollect: () -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    // 切歌时重置爱心动画状态，避免上一首的绽放粒子在新歌收藏态下重播
+    var beat by remember(title, subtitle) { mutableIntStateOf(-1) }
+    val heartScale = remember(title, subtitle) { Animatable(1f) }
+    val heartScaleValue = heartScale.value
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -769,44 +815,70 @@ private fun MusicTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MiuixBackButton(onClick = onBack, showBackground = false)
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            if (subtitle.isNotEmpty()) {
+        if (showTitle) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    text = subtitle,
-                    fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 1.dp),
                 )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 1.dp),
+                    )
+                }
             }
+        } else {
+            Spacer(Modifier.weight(1f))
         }
         Box(
             modifier = Modifier
                 .size(Spacing.circleButton)
                 .tvCardEffect(
-                    onClick = onToggleCollect,
+                    onClick = {
+                        val newFav = !collected
+                        if (newFav) beat++
+                        scope.launch {
+                            if (newFav) {
+                                heartScale.snapTo(0f)
+                                heartScale.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessLow,
+                                    ),
+                                )
+                            } else {
+                                heartScale.animateTo(0.82f, tween(durationMillis = 70))
+                                heartScale.animateTo(1f, tween(durationMillis = 120))
+                            }
+                        }
+                        onToggleCollect()
+                    },
                     shape = CircleShape,
                     focusedScale = 1.1f,
                     glow = false,
                 ),
             contentAlignment = Alignment.Center,
         ) {
+            if (collected && beat >= 0) {
+                FavoriteBloom(beat = beat)
+            }
             Icon(
                 imageVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
                 contentDescription = if (collected) "取消收藏" else "收藏",
@@ -815,9 +887,100 @@ private fun MusicTopBar(
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier
+                    .size(24.dp)
+                    .graphicsLayer {
+                        scaleX = heartScaleValue
+                        scaleY = heartScaleValue
+                    },
             )
         }
+    }
+}
+
+/** 绽放粒子：与视频播放页 [FavoriteBloom] 完全一致，7 对彩色圆点沿辐条方向向外迸射，末段渐隐。 */
+@Composable
+private fun FavoriteBloom(beat: Int) {
+    val density = LocalDensity.current
+    val colors = remember {
+        listOf(
+            Color(0xFFf48ea7),
+            Color(0xFFcc8ef5),
+            Color(0xFF8ce8c3),
+            Color(0xFF91d2fa),
+            Color(0xFFf5a524),
+            Color(0xFFe5484d),
+            Color(0xFF9fc7fa),
+        )
+    }
+
+    val spokes = remember {
+        (0 until 7).flatMap { k ->
+            val angle = k * (2.0 * Math.PI / 7.0) - Math.PI / 2.0
+            listOf(
+                BloomDotSpec(angle, colors[k % colors.size], 0L),
+                BloomDotSpec(angle, colors[(k + 3) % colors.size], 35L),
+            )
+        }
+    }
+
+    Box(
+        modifier = Modifier.requiredSize(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        spokes.forEach { spec ->
+            BloomDot(spec, beat, density)
+        }
+    }
+}
+
+private data class BloomDotSpec(
+    val angle: Double,
+    val color: Color,
+    val delay: Long,
+)
+
+@Composable
+private fun BloomDot(spec: BloomDotSpec, beat: Int, density: Density) {
+    var progress by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(beat) {
+        progress = 0f
+        delay(spec.delay)
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 800, easing = LinearEasing),
+        ) { value, _ -> progress = value }
+    }
+
+    val t = progress
+    val peakRatio = 0.45f
+    val edgeDist = 15f
+    val maxDist = 26f
+    val dist = if (t < peakRatio) {
+        (t / peakRatio) * edgeDist
+    } else {
+        edgeDist + ((t - peakRatio) / (1f - peakRatio)) * (maxDist - edgeDist)
+    }
+    val x = (Math.cos(spec.angle) * dist).toFloat()
+    val y = (Math.sin(spec.angle) * dist).toFloat()
+    val alpha = (1f - ((t - 0.5f) / 0.5f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+    val dotScale = 1f - t * 0.3f
+
+    with(density) {
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .graphicsLayer {
+                    translationX = x.dp.toPx()
+                    translationY = y.dp.toPx()
+                    this.alpha = alpha
+                    scaleX = dotScale
+                    scaleY = dotScale
+                }
+                .background(spec.color, CircleShape),
+        )
     }
 }
 
@@ -976,15 +1139,124 @@ private fun segmentShape(index: Int, count: Int): Shape = when (index) {
 }
 
 @Composable
+private fun MusicLandscapeBody(
+    title: String,
+    subtitle: String,
+    artworkModel: Any?,
+    lyrics: List<LyricLine>,
+    positionMs: Long,
+    lyricScale: Float,
+    contentAlpha: Float,
+    scheme: MusicScheme,
+    onArtworkLoaded: () -> Unit,
+    onSeekLine: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BoxWithConstraints(modifier = modifier) {
+        // 海报正方形边长：高度留出标题副标题空间，宽度不超过左栏份额
+        val titleReserve = 84.dp
+        val coverSide = minOf(
+            maxHeight - titleReserve,
+            (maxWidth - 32.dp) * 0.42f,
+        ).coerceAtLeast(120.dp)
+
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(32.dp),
+        ) {
+            // 左栏：正方形海报 + 标题副标题
+            Column(
+                modifier = Modifier
+                    .width(coverSide)
+                    .alpha(contentAlpha),
+                horizontalAlignment = Alignment.Start,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MusicCover(
+                        artworkModel = artworkModel,
+                        side = coverSide,
+                        scheme = scheme,
+                        onArtworkLoaded = onArtworkLoaded,
+                        fill = true,
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 16.dp),
+                )
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 14.sp,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
+
+            // 右栏：歌词，与海报等高，上下边缘渐隐
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(coverSide)
+                    .alpha(contentAlpha),
+            ) {
+                if (lyrics.isNotEmpty()) {
+                    MusicLyrics(
+                        lines = lyrics,
+                        positionMs = positionMs,
+                        lyricScale = lyricScale,
+                        onSeekLine = onSeekLine,
+                        scheme = scheme,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 24.dp),
+                    )
+                }
+                // 上下渐隐遮罩：顶部/底部用背景色淡出，中间透明，不拦截点击
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to scheme.surface,
+                                    0.15f to Color.Transparent,
+                                    0.85f to Color.Transparent,
+                                    1.0f to scheme.surface,
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MusicCover(
     artworkModel: Any?,
     side: Dp,
     scheme: MusicScheme,
     onArtworkLoaded: () -> Unit,
+    fill: Boolean = false,
 ) {
     // 海报加载完成后由外层统一渐显；未加载/无海报时封面区域保持空白，不显示占位图
     Box(
-        modifier = Modifier.size(side),
+        modifier = if (fill) Modifier.fillMaxSize() else Modifier.size(side),
         contentAlignment = Alignment.Center,
     ) {
         if (artworkModel != null) {
