@@ -61,23 +61,35 @@ object VodParse {
         )
     }
 
-    /** vod_play_from / vod_play_url 按 $$$ 分组解析为多线路 */
-    private fun parsePlayLines(playFrom: String, playUrl: String): List<PlayLine> {
+    /**
+     * vod_play_from / vod_play_url → 多线路列表（对标 fongmi `Vod.setFlags` + `Flag.setEpisodes`，
+     * 所有入口共用这一份：首页/分类/详情/跨站源搜索/豆瓣线路/收藏更新）：
+     * ① 多线路用 $$$ 分隔，两串一一对应；线路名为空或选集串为空的线路丢弃（fongmi filter 同款）
+     * ② 单线路内选集用 # 分隔；整串没有 # 时整串就是唯一一集
+     * ③ 每集按首个 $ 切成「集名$地址」，地址里允许再出现 $；没有 $ 的段落保留，整段作为地址
+     * ④ 集名为空时用 %02d 编号（"01"、"02"...，fongmi `String.format("%02d", i + 1)`）
+     * ⑤ 同名同地址的选集去重（fongmi `Episode.equals`）
+     */
+    fun parsePlayLines(playFrom: String, playUrl: String): List<PlayLine> {
         val flags = playFrom.split("$$$").map { it.trim() }
         val urlGroups = playUrl.split("$$$")
         return urlGroups.mapIndexedNotNull { groupIndex, group ->
-            val episodes = group.split("#")
-                .mapIndexedNotNull { index, segment ->
-                    val parts = segment.split("$")
-                    if (parts.size < 2) return@mapIndexedNotNull null
-                    val title = parts[0].trim().ifBlank { "第${index + 1}集" }
-                    val url = parts.subList(1, parts.size).joinToString("$").trim()
-                    if (url.isEmpty()) return@mapIndexedNotNull null
-                    Episode(index = index, title = title, playUrl = url)
+            val flag = flags.getOrNull(groupIndex)?.trim().orEmpty()
+            if (flag.isEmpty() || group.isEmpty()) return@mapIndexedNotNull null
+            val segments = if (group.contains("#")) group.split("#") else listOf(group)
+            val episodes = mutableListOf<Episode>()
+            segments.forEachIndexed { index, segment ->
+                val number = (index + 1).toString().padStart(2, '0')
+                val pair = segment.split("$", limit = 2)
+                val title = if (pair.size > 1) pair[0].trim().ifBlank { number } else number
+                val url = (if (pair.size > 1) pair[1] else segment).trim()
+                if (url.isEmpty()) return@forEachIndexed
+                val episode = Episode(index = index, title = title, playUrl = url)
+                if (episodes.none { it.title == episode.title && it.playUrl == episode.playUrl }) {
+                    episodes.add(episode)
                 }
+            }
             if (episodes.isEmpty()) return@mapIndexedNotNull null
-            val flag = flags.getOrNull(groupIndex)?.takeIf { it.isNotBlank() }
-                ?: "线路${groupIndex + 1}"
             PlayLine(flag = flag, episodes = episodes)
         }
     }

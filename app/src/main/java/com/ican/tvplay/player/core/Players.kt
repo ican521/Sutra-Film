@@ -658,7 +658,12 @@ object Players {
         // 后台切集同样跳过片头
         start(
             act,
-            PlaySpec(url = source.url, headers = source.headers, subs = source.subs),
+            PlaySpec(
+                url = source.url,
+                headers = source.headers,
+                subs = source.subs,
+                format = source.format.takeIf { it.isNotBlank() },
+            ),
             startPositionMs = ctx.openingMs,
         )
         // 后台切集：把新集锚点写进历史（进度从 0 开始计）

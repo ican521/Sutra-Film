@@ -59,7 +59,11 @@ fun posterModel(context: Context, raw: String?): Any? {
         headers.add("User-Agent", it)
     }
 
-    val cleanUrl = url.substringBefore("@")
+    // fongmi ImgUtil.getUrl 同款：只有带 @Headers= / @Cookie= / @Referer= / @User-Agent=
+    // 后缀标记时才按 @ 拆出图片地址；纯 URL 里自带 @（CDN 路径常见）原样保留，不截断
+    val hasMarker = url.contains("@Headers=") || url.contains("@Cookie=") ||
+        url.contains("@Referer=") || url.contains("@User-Agent=")
+    val cleanUrl = if (hasMarker) url.substringBefore("@") else url
     if (cleanUrl.isEmpty()) return null
 
     return ImageRequest.Builder(context)

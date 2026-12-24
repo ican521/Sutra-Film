@@ -513,3 +513,15 @@
   门控隐藏（会被卸载重建或靠离屏层隐藏，液态玻璃指示器采样错位：半透明灰绿、中间竖直直缝）。
 - 二级页压上时由 NavDisplay 上层 entry 自然盖住 Main（被盖 entry 平移 -25% 宽 + alpha 0.9），底栏不写任何隐藏代码；
   `bottomBarBackdrop` 仍 `layerBackdrop` 登记在 Pager 上。
+### 站源解析链路对齐 fongmi（2026-12-24）
+- csp 解析代码在配置下发的 guard jar 内，壳改不了；站源异常只从壳侧对齐 fm（`D:\TV-fongmi`）。
+- playerContent 返回体只有一份解析器 `SpiderManager.parsePlayerContentJson`：spider 站、type=4 站、跨站源缓存、
+  跨站源搜索解析全部走它；字段对齐 fm `Result`：url(字符串/数组/values+position)、`playUrl` 前缀拼接、`header`
+  （站点 header 打底 + 返回覆盖）、`parse/jx/flag/isUseParse`（needParse = parse==1 || jx==1 || isUseParse）、
+  `format` → `PlaySource.format` → `PlaySpec.format` → Exo `MediaItem.setMimeType`、`subs/artwork/skips/position/msg`。
+- `vod_play_from/vod_play_url` 只有一份实现 `VodParse.parsePlayLines`（对齐 fm `Flag.setEpisodes`：无 # 整串一集、
+  无 $ 段保留并用 %02d 编号、空集名 %02d、同名同址去重、空线路名丢弃）。
+- 详情「导演：」行（音乐站专辑落在此字段）与「演员：」行都原样 trim 显示，不拆分/不重排（fm `Vod.getDirector/getActor`）。
+- HTTP 站（type 0/1）：相对路径 vod_pic 按请求 URL 补全（保留 @Headers= 等后缀）；站点 ext 非空时所有 JSON 请求带 `extend`。
+- `posterModel` 仅在命中 `@Headers= / @Cookie= / @Referer= / @User-Agent=` 时才按 @ 截断地址。
+- spider 搜索第 2 页起反射调三参 `searchContent(key, quick, page)`，无三参方法回退两参。

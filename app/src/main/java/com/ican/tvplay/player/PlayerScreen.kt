@@ -1139,7 +1139,13 @@ fun PlayerScreen(
                 android.util.Log.i("PlayerScreen", "skip: jar opening -> ${jarOpening}ms")
             }
             jarEndingStartMs = jarSkips.firstOrNull { it.isEnding }?.startMs ?: 0L
-            val spec = PlaySpec(url = source.url, headers = source.headers, subs = source.subs)
+            val spec = PlaySpec(
+                url = source.url,
+                headers = source.headers,
+                subs = source.subs,
+                // fongmi Result.format → MediaItem.setMimeType：音乐源/无扩展名地址靠它正确起播
+                format = source.format.takeIf { it.isNotBlank() },
+            )
             // 注册播放上下文：通知栏展示 / 上一集下一集 / 后台片尾自动切集依赖
             Players.playbackContext = Players.PlaybackContext(
                 video = v,
@@ -1605,7 +1611,13 @@ fun PlayerScreen(
         val src = runCatching { task.await() }.getOrNull() ?: return@LaunchedEffect
         Players.preloadNextEpisode(
             key = "${v.id}|$curFlag|${episodeIndex + 1}",
-            spec = PlaySpec(url = src.url, headers = src.headers, subs = src.subs),
+            spec = PlaySpec(
+                url = src.url,
+                headers = src.headers,
+                subs = src.subs,
+                format = src.format.takeIf { it.isNotBlank() },
+            ),
+            format = src.format.takeIf { it.isNotBlank() },
         )
     }
 
@@ -3540,17 +3552,9 @@ private fun VideoMetaSection(
                 .joinToString("/")
         }.takeIf { it.isNotEmpty() }
         val regionText = v.region.trim().takeIf { it.isNotEmpty() && it != "未知" }
-        // 导演/演员：各占一行、带字段名——「导演：张三」「演员：李四/王五」。
-        // 站源没给（或给的是「未知/无」）时整行不显示；演员名单只显示一行，超出末尾省略
-        fun nameList(raw: String): String = raw
-            .split(Regex("[、，,/／|]+|\\s{2,}"))
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && it != "未知" && it != "无" }
-            .distinct()
-            .joinToString("/")
-            .takeIf { it.isNotEmpty() }
-            .orEmpty()
-        val directorText = nameList(v.director)
+        // 导演：对齐 fongmi Vod.getDirector() 原样 trim，不拆分/不重排（音乐站把「专辑」放在这个字段，
+        // 专辑名常含 / 、空格等分隔符，按分隔符拆开会把专辑名切碎）
+        val directorText = v.director.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()
         // 演员不做任何拆分/改标点：站源怎么写就怎么显示（源里常用空格或逗号混排，
         // 强行统一分隔符反而会把名字切碎），只去掉首尾空白和「未知/无」这种空值
         val actorText = v.actor.trim().takeIf { it.isNotEmpty() && it != "未知" && it != "无" }.orEmpty()

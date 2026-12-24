@@ -291,39 +291,21 @@ class MultiSourceSearchViewModel(appContext: Context) : ViewModel() {
     }
 
     /**
-     * 对指定站点解析播放地址：spider 走 playerContent + 可选 jx 解析，HTTP 直接返回原 URL
+     * 对指定站点解析播放地址：与非跨站源路径共用 [SpiderManager.resolvePlayUrl] 这一份 fm 对齐解析器
+     * （url/playUrl/header/parse/jx/flag/format/subs/artwork/skips/position/msg），HTTP 站直接返回原 URL
      */
-    suspend fun resolvePlaySourceForSite(siteKey: String, playUrl: String, flag: String): PlaySource? =
-        withContext(Dispatchers.IO) {
-            val entry = _sites.value.firstOrNull { it.site.key == siteKey }
-                ?: return@withContext null
-            if (!entry.site.isSpider()) return@withContext PlaySource(playUrl)
-            val spider = spiderManager.getSpider(entry.site, entry.jarSpec)
-                ?: return@withContext PlaySource(playUrl)
-            val jsonStr = spiderManager.playerContent(spider, flag.ifBlank { entry.site.key }, playUrl)
-            if (jsonStr.isBlank()) return@withContext PlaySource(playUrl)
-            runCatching {
-                val obj = json.parseToJsonElement(jsonStr).jsonObject
-                val rawUrl = obj["url"]?.jsonPrimitive?.content ?: playUrl
-                val headers = mutableMapOf<String, String>()
-                obj["header"]?.let { el ->
-                    runCatching {
-                        el.jsonObject.entries.forEach { (k, v) ->
-                            headers[k] = v.jsonPrimitive.content
-                        }
-                    }
-                }
-                val parse = obj["parse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-                val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-                Log.d(TAG, "playerContent rawUrl=$rawUrl parse=$parse jx=$jx")
-                val finalUrl = if (com.ican.tvplay.data.remote.JxParser.needsParse(rawUrl, parse, jx)) {
-                    com.ican.tvplay.data.remote.JxParser.resolve(rawUrl, headers).ifBlank { rawUrl }
-                } else {
-                    rawUrl
-                }
-                PlaySource(url = finalUrl.ifBlank { playUrl }, headers = headers)
-            }.getOrNull()
-        }
+    suspend fun resolvePlaySourceForSite(siteKey: String, playUrl: String, flag: String): PlaySource? {
+        val entry = _sites.value.firstOrNull { it.site.key == siteKey } ?: return null
+        if (!entry.site.isSpider()) return PlaySource(playUrl)
+        return runCatching {
+            spiderManager.resolvePlayUrl(
+                site = entry.site,
+                jarSpec = entry.jarSpec,
+                playUrl = playUrl,
+                flag = flag,
+            )
+        }.onFailure { Log.w(TAG, "resolvePlaySourceForSite fail site=$siteKey", it) }.getOrNull()
+    }
 
     // ========== 内部解析（共享工具 VodParse）==========
 

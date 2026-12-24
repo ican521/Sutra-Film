@@ -113,6 +113,8 @@ data class PlaySource(
      * 预加载据此放弃：后台跑一次解析可能拉起 WebView 或额外网络流程，代价不划算。
      */
     val needParse: Boolean = false,
+    /** 站点给出的容器/音频格式提示（fongmi Result.format → Exo MediaItem.setMimeType） */
+    val format: String = "",
 )
 
 /**
@@ -1178,6 +1180,10 @@ class VideoRepository(
     /**
      * 播放前调用：spider 站经 playerContent 解析真实 URL（可能带 header）；
      * HTTP 站直接返回原 url。flag 为所选线路标识，缺省用视频首源。
+     *
+     * 对齐 fongmi SiteApi.loadPlayerContent：spider 与 type=4 的返回体全部交给
+     * [SpiderManager.parsePlayerContentJson] 这一份解析器（url/playUrl/header/parse/jx/flag/
+     * format/subs/artwork/skips/position/msg），不再和跨站源路径各写一套。
      */
     suspend fun resolvePlaySource(
         video: Video,
@@ -1188,88 +1194,34 @@ class VideoRepository(
         val loaded = _currentSite.value ?: return PlaySource(episode.playUrl)
         // 站点级 header（fongmi Site.header）：HTTP 站直接拉流也要带上，否则防盗链站 403/空
         val siteHeaders = loaded.site.headerMap()
+        val resolvedFlag = flag?.takeIf { it.isNotBlank() }
+            ?: video.playFrom.ifBlank { loaded.site.key }
         if (!loaded.site.isSpider()) {
             // type=4：播放地址要再经 api?play=&flag= 换一次（fongmi loadPlayerContent type 4 分支）
             if (loaded.site.type == 4) {
-                val json = apiClient.playerContentHttp(
-                    loaded.site,
-                    flag?.takeIf { it.isNotBlank() } ?: video.playFrom,
-                    episode.playUrl,
-                )
+                val json = apiClient.playerContentHttp(loaded.site, resolvedFlag, episode.playUrl)
                 if (!json.isNullOrBlank()) {
-                    val content = parsePlayerContent(json, episode.playUrl, siteHeaders, qualityPosition)
-                    if (content.url.isNotBlank()) return content
+                    val content = runCatching {
+                        spiderManager.parsePlayerContentJson(
+                            jsonStr = json,
+                            fallbackUrl = episode.playUrl,
+                            flag = resolvedFlag,
+                            siteHeaders = siteHeaders,
+                            qualityPosition = qualityPosition,
+                        )
+                    }.onFailure { Log.e(REPO_TAG, "type4 playerContent parse fail", it) }.getOrNull()
+                    if (content != null && content.url.isNotBlank() && !content.url.startsWith("{")) return content
                 }
             }
             return PlaySource(episode.playUrl, siteHeaders)
         }
-        val spider = currentSpider ?: return PlaySource(episode.playUrl, siteHeaders)
-        val resolvedFlag = flag?.takeIf { it.isNotBlank() }
-            ?: video.playFrom.ifBlank { loaded.site.key }
-        val json = spiderManager.playerContent(spider, resolvedFlag, episode.playUrl)
-        if (json.isBlank()) return PlaySource(episode.playUrl, siteHeaders)
-        return parsePlayerContent(json, episode.playUrl, siteHeaders, qualityPosition)
-    }
-
-    /**
-     * 解析 playerContent 返回的 JSON → 可播放地址 + 请求头。
-     * 对齐 fongmi Result：url 支持字符串/扁平数组/values 对象（[parsePlayerUrl]），
-     * header 为站点 header 与返回 header 的并集（返回的优先）。
-     */
-    private suspend fun parsePlayerContent(
-        json: String,
-        fallbackUrl: String,
-        siteHeaders: Map<String, String>,
-        qualityPosition: Int = -1,
-    ): PlaySource {
-        return runCatching {
-            val obj = rawJson.parseToJsonElement(json).jsonObject
-            // fongmi Result.Url：全部画质 + 当前 position（切画质时由调用方指定）
-            val qualities = com.ican.tvplay.data.remote.parsePlayerQualities(obj["url"])
-            val pos = (if (qualityPosition >= 0) qualityPosition else com.ican.tvplay.data.remote.parsePlayerPosition(obj["url"]))
-                .coerceIn(0, (qualities.size - 1).coerceAtLeast(0))
-            val rawUrl = com.ican.tvplay.data.remote.parsePlayerUrl(obj["url"], pos).ifBlank { fallbackUrl }
-            val headers = siteHeaders.toMutableMap()
-            obj["header"]?.let { el ->
-                runCatching {
-                    when (el) {
-                        is kotlinx.serialization.json.JsonObject -> el.entries.forEach { (k, v) ->
-                            (v as? kotlinx.serialization.json.JsonPrimitive)?.let { h -> headers[k] = h.content }
-                        }
-                        is kotlinx.serialization.json.JsonArray -> el.mapNotNull {
-                            (it as? kotlinx.serialization.json.JsonPrimitive)?.content
-                        }.forEach { line ->
-                            val idx = line.indexOf(':')
-                            if (idx > 0) headers[line.substring(0, idx).trim()] = line.substring(idx + 1).trim()
-                        }
-                        else -> Unit
-                    }
-                }
-            }
-            val parse = obj["parse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-            val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-            Log.d(REPO_TAG, "playerContent url=${rawUrl.take(120)} parse=$parse jx=$jx headers=${headers.keys}")
-            // parse=1/2 或 jx=1 → 需 jx 解析（很多 spider 返回的是解析页 URL 而非真实流）
-            val needParse = JxParser.needsParse(rawUrl, parse, jx)
-            val finalUrl = if (needParse) {
-                JxParser.resolve(rawUrl, headers).ifBlank { rawUrl }
-            } else {
-                rawUrl
-            }
-            // 站点提示文案（fongmi Result.msg）：非空说明这次没给出可用地址
-            val msg = obj["msg"]?.let { el ->
-                runCatching { el.jsonPrimitive.content }.getOrNull()
-            }?.trim().orEmpty()
-            PlaySource(
-                url = finalUrl.ifBlank { fallbackUrl },
-                headers = headers,
-                qualities = qualities,
-                qualityPosition = pos,
-                msg = msg,
-                needParse = needParse,
-            )
-        }.onFailure { Log.e(REPO_TAG, "parse playerContent fail", it) }
-            .getOrDefault(PlaySource(fallbackUrl, siteHeaders))
+        return spiderManager.resolvePlayUrl(
+            site = loaded.site,
+            jarSpec = loaded.jarSpec,
+            playUrl = episode.playUrl,
+            flag = resolvedFlag,
+            qualityPosition = qualityPosition,
+        )
     }
 
     // ---- 内部：按站点类型分发数据加载 ----
@@ -1610,37 +1562,12 @@ class VideoRepository(
     }
 
     /**
-     * 解析 vod_play_from / vod_play_url（逐条照抄 fongmi bean/Flag.setEpisodes）：
-     * ① 多线路用 $$$ 分隔，两串一一对应；
-     * ② 单线路内选集用 # 分隔（整串没有 # 时整串就是唯一一集）；
-     * ③ 每集按首个 $ 切成「集名$地址」，地址里允许再出现 $（因此只切 2 段）；
-     * ④ 没有 $ 的段落 fongmi 不丢弃，按「第N集 + 整段作为地址」保留 —— 之前我们会把它漏掉；
-     * ⑤ 完全相同的选集去重。
+     * 解析 vod_play_from / vod_play_url：与其余入口共用 [VodParse.parsePlayLines]
+     * （逐条照 fongmi `Flag.setEpisodes`：$$$ 分线路、# 分集、$ 切集名/地址、空集名 %02d 编号、去重、
+     * 空线路名丢弃）。
      */
-    private fun parsePlayLines(playFrom: String, playUrl: String): List<PlayLine> {
-        val flags = playFrom.split("$$$").map { it.trim() }
-        val urlGroups = playUrl.split("$$$")
-        return urlGroups.mapIndexedNotNull { groupIndex, group ->
-            val segments = if (group.contains("#")) group.split("#") else listOf(group)
-            val episodes = mutableListOf<Episode>()
-            segments.forEachIndexed { index, segment ->
-                val pair = segment.split("$", limit = 2)
-                val title = pair.getOrNull(0)?.trim().orEmpty()
-                val url = if (pair.size > 1) pair[1].trim() else segment.trim()
-                if (url.isEmpty()) return@forEachIndexed
-                val episode = Episode(
-                    index = index,
-                    title = title.ifBlank { "第${index + 1}集" },
-                    playUrl = url,
-                )
-                if (episodes.none { it.playUrl == episode.playUrl }) episodes.add(episode)
-            }
-            if (episodes.isEmpty()) return@mapIndexedNotNull null
-            val flag = flags.getOrNull(groupIndex)?.takeIf { it.isNotBlank() }
-                ?: "线路${groupIndex + 1}"
-            PlayLine(flag = flag, episodes = episodes)
-        }
-    }
+    private fun parsePlayLines(playFrom: String, playUrl: String): List<PlayLine> =
+        com.ican.tvplay.data.remote.VodParse.parsePlayLines(playFrom, playUrl)
 }
 
 /** 首页磁盘缓存：单个分类的首屏视频列表 */

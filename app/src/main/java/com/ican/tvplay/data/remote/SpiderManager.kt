@@ -341,18 +341,38 @@ class SpiderManager(private val appContext: Context) {
         }
     }
 
-    /** searchContent(key, quick) → JSON {list} */
-    suspend fun searchContent(spider: Any, key: String, quick: Boolean = true): String =
+    /**
+     * searchContent(key, quick[, page]) → JSON {list}
+     * 对齐 fongmi SiteApi.searchContent：第 2 页起调三参 `searchContent(key, quick, pg)`（支持翻页的 spider），
+     * spider 没有三参方法时回退两参。
+     */
+    suspend fun searchContent(spider: Any, key: String, quick: Boolean = true, page: Int = 1): String =
         withContext(Dispatchers.IO) {
             lockOf(spider).withLock {
                 runCatching {
-                    spider.javaClass.getMethod(
-                        "searchContent",
-                        String::class.java,
-                        Boolean::class.javaPrimitiveType,
-                    ).invoke(spider, key, quick) as? String ?: ""
+                    var result: String? = null
+                    if (page > 1) {
+                        val threeArg = runCatching {
+                            spider.javaClass.getMethod(
+                                "searchContent",
+                                String::class.java,
+                                Boolean::class.javaPrimitiveType,
+                                String::class.java,
+                            )
+                        }.getOrNull()
+                        if (threeArg != null) {
+                            result = threeArg.invoke(spider, key, quick, page.toString()) as? String
+                        }
+                    }
+                    result ?: (
+                        spider.javaClass.getMethod(
+                            "searchContent",
+                            String::class.java,
+                            Boolean::class.javaPrimitiveType,
+                        ).invoke(spider, key, quick) as? String ?: ""
+                        )
                 }
-            }.onFailure { Log.e(TAG, "searchContent fail key=$key", it) }.getOrDefault("")
+            }.onFailure { Log.e(TAG, "searchContent fail key=$key page=$page", it) }.getOrDefault("")
         }
 
     /**
@@ -520,6 +540,100 @@ class SpiderManager(private val appContext: Context) {
         return url.replace(Regex("^http://127\\.0\\.0\\.1:\\d+"), "http://127.0.0.1:$port")
     }
 
+    /**
+     * playerContent 返回体解析的唯一实现（对齐 fongmi `Result` + `SiteApi.loadPlayerContent` + `Source.fetch`）：
+     * spider 站、type=4 站、跨站源缓存播放全部共用这一份，不做单站特判。
+     * - url：字符串 / 扁平 [名,址] 数组 / {values,position} 对象（UrlAdapter）
+     * - playUrl：非空时拼在地址前（fongmi Result.getRealUrl = playUrl + url）
+     * - header：站点 header 打底、返回体 header 覆盖（fongmi Result.setHeader(site.getHeader())）
+     * - parse/jx/flag：needParse = parse==1 || jx==1 || isUseParse（线路 flag 属于配置 flags 且 playUrl 为空）
+     * - format：容器/音频 MIME 提示 → Exo MediaItem.setMimeType（fongmi PlaySpec.getFormat）
+     * - subs/artwork/skips/position/msg：与 fongmi Result 同名字段一一对应
+     */
+    suspend fun parsePlayerContentJson(
+        jsonStr: String,
+        fallbackUrl: String,
+        flag: String,
+        siteHeaders: Map<String, String> = emptyMap(),
+        qualityPosition: Int = -1,
+    ): com.ican.tvplay.data.PlaySource {
+        val json = Json { ignoreUnknownKeys = true }
+        val obj = json.parseToJsonElement(jsonStr).jsonObject
+        // 临时诊断：确认 jar 是否下发 web（网盘扫码登录）字段
+        if (obj.containsKey("web")) Log.d(TAG, "playerContent WEB field: ${obj["web"]}")
+        // 对齐 fongmi Result.Url：先取全部画质，再按 position/override 选中一条
+        val qualities = parsePlayerQualities(obj["url"])
+        val pos = (if (qualityPosition >= 0) qualityPosition else parsePlayerPosition(obj["url"]))
+            .coerceIn(0, (qualities.size - 1).coerceAtLeast(0))
+        val rawUrl = parsePlayerUrl(obj["url"], pos).ifBlank { fallbackUrl }
+        // fongmi Result.playUrl：非空时作为前缀拼在地址前（getRealUrl）
+        val playUrlPrefix = obj["playUrl"]?.let { el ->
+            runCatching { el.jsonPrimitive.content }.getOrNull()
+        }?.trim().orEmpty()
+        // header：站点 header 打底，返回体里的覆盖（fongmi Result.setHeader(site.getHeader())）
+        val headers = mutableMapOf<String, String>()
+        headers.putAll(siteHeaders)
+        obj["header"]?.let { el -> parseHeaderElement(el, headers) }
+        // 站点随播放下发的字幕与封面（fongmi Result.subs / Result.artwork）：
+        // 音乐源（如易听）只有音频轨，靠这两样才有「画面 + 歌词」。
+        val subs = parseSubs(obj["subs"])
+        val artwork = obj["artwork"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
+            ?.trim().orEmpty()
+        // 站点随播放下发的片头/中段/片尾片段（fongmi Result.skips）与续播起点（Result.position）
+        val skips = parseSkips(obj["skips"])
+        val resumeMs = obj["position"]?.let { el ->
+            runCatching { el.jsonPrimitive.longOrNull }.getOrNull()
+        } ?: 0L
+        val parse = obj["parse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+        val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
+        // fongmi SiteApi.loadPlayerContent：result.flag 为空时用当前线路 flag
+        val resultFlag = obj["flag"]?.let { el ->
+            runCatching { el.jsonPrimitive.content }.getOrNull()
+        }?.trim().orEmpty().ifBlank { flag }
+        // 容器/音频格式提示（fongmi Result.format → MediaItem.setMimeType）
+        val format = obj["format"]?.let { el ->
+            runCatching { el.jsonPrimitive.content }.getOrNull()
+        }?.trim().orEmpty()
+        // fongmi Result.needParse = parse==1 || jx==1；isUseParse = jx==1 或（playUrl 为空且线路 flag 在配置 flags 里）
+        val useParse = jx == 1 ||
+            (playUrlPrefix.isEmpty() && resultFlag.isNotEmpty() && vipFlags.contains(resultFlag))
+        val needParse = parse == 1 || jx == 1 || useParse
+        // 站点提示文案（fongmi Result.msg）：非空说明这次没给出可用地址
+        val msg = obj["msg"]?.let { el -> runCatching { el.jsonPrimitive.content }.getOrNull() }
+            ?.trim().orEmpty()
+        val composedUrl = if (playUrlPrefix.isNotEmpty()) playUrlPrefix + rawUrl else rawUrl
+        Log.d(
+            TAG,
+            "parsePlayerContent rawUrl=$composedUrl format=$format parse=$parse jx=$jx needParse=$needParse " +
+                "flag=$resultFlag pos=$pos/${qualities.size} headers=${headers.keys}",
+        )
+        val fixedUrl = fixProxyUrl(composedUrl)
+        if (fixedUrl != composedUrl) Log.d(TAG, "resolvePlayUrl proxy fixed: $fixedUrl")
+        val finalUrl = if (needParse) {
+            com.ican.tvplay.data.remote.JxParser.resolve(fixedUrl, headers).ifBlank { fixedUrl }
+        } else {
+            fixedUrl
+        }
+        // 每个画质条目也要走一遍代理端口修正，播放页切画质时直接用（省一次 jar 解析）
+        val fixedQualities = qualities.map { q ->
+            val qUrl = if (playUrlPrefix.isNotEmpty()) playUrlPrefix + q.url else q.url
+            q.copy(url = fixProxyUrl(qUrl))
+        }
+        return com.ican.tvplay.data.PlaySource(
+            url = percentEncodeUrl(finalUrl.ifBlank { fallbackUrl }),
+            headers = headers,
+            qualities = fixedQualities,
+            qualityPosition = pos,
+            subs = subs,
+            artwork = artwork,
+            skips = skips,
+            resumeMs = resumeMs,
+            msg = msg,
+            needParse = needParse,
+            format = format,
+        )
+    }
+
     /** 完整播放地址解析：spider 走 playerContent + 可选 jx/parse 二次解析，HTTP 站直接返回原 URL。
      * 供播放页延迟解析使用（某些网盘 jar 在 playerContent 时触发扫码弹窗，须在进入播放页后调用）。
      * @param qualityPosition 指定画质下标（播放页切画质时传入，fongmi SiteApi.playerContent 的 qualityPosition）；
@@ -563,79 +677,36 @@ class SpiderManager(private val appContext: Context) {
                 return@withContext resolvePlayUrl(site, jarSpec, playUrl, flag, qualityPosition, allowWeb = false)
             }
         }
-        runCatching {
-            val json = Json { ignoreUnknownKeys = true }
-            val obj = json.parseToJsonElement(jsonStr).jsonObject
-            // 临时诊断：确认 jar 是否下发 web（网盘扫码登录）字段
-            if (obj.containsKey("web")) Log.d(TAG, "playerContent WEB field: ${obj["web"]}")
-            // 对齐 fongmi Result.Url：先取全部画质，再按 position/override 选中一条
-            val qualities = parsePlayerQualities(obj["url"])
-            val pos = (if (qualityPosition >= 0) qualityPosition else parsePlayerPosition(obj["url"]))
-                .coerceIn(0, (qualities.size - 1).coerceAtLeast(0))
-            val rawUrl = parsePlayerUrl(obj["url"], pos).ifBlank { playUrl }
-            val headers = mutableMapOf<String, String>()
-            obj["header"]?.let { el -> parseHeaderElement(el, headers) }
-            // 站点随播放下发的字幕与封面（fongmi Result.subs / Result.artwork）：
-            // 音乐源（如易听）只有音频轨，靠这两样才有「画面 + 歌词」。
-            val subs = parseSubs(obj["subs"])
-            val artwork = obj["artwork"]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-                ?.trim().orEmpty()
-            // 站点随播放下发的片头/中段/片尾片段（fongmi Result.skips）与续播起点（Result.position）：
-            // 这两个字段 jar 早就在返回，之前只是没解析，导致「明明有片头数据却要手动标」。
-            val skips = parseSkips(obj["skips"])
-            val resumeMs = obj["position"]?.let { el ->
-                runCatching { el.jsonPrimitive.longOrNull }.getOrNull()
-            } ?: 0L
-            val parse = obj["parse"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-            val jx = obj["jx"]?.jsonPrimitive?.content?.toIntOrNull() ?: 0
-            Log.d(TAG, "resolvePlayUrl rawUrl=$rawUrl parse=$parse jx=$jx pos=$pos/${qualities.size} headers=${headers.keys}")
-            val fixedUrl = fixProxyUrl(rawUrl)
-            if (fixedUrl != rawUrl) Log.d(TAG, "resolvePlayUrl proxy fixed: $fixedUrl")
-            val needParse = com.ican.tvplay.data.remote.JxParser.needsParse(fixedUrl, parse, jx)
-            val finalUrl = if (needParse) {
-                com.ican.tvplay.data.remote.JxParser.resolve(fixedUrl, headers).ifBlank { fixedUrl }
-            } else {
-                fixedUrl
-            }
-            // 站点提示文案（fongmi Result.msg）：非空说明这次没给出可用地址
-            val msg = obj["msg"]?.let { el -> runCatching { el.jsonPrimitive.content }.getOrNull() }
-                ?.trim().orEmpty()
-            // 每个画质条目也要走一遍代理端口修正，播放页切画质时直接用（省一次 jar 解析）
-            val fixedQualities = qualities.map { q -> q.copy(url = fixProxyUrl(q.url)) }
-            com.ican.tvplay.data.PlaySource(
-                url = percentEncodeUrl(finalUrl.ifBlank { playUrl }),
-                headers = headers,
-                qualities = fixedQualities,
-                qualityPosition = pos,
-                subs = subs,
-                artwork = artwork,
-                skips = skips,
-                resumeMs = resumeMs,
-                msg = msg,
-                needParse = needParse,
+        val source = runCatching {
+            parsePlayerContentJson(
+                jsonStr = jsonStr,
+                fallbackUrl = fixedPlayUrl,
+                flag = flag,
+                siteHeaders = site.headerMap(),
+                qualityPosition = qualityPosition,
             )
-        }.getOrNull()?.let { source ->
-            // 网盘分享描述（形如 {"pg":"1","sToken":...}）不是可播放地址：
-            // jar 返回它说明「没解析出真实直链」，把它交给播放器只会得到一个必然失败的加载。
-            // 直接判失败，交给上层的换线路兜底逻辑处理。
-            if (source.url.isBlank() || source.url.startsWith("{")) {
-                Log.w(TAG, "resolvePlayUrl invalid url: ${source.url.take(120)} msg=${source.msg.take(80)}")
-                // 站点给了原因就带上（fongmi Result.msg，如「夸克盘容量不足」「请扫码登录」）：
-                // 播放页优先显示这句话，用户才知道该去清网盘 / 扫码，而不是干看转圈
-                throw PlayUrlUnavailableException(source.msg, site.key)
-            }
-            // jar 内置代理预检：部分 jar 返回指向其内置服务器的本机 URL（如 127.0.0.1:6677），但该服务器
-            // 未必真的起来了。提前抛错走线路兜底换下一条，与 fongmi 表现一致
-            if (!awaitLocalProxyAlive(source.url)) {
-                Log.w(TAG, "resolvePlayUrl local proxy dead: ${source.url.take(80)}")
-                throw java.io.IOException("local proxy not alive")
-            }
-            source
-        } ?: run {
+        }.onFailure { Log.e(TAG, "playerContent json parse fail site=${site.key}", it) }.getOrNull()
+        if (source == null) {
             // 解析不出 JSON（或 job 抛错）同样按「无源」处理，对齐 fongmi Result.fromJson 抛异常 → onError
             Log.w(TAG, "playerContent parse fail, treat as no source site=${site.key}")
             throw PlayUrlUnavailableException("", site.key)
         }
+        // 网盘分享描述（形如 {"pg":"1","sToken":...}）不是可播放地址：
+        // jar 返回它说明「没解析出真实直链」，把它交给播放器只会得到一个必然失败的加载。
+        // 直接判失败，交给上层的换线路兜底逻辑处理。
+        if (source.url.isBlank() || source.url.startsWith("{")) {
+            Log.w(TAG, "resolvePlayUrl invalid url: ${source.url.take(120)} msg=${source.msg.take(80)}")
+            // 站点给了原因就带上（fongmi Result.msg，如「夸克盘容量不足」「请扫码登录」）：
+            // 播放页优先显示这句话，用户才知道该去清网盘 / 扫码，而不是干看转圈
+            throw PlayUrlUnavailableException(source.msg, site.key)
+        }
+        // jar 内置代理预检：部分 jar 返回指向其内置服务器的本机 URL（如 127.0.0.1:6677），但该服务器
+        // 未必真的起来了。提前抛错走线路兜底换下一条，与 fongmi 表现一致
+        if (!awaitLocalProxyAlive(source.url)) {
+            Log.w(TAG, "resolvePlayUrl local proxy dead: ${source.url.take(80)}")
+            throw java.io.IOException("local proxy not alive")
+        }
+        source
     }
 
     /**

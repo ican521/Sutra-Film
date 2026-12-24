@@ -17,6 +17,7 @@ import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.EventListener
 import okhttp3.Handshake
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -527,16 +528,16 @@ class VodApiClient(
             runCatching {
                 // fongmi SiteApi.homeContent：type=4 只带 filter=true，其它 JSON 站带 ac=class
                 val url = if (site.type == 4) {
-                    buildUrl(site.api, mapOf("filter" to "true"))
+                    siteUrl(site, mapOf("filter" to "true"))
                 } else {
-                    buildUrl(site.api, mapOf("ac" to "class"))
+                    siteUrl(site, mapOf("ac" to "class"))
                 }
                 Log.d(TAG, "homeClasses url=$url")
                 val body = get(url, site.headerMap())
                 Log.d(TAG, "homeClasses bytes=${body.length}, head=${body.take(200)}")
                 val result = json.decodeFromString<VodListResult>(body)
                 Log.d(TAG, "homeClasses classes=${result.classes.size} list=${result.list.size}")
-                result.classes to result.list
+                result.classes to resolvePics(result.list, url, site)
             }.onFailure { Log.e(TAG, "homeClasses fail", it) }.getOrDefault(emptyList<VodClass>() to emptyList())
         }
 
@@ -549,13 +550,13 @@ class VodApiClient(
                 val params = linkedMapOf("ac" to ac, "t" to typeId, "pg" to page.toString())
                 // type=4（ext-api）额外带 ext：fongmi 总是发送 base64(extend)，无筛选时就是 "{}" 的 URL-safe base64
                 if (site.type == 4) params["ext"] = "e30"
-                val url = buildUrl(site.api, params)
+                val url = siteUrl(site, params)
                 Log.d(TAG, "categoryVideos url=$url")
                 val body = get(url, site.headerMap())
                 Log.d(TAG, "categoryVideos bytes=${body.length}, head=${body.take(200)}")
                 val result = json.decodeFromString<VodListResult>(body)
                 Log.d(TAG, "categoryVideos list=${result.list.size} page=${result.page} pageCount=${result.pageCount}")
-                result
+                result.copy(list = resolvePics(result.list, url, site))
             }.onFailure { Log.e(TAG, "categoryVideos fail", it) }.getOrDefault(VodListResult())
         }
 
@@ -565,22 +566,22 @@ class VodApiClient(
         withContext(Dispatchers.IO) {
             runCatching {
                 val headers = site.headerMap()
-                val fongmiStyle = buildUrl(
-                    site.api,
+                val fongmiStyle = siteUrl(
+                    site,
                     linkedMapOf("wd" to keyword, "quick" to "false", "extend" to ""),
                 )
                 Log.d(TAG, "search url=$fongmiStyle")
                 val body = get(fongmiStyle, headers)
                 Log.d(TAG, "search bytes=${body.length}")
-                val first = runCatching { json.decodeFromString<VodListResult>(body).list }
+                val first = runCatching { resolvePics(json.decodeFromString<VodListResult>(body).list, fongmiStyle, site) }
                     .getOrDefault(emptyList())
                 if (first.isNotEmpty()) return@runCatching first
 
                 val ac = if (site.type == 0) "videolist" else "detail"
-                val legacy = buildUrl(site.api, linkedMapOf("ac" to ac, "wd" to keyword))
+                val legacy = siteUrl(site, linkedMapOf("ac" to ac, "wd" to keyword))
                 Log.d(TAG, "search fallback url=$legacy")
                 val body2 = get(legacy, headers)
-                json.decodeFromString<VodListResult>(body2).list
+                resolvePics(json.decodeFromString<VodListResult>(body2).list, legacy, site)
             }.onFailure { Log.e(TAG, "search fail", it) }.getOrDefault(emptyList())
         }
 
@@ -599,9 +600,9 @@ class VodApiClient(
         withContext(Dispatchers.IO) {
             runCatching {
                 val headers = site.headerMap()
-                val url = buildUrl(site.api, linkedMapOf("ac" to "videolist", "wd" to keyword))
+                val url = siteUrl(site, linkedMapOf("ac" to "videolist", "wd" to keyword))
                 val body = get(url, headers, timeoutMs)
-                json.decodeFromString<VodListResult>(body).list
+                resolvePics(json.decodeFromString<VodListResult>(body).list, url, site)
             }.onFailure { Log.e(TAG, "quickSearch ${site.key} fail: ${it.message}") }.getOrDefault(emptyList())
         }
 
@@ -609,11 +610,11 @@ class VodApiClient(
     suspend fun detail(site: TvBoxSite, vodId: String, timeoutMs: Long = 0L): VodItem? =
         withContext(Dispatchers.IO) {
         runCatching {
-            val url = buildUrl(site.api, mapOf("ac" to "detail", "ids" to vodId))
+            val url = siteUrl(site, mapOf("ac" to "detail", "ids" to vodId))
             Log.d(TAG, "detail url=$url")
             val body = get(url, site.headerMap(), timeoutMs)
             Log.d(TAG, "detail bytes=${body.length}, head=${body.take(200)}")
-            json.decodeFromString<VodDetailResult>(body).list.firstOrNull()
+            resolvePics(json.decodeFromString<VodDetailResult>(body).list, url, site).firstOrNull()
         }.onFailure { Log.e(TAG, "detail fail", it) }.getOrNull()
     }
 
@@ -626,11 +627,11 @@ class VodApiClient(
             val ids = vodIds.filter { it.isNotBlank() }.distinct()
             if (ids.isEmpty()) return@withContext emptyList()
             runCatching {
-                val url = buildUrl(site.api, mapOf("ac" to "detail", "ids" to ids.joinToString(",")))
+                val url = siteUrl(site, mapOf("ac" to "detail", "ids" to ids.joinToString(",")))
                 Log.d(TAG, "detailBatch size=${ids.size} url=${url.take(300)}")
                 val body = get(url, site.headerMap())
                 Log.d(TAG, "detailBatch bytes=${body.length}, head=${body.take(200)}")
-                json.decodeFromString<VodDetailResult>(body).list
+                resolvePics(json.decodeFromString<VodDetailResult>(body).list, url, site)
             }.onFailure { Log.e(TAG, "detailBatch fail", it) }.getOrDefault(emptyList())
         }
 
@@ -641,7 +642,7 @@ class VodApiClient(
     suspend fun playerContentHttp(site: TvBoxSite, flag: String, playId: String): String? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = buildUrl(site.api, mapOf("play" to playId, "flag" to flag))
+                val url = siteUrl(site, mapOf("play" to playId, "flag" to flag))
                 Log.d(TAG, "playerContentHttp url=$url")
                 val body = get(url, site.headerMap())
                 Log.d(TAG, "playerContentHttp bytes=${body.length}, head=${body.take(200)}")
@@ -678,4 +679,40 @@ class VodApiClient(
         }
         return builder.toString()
     }
+
+    /**
+     * 对齐 fongmi SiteApi.newCall：站点 ext 非空时，所有 JSON 站请求都带上 extend 参数
+     * （已有 extend 键时以调用方为准，例如搜索固定传空串）。
+     */
+    private fun siteUrl(site: TvBoxSite, params: Map<String, String>): String {
+        val ext = site.extAsString()
+        val withExt = if (ext.isNotBlank() && !params.containsKey("extend")) {
+            params + ("extend" to ext)
+        } else {
+            params
+        }
+        return buildUrl(site.api, withExt)
+    }
+
+    /**
+     * 对齐 fongmi SiteApi.resolvePic：type 0/1 站点的 vod_pic 是相对路径时，按本次请求的 URL 补全
+     * （只解析 @Headers= 等后缀标记之前的部分，后缀原样保留）。
+     */
+    private fun resolvePics(items: List<VodItem>, baseUrl: String, site: TvBoxSite): List<VodItem> {
+        if (site.type != 0 && site.type != 1) return items
+        val base = baseUrl.toHttpUrlOrNull() ?: return items
+        return items.map { item ->
+            val pic = item.vodPic
+            if (pic.isEmpty() || URI_SCHEME.containsMatchIn(pic)) return@map item
+            val end = PIC_HEADERS.find(pic)?.range?.first ?: pic.length
+            if (end == 0) return@map item
+            val resolved = base.resolve(pic.substring(0, end)) ?: return@map item
+            item.copy(vodPic = resolved.toString() + pic.substring(end))
+        }
+    }
 }
+
+/** fongmi SiteApi.URI_SCHEME：pic 已是完整地址（http:/https:/data: 等）时不补全 */
+private val URI_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+/** fongmi SiteApi.PIC_HEADERS：vod_pic 可带 @Headers= / @Cookie= / @Referer= / @User-Agent= 后缀 */
+private val PIC_HEADERS = Regex("@(Headers|Cookie|Referer|User-Agent)=")
