@@ -1,0 +1,1142 @@
+package com.ican.tvplay.player.music
+
+import android.os.SystemClock
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import com.ican.tvplay.R
+import com.ican.tvplay.player.core.Players
+import com.ican.tvplay.ui.components.AppIcons
+import com.ican.tvplay.ui.components.MiuixBackButton
+import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
+import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.theme.BrandPink
+import com.ican.tvplay.ui.theme.LocalDarkTheme
+import com.ican.tvplay.ui.theme.Spacing
+import com.ican.tvplay.ui.theme.appMiuixColors
+import com.ican.tvplay.util.posterModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
+import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.PI
+import kotlin.math.sin
+
+/** 音乐播放模式（单曲循环 / 列表循环 / 顺序播放），切换顺序对齐 CatTV MusicPlayMode */
+enum class MusicPlayMode(val label: String, @DrawableRes val iconRes: Int) {
+    SINGLE("单曲循环", R.drawable.ic_repeat_one),
+    LIST("列表循环", R.drawable.ic_repeat),
+    ORDER("顺序播放", R.drawable.ic_order_play);
+
+    fun toggled(): MusicPlayMode = when (this) {
+        SINGLE -> LIST
+        LIST -> ORDER
+        ORDER -> SINGLE
+    }
+
+    companion object {
+        fun of(name: String?): MusicPlayMode = entries.firstOrNull { it.name == name } ?: ORDER
+    }
+}
+
+/** 音乐播放定时关闭截止时间（elapsedRealtime），对齐 CatTV PlaybackStopTimerState */
+object MusicTimerState {
+    private val current = MutableStateFlow(0L)
+    val deadline: StateFlow<Long> = current.asStateFlow()
+
+    fun apply(minutes: Long?) {
+        current.value = if (minutes == null || minutes <= 0L) {
+            0L
+        } else {
+            SystemClock.elapsedRealtime() + minutes * 60_000L
+        }
+    }
+
+    internal fun clear() {
+        current.value = 0L
+    }
+}
+
+/**
+ * 独立音乐播放器界面（对齐 CatTV v1.4.6 `ui/music/MusicPlayerScreen.kt`）：
+ * 顶栏（返回 / 居中站源名 / 定时关闭）+ 圆角封面 + 左对齐歌名与副标题 + 滚动歌词 +
+ * 波形进度条（保留现有进度条样式）+ 纯图标播放控制 + 底部四段胶囊动作条。
+ */
+/** 宿主包装：在独立子组合里收集播放器状态与进度，避免整页 PlayerScreen 随进度每帧重组。 */
+@Composable
+fun MusicPlayerHost(
+    title: String,
+    subtitle: String,
+    sourceName: String,
+    artwork: String,
+    lyrics: List<LyricLine>,
+    playMode: MusicPlayMode,
+    collected: Boolean,
+    queue: List<String>,
+    queueIndex: Int,
+    onBack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSelectQueue: (Int) -> Unit,
+    onCyclePlayMode: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onCast: () -> Unit,
+) {
+    val playerState by Players.state.collectAsStateWithLifecycle()
+    val progress by Players.progress.collectAsStateWithLifecycle()
+    val timerDeadline by MusicTimerState.deadline.collectAsStateWithLifecycle()
+    LaunchedEffect(timerDeadline) {
+        if (timerDeadline <= 0L) return@LaunchedEffect
+        while (true) {
+            val remain = timerDeadline - SystemClock.elapsedRealtime()
+            if (remain <= 0L) {
+                Players.pause()
+                MusicTimerState.clear()
+                break
+            }
+            delay(remain.coerceAtMost(1000L))
+        }
+    }
+    MusicPlayerScreen(
+        title = title,
+        subtitle = subtitle,
+        sourceName = sourceName,
+        artwork = artwork,
+        lyrics = lyrics,
+        playing = playerState.playing,
+        buffering = playerState.buffering && !playerState.playing,
+        positionMs = progress.positionMs,
+        durationMs = progress.durationMs,
+        playMode = playMode,
+        collected = collected,
+        queue = queue,
+        queueIndex = queueIndex,
+        error = playerState.error,
+        timerDeadline = timerDeadline,
+        onBack = onBack,
+        onTogglePlay = onTogglePlay,
+        onPrevious = onPrevious,
+        onNext = onNext,
+        onSeek = onSeek,
+        onSelectQueue = onSelectQueue,
+        onCyclePlayMode = onCyclePlayMode,
+        onToggleCollect = onToggleCollect,
+        onCast = onCast,
+        onTimer = { minutes -> MusicTimerState.apply(minutes) },
+    )
+}
+
+/** 音频后缀兜底判定（配合播放结果 format 判断纯音频源） */
+fun looksLikeAudioUrl(url: String): Boolean {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return AUDIO_EXTS.any { path.endsWith(it) }
+}
+
+private val AUDIO_EXTS = listOf(
+    ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".ape", ".mka",
+)
+
+/** 字幕列表里名为歌词的条目（对齐 CatTV PlaybackFetch 的 subs 歌词兜底） */
+fun lyricFromSubs(subs: List<com.ican.tvplay.player.core.SubItem>): String =
+    subs.firstOrNull { sub ->
+        val joined = listOf(sub.name, sub.url, sub.mimeType.orEmpty()).joinToString(" ").lowercase()
+        listOf("歌词", "lyric", "lrc", "ktv").any { joined.contains(it) }
+    }?.url.orEmpty()
+
+@Composable
+fun MusicPlayerScreen(
+    title: String,
+    subtitle: String,
+    sourceName: String,
+    artwork: String,
+    lyrics: List<LyricLine>,
+    playing: Boolean,
+    buffering: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    playMode: MusicPlayMode,
+    collected: Boolean,
+    queue: List<String>,
+    queueIndex: Int,
+    error: String? = null,
+    timerDeadline: Long = 0L,
+    onBack: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onSelectQueue: (Int) -> Unit,
+    onCyclePlayMode: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onCast: () -> Unit,
+    onTimer: (Long?) -> Unit,
+) {
+    val dark = LocalDarkTheme.current
+    val context = LocalContext.current
+    var queueVisible by remember { mutableStateOf(false) }
+    var timerVisible by remember { mutableStateOf(false) }
+    val scheme = rememberMusicScheme()
+    val artworkModel = remember(artwork) {
+        artwork.takeIf { it.isNotBlank() }?.let { posterModel(context, it) }
+    }
+    val waveSeed = remember(title, sourceName) { (title + "|" + sourceName).hashCode() }
+    val miuixColors = appMiuixColors(0, dark)
+
+    MiuixTheme(colors = miuixColors) {
+        Box(modifier = Modifier.fillMaxSize().background(scheme.surface)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                MusicTopBar(
+                    title = title,
+                    subtitle = subtitle,
+                    timerActive = timerDeadline > 0L,
+                    scheme = scheme,
+                    onBack = onBack,
+                    onTimer = { timerVisible = true },
+                )
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val side = minOf(maxWidth * 0.88f, maxHeight)
+                    MusicCover(
+                        artworkModel = artworkModel,
+                        side = side,
+                        scheme = scheme,
+                    )
+                }
+
+                if (lyrics.isNotEmpty()) {
+                    MusicLyrics(
+                        lines = lyrics,
+                        positionMs = positionMs,
+                        onSeekLine = onSeek,
+                        scheme = scheme,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                    )
+                }
+
+                MusicWaveProgress(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    waveSeed = waveSeed,
+                    playing = playing,
+                    scheme = scheme,
+                    onSeek = onSeek,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 28.dp)
+                        .padding(top = 8.dp),
+                )
+
+                MusicControls(
+                    playing = playing,
+                    buffering = buffering,
+                    scheme = scheme,
+                    onTogglePlay = onTogglePlay,
+                    onPrevious = onPrevious,
+                    onNext = onNext,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                MusicBottomActions(
+                    playMode = playMode,
+                    collected = collected,
+                    scheme = scheme,
+                    onCyclePlayMode = onCyclePlayMode,
+                    onToggleCollect = onToggleCollect,
+                    onCast = onCast,
+                    onOpenQueue = { queueVisible = true },
+                )
+
+                Spacer(Modifier.height(16.dp))
+            }
+
+            MusicTipOverlay(msg = error.orEmpty(), loading = false, err = true, scheme = scheme)
+
+            if (queueVisible) {
+                MusicQueueDialog(
+                    queue = queue,
+                    queueIndex = queueIndex,
+                    scheme = scheme,
+                    onDismiss = { queueVisible = false },
+                    onSelect = { index ->
+                        queueVisible = false
+                        onSelectQueue(index)
+                    },
+                )
+            }
+
+            MusicTimerSheet(
+                show = timerVisible,
+                deadline = timerDeadline,
+                onDismiss = { timerVisible = false },
+                onApply = { minutes ->
+                    onTimer(minutes)
+                    timerVisible = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicQueueDialog(
+    queue: List<String>,
+    queueIndex: Int,
+    scheme: MusicScheme,
+    onDismiss: () -> Unit,
+    onSelect: (Int) -> Unit,
+) {
+    OverlayDialog(
+        show = true,
+        title = null,
+        backgroundColor = scheme.surfaceContainer,
+        renderInRootScaffold = true,
+        largeScreen = false,
+        onDismissRequest = onDismiss,
+        outsideMargin = DpSize(20.dp, 0.dp),
+        insideMargin = DpSize(0.dp, 0.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                text = "播放列表",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+            )
+            val listState = rememberLazyListState()
+            LaunchedEffect(Unit) {
+                if (queueIndex in queue.indices) {
+                    listState.scrollToItem(queueIndex)
+                }
+            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                itemsIndexed(queue) { index, name ->
+                    val current = index == queueIndex
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvCardEffect(
+                                onClick = { onSelect(index) },
+                                shape = RoundedCornerShape(12.dp),
+                                focusedScale = 1.02f,
+                                glow = false,
+                            )
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = name.ifEmpty { "第 ${index + 1} 首" },
+                            fontSize = 16.sp,
+                            color = if (current) scheme.primary else scheme.onSurface,
+                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (current) {
+                            Icon(
+                                painter = painterResource(R.drawable.player_ic_play),
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTimerSheet(
+    show: Boolean,
+    deadline: Long,
+    onDismiss: () -> Unit,
+    onApply: (Long?) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    var remaining by remember(deadline) {
+        mutableLongStateOf((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+    LaunchedEffect(deadline) {
+        while (true) {
+            remaining = (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+            delay(1000)
+        }
+    }
+    var input by remember { mutableStateOf("30") }
+    val minutes = input.toLongOrNull()
+    val valid = minutes != null && minutes in 1L..1440L
+    MiuixBottomSheetDialog(
+        show = show,
+        title = "定时关闭",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Spacing.corner))
+                    .background(colors.surfaceContainerHigh)
+                    .padding(Spacing.dialogItemPadding),
+            ) {
+                Text(
+                    text = if (deadline <= 0L) {
+                        "当前未开启定时关闭"
+                    } else {
+                        "剩余 ${remaining / 60_000} 分 ${(remaining / 1000) % 60} 秒，到点自动暂停播放"
+                    },
+                    fontSize = 15.sp,
+                    color = colors.onBackground,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+            ) {
+                listOf(15L, 30L, 60L, 90L).forEach { preset ->
+                    val selected = minutes == preset
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .tvCardEffect(
+                                onClick = { input = preset.toString() },
+                                shape = RoundedCornerShape(12.dp),
+                                focusedScale = 1.05f,
+                                glow = false,
+                            )
+                            .background(if (selected) colors.primary else colors.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "$preset 分钟",
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            color = if (selected) colors.onPrimary else colors.onBackground,
+                        )
+                    }
+                }
+            }
+            MiuixTextField(
+                value = input,
+                onValueChange = { text ->
+                    if (text.length <= 4 && text.all(Char::isDigit)) input = text
+                },
+                label = "分钟（1-1440）",
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.padding(top = Spacing.titleToValueGap),
+            ) {
+                MiuixTextButton(
+                    text = "取消定时",
+                    onClick = { onApply(null) },
+                    enabled = deadline > 0L,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(Spacing.dialogButtonGap))
+                MiuixTextButton(
+                    text = "开启",
+                    onClick = { onApply(minutes) },
+                    enabled = valid,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTopBar(
+    title: String,
+    subtitle: String,
+    timerActive: Boolean,
+    scheme: MusicScheme,
+    onBack: () -> Unit,
+    onTimer: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MiuixBackButton(onClick = onBack)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(Spacing.circleButton)
+                .tvCardEffect(
+                    onClick = onTimer,
+                    shape = CircleShape,
+                    focusedScale = 1.1f,
+                    glow = false,
+                )
+                .clip(CircleShape)
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_detail_timer),
+                contentDescription = if (timerActive) "定时已开启" else "定时关闭",
+                tint = if (timerActive) {
+                    MiuixTheme.colorScheme.primary
+                } else {
+                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                },
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicBottomActions(
+    playMode: MusicPlayMode,
+    collected: Boolean,
+    scheme: MusicScheme,
+    onCyclePlayMode: () -> Unit,
+    onToggleCollect: () -> Unit,
+    onCast: () -> Unit,
+    onOpenQueue: () -> Unit,
+) {
+    val segmentCount = 4
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .width(296.dp)
+                .height(60.dp)
+                .shadow(
+                    elevation = 6.dp,
+                    shape = CapsuleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.06f),
+                    spotColor = Color.Black.copy(alpha = 0.06f),
+                )
+                .clip(CapsuleShape)
+                .background(scheme.surfaceContainer)
+                .padding(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BottomActionItem(
+                    iconRes = playMode.iconRes,
+                    label = playMode.label,
+                    active = playMode != MusicPlayMode.ORDER,
+                    activeColor = scheme.primary,
+                    onActiveColor = scheme.onPrimary,
+                    scheme = scheme,
+                    shape = segmentShape(index = 0, count = segmentCount),
+                    onClick = onCyclePlayMode,
+                    modifier = Modifier.weight(1f),
+                )
+                BottomActionItem(
+                    iconVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                    label = if (collected) "取消收藏" else "收藏",
+                    active = collected,
+                    activeColor = BrandPink,
+                    onActiveColor = Color.White,
+                    scheme = scheme,
+                    shape = segmentShape(index = 1, count = segmentCount),
+                    onClick = onToggleCollect,
+                    modifier = Modifier.weight(1f),
+                )
+                BottomActionItem(
+                    iconRes = R.drawable.ic_detail_cast,
+                    label = "投屏",
+                    active = false,
+                    activeColor = scheme.primary,
+                    onActiveColor = scheme.onPrimary,
+                    scheme = scheme,
+                    shape = segmentShape(index = 2, count = segmentCount),
+                    onClick = onCast,
+                    modifier = Modifier.weight(1f),
+                )
+                BottomActionItem(
+                    iconRes = R.drawable.ic_music_queue,
+                    label = "播放列表",
+                    active = false,
+                    activeColor = scheme.primary,
+                    onActiveColor = scheme.onPrimary,
+                    scheme = scheme,
+                    shape = segmentShape(index = 3, count = segmentCount),
+                    onClick = onOpenQueue,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomActionItem(
+    @DrawableRes iconRes: Int = 0,
+    iconVector: ImageVector? = null,
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onActiveColor: Color,
+    scheme: MusicScheme,
+    shape: Shape,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val background by animateColorAsState(
+        targetValue = if (active) activeColor else scheme.surfaceBright,
+        animationSpec = tween(durationMillis = 250),
+        label = "bottomActionColor",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .tvCardEffect(
+                onClick = onClick,
+                shape = shape,
+                focusedScale = 1.04f,
+                glow = false,
+            )
+            .background(background),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (iconVector != null) {
+            Icon(
+                imageVector = iconVector,
+                contentDescription = label,
+                tint = if (active) onActiveColor else scheme.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
+        } else {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                tint = if (active) onActiveColor else scheme.onSurface,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+private val SegmentCornerLarge = CornerSize(percent = 50)
+
+private val SegmentCornerSmall = CornerSize(8.dp)
+
+private fun segmentShape(index: Int, count: Int): Shape = when (index) {
+    0 -> RoundedCornerShape(
+        topStart = SegmentCornerLarge,
+        topEnd = SegmentCornerSmall,
+        bottomEnd = SegmentCornerSmall,
+        bottomStart = SegmentCornerLarge,
+    )
+
+    count - 1 -> RoundedCornerShape(
+        topStart = SegmentCornerSmall,
+        topEnd = SegmentCornerLarge,
+        bottomEnd = SegmentCornerLarge,
+        bottomStart = SegmentCornerSmall,
+    )
+
+    else -> RoundedCornerShape(SegmentCornerSmall)
+}
+
+@Composable
+private fun MusicCover(
+    artworkModel: Any?,
+    side: Dp,
+    scheme: MusicScheme,
+) {
+    Box(
+        modifier = Modifier
+            .size(side)
+            .clip(RoundedCornerShape(16.dp))
+            .background(scheme.surfaceContainerHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (artworkModel != null) {
+            AsyncImage(
+                model = artworkModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_music_note),
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(72.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicLyrics(
+    lines: List<LyricLine>,
+    positionMs: Long,
+    onSeekLine: (Long) -> Unit,
+    scheme: MusicScheme,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val current = remember(lines, positionMs) { lyricIndex(lines, positionMs) }
+    LaunchedEffect(current) {
+        if (current >= 0) listState.animateScrollToItem((current - 1).coerceAtLeast(0))
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        itemsIndexed(lines) { index, line ->
+            val active = index == current
+            Text(
+                text = line.text,
+                fontSize = if (active) 16.sp else 14.sp,
+                color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
+                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .tvCardEffect(
+                        onClick = { onSeekLine(line.timeMs) },
+                        shape = RoundedCornerShape(12.dp),
+                        focusedScale = 1.02f,
+                        glow = false,
+                    )
+                    .padding(vertical = 6.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicWaveProgress(
+    positionMs: Long,
+    durationMs: Long,
+    waveSeed: Int,
+    playing: Boolean,
+    scheme: MusicScheme,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    val amplitudes = remember { WaveAmplitudeCache() }
+    val duration = durationMs.coerceAtLeast(1L)
+    val fraction = if (dragging) dragFraction else (positionMs.toFloat() / duration).coerceIn(0f, 1f)
+
+    val phaseState = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(playing) {
+        if (!playing) {
+            phaseState.value = 0f
+            return@LaunchedEffect
+        }
+        var startNanos = 0L
+        var lastEmitNanos = 0L
+        while (true) {
+            withFrameNanos { now ->
+                if (startNanos == 0L) {
+                    startNanos = now
+                    lastEmitNanos = now
+                }
+                if (now - lastEmitNanos >= WAVE_FRAME_INTERVAL_NANOS) {
+                    lastEmitNanos = now
+                    val elapsed = (now - startNanos) % WAVE_PERIOD_NANOS
+                    phaseState.value = elapsed.toFloat() / WAVE_PERIOD_NANOS.toFloat() * TWO_PI
+                }
+            }
+        }
+    }
+
+    val playedColor = scheme.onSurface
+    val idleColor = scheme.onSurface.copy(alpha = 0.22f)
+
+    Column(modifier = modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(40.dp)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .pointerInput(durationMs) {
+                    detectTapGestures { offset ->
+                        if (durationMs > 0) {
+                            val target = (offset.x / size.width).coerceIn(0f, 1f)
+                            onSeek((target * durationMs).toLong())
+                        }
+                    }
+                }
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        dragFraction = (dragFraction + delta / widthPx).coerceIn(0f, 1f)
+                    },
+                    onDragStarted = { offset ->
+                        dragging = true
+                        dragFraction = (offset.x / widthPx).coerceIn(0f, 1f)
+                    },
+                    onDragStopped = {
+                        dragging = false
+                        if (durationMs > 0) onSeek((dragFraction * durationMs).toLong())
+                    },
+                ),
+        ) {
+            val barWidth = 3.dp.toPx()
+            val step = barWidth + 1.5.dp.toPx()
+            val count = (size.width / step).toInt().coerceAtLeast(1)
+            val centerY = size.height / 2f
+            val minHeight = 4.dp.toPx()
+            val maxHeight = (size.height - 2.dp.toPx()).coerceAtLeast(minHeight)
+            val playedX = size.width * fraction
+            val phase = phaseState.value
+            val amplitudeValues = amplitudes.get(count, waveSeed)
+
+            for (index in 0 until count) {
+                val amplitude = amplitudeValues[index] *
+                    (0.84f + 0.16f * sin(phase + index * 0.35f))
+                val barHeight = (minHeight + (maxHeight - minHeight) * amplitude)
+                    .coerceIn(minHeight, maxHeight)
+                val x = index * step + barWidth / 2f
+                drawRoundRect(
+                    color = if (x <= playedX) playedColor else idleColor,
+                    topLeft = Offset(x - barWidth / 2f, centerY - barHeight / 2f),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatDuration(if (dragging) (dragFraction * durationMs).toLong() else positionMs),
+                fontSize = 12.sp,
+                color = scheme.onSurfaceVariant,
+            )
+            Text(
+                text = formatDuration(durationMs),
+                fontSize = 12.sp,
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MusicControls(
+    playing: Boolean,
+    buffering: Boolean,
+    scheme: MusicScheme,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MusicSkipButton(
+            iconRes = R.drawable.player_ic_prev,
+            label = "上一首",
+            scheme = scheme,
+            onClick = onPrevious,
+        )
+        Spacer(Modifier.width(26.dp))
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .tvCardEffect(
+                    onClick = onTogglePlay,
+                    shape = CircleShape,
+                    focusedScale = 1.08f,
+                    glow = false,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (buffering) {
+                CircularProgressIndicator(
+                    color = scheme.onSurface,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(34.dp),
+                )
+            } else {
+                Icon(
+                    painter = painterResource(
+                        if (playing) R.drawable.player_ic_pause else R.drawable.player_ic_play,
+                    ),
+                    contentDescription = if (playing) "暂停" else "播放",
+                    tint = scheme.onSurface,
+                    modifier = Modifier.size(54.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(26.dp))
+        MusicSkipButton(
+            iconRes = R.drawable.player_ic_next,
+            label = "下一首",
+            scheme = scheme,
+            onClick = onNext,
+        )
+    }
+}
+
+@Composable
+private fun MusicSkipButton(
+    @DrawableRes iconRes: Int,
+    label: String,
+    scheme: MusicScheme,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .tvCardEffect(
+                onClick = onClick,
+                shape = CircleShape,
+                focusedScale = 1.1f,
+                glow = false,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = label,
+            tint = scheme.onSurface,
+            modifier = Modifier.size(28.dp),
+        )
+    }
+}
+
+private val CapsuleShape = RoundedCornerShape(percent = 50)
+
+@Composable
+private fun MusicTipOverlay(
+    msg: String,
+    loading: Boolean,
+    err: Boolean,
+    scheme: MusicScheme,
+) {
+    if (msg.isEmpty()) return
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (loading) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(10.dp))
+            }
+            Text(
+                text = msg,
+                fontSize = 14.sp,
+                color = if (err) scheme.error else scheme.onSurface,
+            )
+        }
+    }
+}
+
+private val TWO_PI = (2f * PI).toFloat()
+
+private const val WAVE_PERIOD_NANOS = 2_000_000_000L
+
+private const val WAVE_FRAME_INTERVAL_NANOS = 1_000_000_000L / 30
+
+private class WaveAmplitudeCache {
+    private var seed = Int.MIN_VALUE
+    private var count = -1
+    private var values = FloatArray(0)
+
+    fun get(count: Int, seed: Int): FloatArray {
+        if (count != this.count || seed != this.seed) {
+            this.count = count
+            this.seed = seed
+            values = FloatArray(count) { waveAmplitude(it, seed) }
+        }
+        return values
+    }
+}
+
+private fun waveAmplitude(index: Int, seed: Int): Float {
+    val fine = waveNoise(index, seed)
+    val coarse = waveNoise(index / 5, seed + 17)
+    return (0.35f + 0.65f * (0.6f * fine + 0.4f * coarse)).coerceIn(0.15f, 1f)
+}
+
+private fun waveNoise(value: Int, seed: Int): Float {
+    var x = value * 374761393 + seed * 668265263
+    x = (x xor (x shr 13)) * 1274126177
+    x = x xor (x shr 16)
+    return (x and 0x7FFFFFFF).toFloat() / 0x7FFFFFFF.toFloat()
+}
+
+private fun lyricIndex(lines: List<LyricLine>, positionMs: Long): Int {
+    if (lines.isEmpty()) return -1
+    var low = 0
+    var high = lines.size - 1
+    var result = -1
+    while (low <= high) {
+        val mid = (low + high) / 2
+        if (lines[mid].timeMs <= positionMs) {
+            result = mid
+            low = mid + 1
+        } else {
+            high = mid - 1
+        }
+    }
+    return result
+}
+
+private fun formatDuration(ms: Long): String {
+    val safe = ms.coerceAtLeast(0L) / 1000
+    val minute = safe / 60
+    val second = safe % 60
+    return "%d:%02d".format(minute, second)
+}
