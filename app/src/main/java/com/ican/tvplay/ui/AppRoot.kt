@@ -160,6 +160,7 @@ fun AppRoot() {
         // 指示器一帧采不到就整格空白（主人截图反馈过）。
         val bottomBarBackdrop = rememberBarBlurBackdrop(blurEnabled || glassEnabled)
 
+
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
         val lastCardNavAt = remember { mutableLongStateOf(0L) }
         fun pushCardRouteThrottled(route: Route) {
@@ -342,6 +343,10 @@ fun AppRoot() {
                 },
             ) {
                 entry<Route.Main>(swipeDismiss = NavSwipeDirection.None) {
+                    // 对齐 KernelSU MainScreen：底栏是 Main 路由内部的常驻子节点（原 Scaffold bottomBar 位置），
+                    // 与 Pager 同属一个 NavEntryHost 转场图层。二级页压上时由上层 entry 直接盖住，
+                    // 返回时原样露出——不卸载、不重建，也不需要任何显隐代码。
+                    Box(modifier = Modifier.fillMaxSize()) {
                     // 根路由关闭 miuix 边缘拖出：否则边缘手势被根页面消费，返回事件不派发。
                     // 收藏/设置 Tab 下返回手势回到首页 Tab；首页 Tab 下交还系统处理
                     BackHandler(enabled = pagerState.currentPage != 0) {
@@ -438,6 +443,68 @@ fun AppRoot() {
                         }
                         }
                     }
+                    // 底部悬浮液态玻璃导航：对齐 KernelSU MainScreen 的 Scaffold(bottomBar)——
+                    // 直接摆在页面 Box 底部，不套 AnimatedVisibility / alpha / 位移动画
+                    //（离屏图层会搅乱 layerBackdrop 的坐标与录制时机，踩过选中 tab 变空洞）；
+                    // 二级页压上时由上层 entry 直接盖住，底栏一直留在组合里不重建。
+                    // 底栏距屏幕底部固定 16dp；系统导航栏更高时取导航栏高度，避免压住手势条/三键按键
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val bottomPadding = maxOf(Spacing.bottomBarBottom, navBottom)
+                    // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
+                    val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
+                        .coerceIn(0, tabPages.lastIndex)
+                    FloatingBottomBar(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .pointerInput(Unit) {
+                                detectTapGestures { }
+                            }
+                            .padding(
+                                start = Spacing.bottomBarHorizontalInset,
+                                end = Spacing.bottomBarHorizontalInset,
+                                bottom = bottomPadding,
+                            ),
+                        selectedIndex = currentTab,
+                        onSelected = { tab ->
+                            // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
+                            if (tab != currentTab) {
+                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            }
+                            mainPagerState.animateToPage(tabPages[tab])
+                        },
+                        tabsCount = tabPages.size,
+                        backdrop = bottomBarBackdrop,
+                        blurEnabled = blurEnabled,
+                        glassEnabled = glassEnabled,
+                    ) { activateTab ->
+                        tabPages.forEachIndexed { tab, pageIndex ->
+                            val destination = mainPagerPages[pageIndex]
+                            // 合并模式下收藏页变成「我的」：标题与图标换成清单，
+                            // 页码/页序不变，只改这一项的外观（底栏仍是 首页 / 我的 / 设置）
+                            val merged = mergeRecords && destination.route == "favorites"
+                            val label = if (merged) "我的" else destination.label
+                            FloatingBottomBarItem(
+                                selected = mainPagerState.selectedPage == pageIndex,
+                                onClick = { activateTab(tab) },
+                                modifier = Modifier.defaultMinSize(minWidth = 76.dp),
+                            ) {
+                                // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
+                                Icon(
+                                    imageVector = if (merged) AppIcons.Mine else destination.icon,
+                                    contentDescription = label,
+                                )
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Visible,
+                                )
+                            }
+                        }
+                    }
+                    }
                 }
                 entry<Route.Personalization>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
@@ -503,70 +570,6 @@ fun AppRoot() {
                         com.ican.tvplay.collection.UpdateScheduleScreen(
                             onBack = { navigator.pop() },
                         )
-                    }
-                }
-            }
-
-            // 底部悬浮液态玻璃导航：仅一级页面（Main）显示。
-            // 照搬 KernelSU：直接摆在 Box 底部，不套 AnimatedVisibility——
-            // 进出动画会把底栏放进带 alpha/位移的离屏图层，layerBackdrop 的坐标与录制时机被搅乱，
-            // 玻璃态指示器会整格采不到内容（踩过：选中 tab 变空洞）。
-            if (navigator.current() is Route.Main) {
-                // 底栏距屏幕底部固定 16dp；系统导航栏更高时取导航栏高度，避免压住手势条/三键按键
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                val bottomPadding = maxOf(Spacing.bottomBarBottom, navBottom)
-                // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
-                val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
-                    .coerceIn(0, tabPages.lastIndex)
-                FloatingBottomBar(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .pointerInput(Unit) {
-                            detectTapGestures { }
-                        }
-                        .padding(
-                            start = Spacing.bottomBarHorizontalInset,
-                            end = Spacing.bottomBarHorizontalInset,
-                            bottom = bottomPadding,
-                        ),
-                    selectedIndex = currentTab,
-                    onSelected = { tab ->
-                        // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
-                        if (tab != currentTab) {
-                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                        }
-                        mainPagerState.animateToPage(tabPages[tab])
-                    },
-                    tabsCount = tabPages.size,
-                    backdrop = bottomBarBackdrop,
-                    blurEnabled = blurEnabled,
-                    glassEnabled = glassEnabled,
-                ) { activateTab ->
-                    tabPages.forEachIndexed { tab, pageIndex ->
-                        val destination = mainPagerPages[pageIndex]
-                        // 合并模式下收藏页变成「我的」：标题与图标换成清单，
-                        // 页码/页序不变，只改这一项的外观（底栏仍是 首页 / 我的 / 设置）
-                        val merged = mergeRecords && destination.route == "favorites"
-                        val label = if (merged) "我的" else destination.label
-                        FloatingBottomBarItem(
-                            selected = mainPagerState.selectedPage == pageIndex,
-                            onClick = { activateTab(tab) },
-                            modifier = Modifier.defaultMinSize(minWidth = 76.dp),
-                        ) {
-                            // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
-                            Icon(
-                                imageVector = if (merged) AppIcons.Mine else destination.icon,
-                                contentDescription = label,
-                            )
-                            Text(
-                                text = label,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Visible,
-                            )
-                        }
                     }
                 }
             }

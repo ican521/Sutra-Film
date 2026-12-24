@@ -506,3 +506,10 @@
   （旧数据 sourceKey 为空兜底放行）；**不受周期节流 / 退避 / 追更开关约束**——收藏副标题集数与
   「追番更新检测是否打开」无关。触发点在 `PlayerScreen` 详情就绪块，与 `resumeAfterDetail()` 并列。
   DAO 新增 `FavoriteDao.getOne(videoId)` 单条查询。
+
+### 液态玻璃底栏必须放进 Main 路由内部（2026-12-24）
+- 底栏 `FloatingBottomBar` 挂在 `NavDisplay` 的 `entry<Route.Main>` 内部（和 `HorizontalPager` 同一个 `Box`，BottomCenter），
+  对齐 KernelSU `MainScreen` 的 `Scaffold(bottomBar)`；**禁止**挂 `NavDisplay` 外层根 Box 再用 `if (isMain)` / `visible`
+  门控隐藏（会被卸载重建或靠离屏层隐藏，液态玻璃指示器采样错位：半透明灰绿、中间竖直直缝）。
+- 二级页压上时由 NavDisplay 上层 entry 自然盖住 Main（被盖 entry 平移 -25% 宽 + alpha 0.9），底栏不写任何隐藏代码；
+  `bottomBarBackdrop` 仍 `layerBackdrop` 登记在 Pager 上。
