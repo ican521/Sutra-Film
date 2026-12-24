@@ -370,6 +370,27 @@ class SettingsRepository(context: Context) {
         _playerAutoNext.value = enabled
     }
 
+    /** 音乐播放器播放模式（ORDER / LIST / SINGLE，默认 ORDER 顺序播放，对齐 CatTV MusicSettings.playMode） */
+    private val _musicPlayMode = MutableStateFlow(prefs.getString(KEY_MUSIC_PLAY_MODE, null).orEmpty().ifEmpty { "ORDER" })
+    val musicPlayMode: StateFlow<String> = _musicPlayMode.asStateFlow()
+
+    fun setMusicPlayMode(mode: String) {
+        prefs.edit().putString(KEY_MUSIC_PLAY_MODE, mode).apply()
+        _musicPlayMode.value = mode
+    }
+
+    /** 音乐播放页歌词字号倍率（独立设置，默认 1.0x，只影响音乐页歌词，不改视频字幕） */
+    private val _musicLyricScale = MutableStateFlow(
+        prefs.getFloat(KEY_MUSIC_LYRIC_SCALE, 1.0f).coerceIn(MUSIC_LYRIC_SCALE_MIN, MUSIC_LYRIC_SCALE_MAX),
+    )
+    val musicLyricScale: StateFlow<Float> = _musicLyricScale.asStateFlow()
+
+    fun setMusicLyricScale(scale: Float) {
+        val value = scale.coerceIn(MUSIC_LYRIC_SCALE_MIN, MUSIC_LYRIC_SCALE_MAX)
+        prefs.edit().putFloat(KEY_MUSIC_LYRIC_SCALE, value).apply()
+        _musicLyricScale.value = value
+    }
+
     /** 播放内核：EXO / MPV（默认 EXO，仿 fongmi PlayerSetting.player_engine） */
     private val _playerEngine = MutableStateFlow(prefs.getString(KEY_PLAYER_ENGINE, null).orEmpty())
     val playerEngine: StateFlow<String> = _playerEngine.asStateFlow()
@@ -836,6 +857,9 @@ class SettingsRepository(context: Context) {
         _playerSpeed.value = prefs.getFloat(KEY_PLAYER_SPEED, 1.0f)
         _playerScale.value = prefs.getString(KEY_PLAYER_SCALE, null).orEmpty()
         _playerAutoNext.value = prefs.getBoolean(KEY_PLAYER_AUTO_NEXT, true)
+        _musicPlayMode.value = prefs.getString(KEY_MUSIC_PLAY_MODE, null).orEmpty().ifEmpty { "ORDER" }
+        _musicLyricScale.value = prefs.getFloat(KEY_MUSIC_LYRIC_SCALE, 1.0f)
+            .coerceIn(MUSIC_LYRIC_SCALE_MIN, MUSIC_LYRIC_SCALE_MAX)
         _playerEngine.value = prefs.getString(KEY_PLAYER_ENGINE, null).orEmpty()
         _playerRender.value = prefs.getString(KEY_PLAYER_RENDER, null).orEmpty()
             .ifEmpty { RENDER_SURFACE }
@@ -891,6 +915,10 @@ class SettingsRepository(context: Context) {
         const val KEY_PLAYER_SPEED = "player_speed"
         const val KEY_PLAYER_SCALE = "player_scale"
         const val KEY_PLAYER_AUTO_NEXT = "player_auto_next"
+        const val MUSIC_LYRIC_SCALE_MIN = 0.7f
+        const val MUSIC_LYRIC_SCALE_MAX = 1.8f
+        const val KEY_MUSIC_PLAY_MODE = "music_play_mode"
+        const val KEY_MUSIC_LYRIC_SCALE = "music_lyric_scale"
         const val KEY_PLAYER_ENGINE = "player_engine"
         const val KEY_PLAYER_RENDER = "player_render"
         const val KEY_PLAYER_DECODE = "player_decode"

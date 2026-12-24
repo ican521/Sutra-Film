@@ -525,3 +525,9 @@
 - HTTP 站（type 0/1）：相对路径 vod_pic 按请求 URL 补全（保留 @Headers= 等后缀）；站点 ext 非空时所有 JSON 请求带 `extend`。
 - `posterModel` 仅在命中 `@Headers= / @Cookie= / @Referer= / @User-Agent=` 时才按 @ 截断地址。
 - spider 搜索第 2 页起反射调三参 `searchContent(key, quick, page)`，无三参方法回退两参。
+- **音乐播放页对齐 CatTV v1.4.6（2026-12-24）**
+  - UI 以 GitHub `cx342662/CatTV` tag `v1.4.6` 的 `MusicPlayerScreen.kt` 为准：顶栏左返回圆钮 + 居中站源名 + 右侧定时关闭（`ic_detail_timer`）；封面宽 `min(maxWidth * 0.88, maxHeight)`、16dp 圆角；歌名/副标题左对齐；纯图标上一首/播放/下一首；底部四段胶囊宽 296dp 高 60dp、`surfaceContainer.copy(alpha=.42)`、分段底 `surfaceBright`。仅进度条保留本项目原有波形块。
+  - 浅色页不启用封面取色/模糊背景（对齐 CatTV 关闭双氛围状态）：底色 `#FBF7FF`、分段底 `#F5F3FB`、文字与图标近黑。
+  - 歌词：`SpiderManager.dataToLyricUri` 必须把 `data` 当 UTF-8 原文再做 Base64（对齐 CatTV `PlaybackFetch.getSubtitleUrl`），不能再把原文直接拼进 `data:text/plain;base64,`；`MusicLrc.decode` 用 `UniversalDetector` + BOM 检测编码；不再用无时间标签的纯文本兜底，避免二进制乱码被当歌词展示。
+  - 后续对齐（2026-12-24）：顶部中间改显示歌名 + 副标题（不再显示站源名，封面下方不再重复标题）；底部动作条收藏由五角星改为项目现有爱心 `AppIcons.Favorite/FavoriteBorder`，激活色用 BrandPink；底部胶囊外底 `#F5F3FB`、分段 `#FBF7FF`、图标纯黑；右上角定时关闭弹窗改用项目统一 `MiuixBottomSheetDialog` + miuix TextField/TextButton 风格。
+  - 顶/底栏重排（2026-12-24）：右上角改为收藏爱心（24dp、与左上返回箭头视觉一致，激活 BrandPink）；底栏四位固定为「播放顺序（点击仅切图标/模式，不做整格高亮）→ 定时关闭（`ic_music_timer` 时钟图标）→ 播放列表 → 更多设置（横向三点 `ic_music_more`）」；投屏移入三点设置弹窗，弹窗另有独立歌词字号 `musicLyricScale`（0.7x–1.8x，0.1 步进，仅缩放音乐页歌词 16sp/14sp，不改视频字幕）。

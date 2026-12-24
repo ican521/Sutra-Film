@@ -92,11 +92,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** 音乐播放模式（单曲循环 / 列表循环 / 顺序播放），切换顺序对齐 CatTV MusicPlayMode */
@@ -150,6 +152,8 @@ fun MusicPlayerHost(
     playMode: MusicPlayMode,
     /** 音乐数据/播放地址仍在加载（尚未 ready）：播放按钮显示加载转圈，数据就绪后停止 */
     loading: Boolean = false,
+    /** 音乐页歌词字号倍率（独立设置，只影响音乐页歌词） */
+    lyricScale: Float = 1f,
     collected: Boolean,
     queue: List<String>,
     queueIndex: Int,
@@ -162,6 +166,7 @@ fun MusicPlayerHost(
     onCyclePlayMode: () -> Unit,
     onToggleCollect: () -> Unit,
     onCast: () -> Unit,
+    onLyricScaleChange: (Float) -> Unit = {},
 ) {
     val playerState by Players.state.collectAsStateWithLifecycle()
     val progress by Players.progress.collectAsStateWithLifecycle()
@@ -204,6 +209,7 @@ fun MusicPlayerHost(
         durationMs = progress.durationMs,
         playMode = playMode,
         collected = collected,
+        lyricScale = lyricScale,
         queue = queue,
         queueIndex = queueIndex,
         error = playerState.error,
@@ -231,6 +237,7 @@ fun MusicPlayerHost(
         onToggleCollect = onToggleCollect,
         onCast = onCast,
         onTimer = { minutes -> MusicTimerState.apply(minutes) },
+        onLyricScaleChange = onLyricScaleChange,
     )
 }
 
@@ -264,6 +271,7 @@ fun MusicPlayerScreen(
     durationMs: Long,
     playMode: MusicPlayMode,
     collected: Boolean,
+    lyricScale: Float = 1f,
     queue: List<String>,
     queueIndex: Int,
     error: String? = null,
@@ -278,11 +286,13 @@ fun MusicPlayerScreen(
     onToggleCollect: () -> Unit,
     onCast: () -> Unit,
     onTimer: (Long?) -> Unit,
+    onLyricScaleChange: (Float) -> Unit = {},
 ) {
     val dark = LocalDarkTheme.current
     val context = LocalContext.current
     var queueVisible by remember { mutableStateOf(false) }
     var timerVisible by remember { mutableStateOf(false) }
+    var settingsVisible by remember { mutableStateOf(false) }
     val scheme = rememberMusicScheme()
     val artworkModel = remember(artwork) {
         artwork.takeIf { it.isNotBlank() }?.let { posterModel(context, it) }
@@ -306,10 +316,10 @@ fun MusicPlayerScreen(
                 MusicTopBar(
                     title = title,
                     subtitle = subtitle,
-                    timerActive = timerDeadline > 0L,
+                    collected = collected,
                     scheme = scheme,
                     onBack = onBack,
-                    onTimer = { timerVisible = true },
+                    onToggleCollect = onToggleCollect,
                 )
 
                 BoxWithConstraints(
@@ -338,6 +348,7 @@ fun MusicPlayerScreen(
                         MusicLyrics(
                             lines = lyrics,
                             positionMs = positionMs,
+                            lyricScale = lyricScale,
                             onSeekLine = onSeek,
                             scheme = scheme,
                             modifier = Modifier
@@ -376,12 +387,12 @@ fun MusicPlayerScreen(
 
                 MusicBottomActions(
                     playMode = playMode,
-                    collected = collected,
+                    timerActive = timerDeadline > 0L,
                     scheme = scheme,
                     onCyclePlayMode = onCyclePlayMode,
-                    onToggleCollect = onToggleCollect,
-                    onCast = onCast,
+                    onOpenTimer = { timerVisible = true },
                     onOpenQueue = { queueVisible = true },
+                    onOpenSettings = { settingsVisible = true },
                 )
 
                 Spacer(Modifier.height(16.dp))
@@ -410,6 +421,18 @@ fun MusicPlayerScreen(
                     onTimer(minutes)
                     timerVisible = false
                 },
+            )
+
+            MusicSettingsSheet(
+                show = settingsVisible,
+                scheme = scheme,
+                lyricScale = lyricScale,
+                onLyricScaleChange = onLyricScaleChange,
+                onCast = {
+                    settingsVisible = false
+                    onCast()
+                },
+                onDismiss = { settingsVisible = false },
             )
         }
     }
@@ -486,6 +509,94 @@ private fun MusicQueueDialog(
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicSettingsSheet(
+    show: Boolean,
+    scheme: MusicScheme,
+    lyricScale: Float,
+    onLyricScaleChange: (Float) -> Unit,
+    onCast: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    MiuixBottomSheetDialog(
+        show = show,
+        title = "设置",
+        onDismiss = onDismiss,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Spacing.corner))
+                    .background(colors.surfaceContainerHigh)
+                    .padding(Spacing.dialogItemPadding),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "歌词大小",
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${(lyricScale * 100).roundToInt()}%",
+                        fontSize = 14.sp,
+                        color = colors.primary,
+                    )
+                }
+                Slider(
+                    value = lyricScale,
+                    onValueChange = { raw ->
+                        onLyricScaleChange((raw * 10f).roundToInt() / 10f)
+                    },
+                    valueRange = 0.7f..1.8f,
+                    steps = 10,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Spacing.corner))
+                    .tvCardEffect(
+                        onClick = onCast,
+                        shape = RoundedCornerShape(Spacing.corner),
+                        focusedScale = 1.02f,
+                        glow = false,
+                    )
+                    .background(colors.surfaceContainerHigh)
+                    .padding(Spacing.dialogItemPadding),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_detail_cast),
+                        contentDescription = "投屏",
+                        tint = colors.onBackground,
+                        modifier = Modifier.size(24.dp),
+                    )
+                    Text(
+                        text = "投屏",
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                    )
                 }
             }
         }
@@ -602,10 +713,10 @@ private fun MusicTimerSheet(
 private fun MusicTopBar(
     title: String,
     subtitle: String,
-    timerActive: Boolean,
+    collected: Boolean,
     scheme: MusicScheme,
     onBack: () -> Unit,
-    onTimer: () -> Unit,
+    onToggleCollect: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -645,7 +756,7 @@ private fun MusicTopBar(
             modifier = Modifier
                 .size(Spacing.circleButton)
                 .tvCardEffect(
-                    onClick = onTimer,
+                    onClick = onToggleCollect,
                     shape = CircleShape,
                     focusedScale = 1.1f,
                     glow = false,
@@ -653,10 +764,10 @@ private fun MusicTopBar(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_detail_timer),
-                contentDescription = if (timerActive) "定时已开启" else "定时关闭",
-                tint = if (timerActive) {
-                    MiuixTheme.colorScheme.primary
+                imageVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
+                contentDescription = if (collected) "取消收藏" else "收藏",
+                tint = if (collected) {
+                    BrandPink
                 } else {
                     MiuixTheme.colorScheme.onSurfaceVariantSummary
                 },
@@ -669,12 +780,12 @@ private fun MusicTopBar(
 @Composable
 private fun MusicBottomActions(
     playMode: MusicPlayMode,
-    collected: Boolean,
+    timerActive: Boolean,
     scheme: MusicScheme,
     onCyclePlayMode: () -> Unit,
-    onToggleCollect: () -> Unit,
-    onCast: () -> Unit,
+    onOpenTimer: () -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val segmentCount = 4
     Box(
@@ -704,7 +815,7 @@ private fun MusicBottomActions(
                 BottomActionItem(
                     iconRes = playMode.iconRes,
                     label = playMode.label,
-                    active = playMode != MusicPlayMode.ORDER,
+                    active = false,
                     activeColor = scheme.primary,
                     onActiveColor = scheme.onPrimary,
                     scheme = scheme,
@@ -713,25 +824,14 @@ private fun MusicBottomActions(
                     modifier = Modifier.weight(1f),
                 )
                 BottomActionItem(
-                    iconVector = if (collected) AppIcons.Favorite else AppIcons.FavoriteBorder,
-                    label = if (collected) "取消收藏" else "收藏",
-                    active = collected,
-                    activeColor = BrandPink,
-                    onActiveColor = Color.White,
-                    scheme = scheme,
-                    shape = segmentShape(index = 1, count = segmentCount),
-                    onClick = onToggleCollect,
-                    modifier = Modifier.weight(1f),
-                )
-                BottomActionItem(
-                    iconRes = R.drawable.ic_detail_cast,
-                    label = "投屏",
-                    active = false,
+                    iconRes = R.drawable.ic_music_timer,
+                    label = if (timerActive) "定时关闭（已开启）" else "定时关闭",
+                    active = timerActive,
                     activeColor = scheme.primary,
                     onActiveColor = scheme.onPrimary,
                     scheme = scheme,
-                    shape = segmentShape(index = 2, count = segmentCount),
-                    onClick = onCast,
+                    shape = segmentShape(index = 1, count = segmentCount),
+                    onClick = onOpenTimer,
                     modifier = Modifier.weight(1f),
                 )
                 BottomActionItem(
@@ -741,8 +841,19 @@ private fun MusicBottomActions(
                     activeColor = scheme.primary,
                     onActiveColor = scheme.onPrimary,
                     scheme = scheme,
-                    shape = segmentShape(index = 3, count = segmentCount),
+                    shape = segmentShape(index = 2, count = segmentCount),
                     onClick = onOpenQueue,
+                    modifier = Modifier.weight(1f),
+                )
+                BottomActionItem(
+                    iconRes = R.drawable.ic_music_more,
+                    label = "更多设置",
+                    active = false,
+                    activeColor = scheme.primary,
+                    onActiveColor = scheme.onPrimary,
+                    scheme = scheme,
+                    shape = segmentShape(index = 3, count = segmentCount),
+                    onClick = onOpenSettings,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -861,6 +972,7 @@ private fun MusicCover(
 private fun MusicLyrics(
     lines: List<LyricLine>,
     positionMs: Long,
+    lyricScale: Float,
     onSeekLine: (Long) -> Unit,
     scheme: MusicScheme,
     modifier: Modifier = Modifier,
@@ -880,7 +992,7 @@ private fun MusicLyrics(
             val active = index == current
             Text(
                 text = line.text,
-                fontSize = if (active) 16.sp else 14.sp,
+                fontSize = ((if (active) 16f else 14f) * lyricScale).sp,
                 color = if (active) scheme.onSurface else scheme.onSurfaceVariant,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                 textAlign = TextAlign.Center,

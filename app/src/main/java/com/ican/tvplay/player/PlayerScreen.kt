@@ -384,6 +384,7 @@ fun PlayerScreen(
     val savedSubtitlePosition by settings.subtitlePosition.collectAsStateWithLifecycle()
     val savedSubtitleStyle by settings.subtitleStyle.collectAsStateWithLifecycle()
     val savedMusicPlayMode by settings.musicPlayMode.collectAsStateWithLifecycle()
+    val savedMusicLyricScale by settings.musicLyricScale.collectAsStateWithLifecycle()
 
     var video by remember { mutableStateOf<Video?>(null) }
     // 入口缓存快照：音乐站源点击播放时首帧即可判定音乐模式，直接渲染音乐播放器加载态，
@@ -2064,6 +2065,7 @@ fun PlayerScreen(
                     durationMs = 0L,
                     playMode = musicPlayMode,
                     collected = musicCollected,
+                    lyricScale = savedMusicLyricScale,
                     queue = emptyList(),
                     queueIndex = 0,
                     onBack = { handleBack() },
@@ -2617,6 +2619,7 @@ fun PlayerScreen(
                 playMode = musicPlayMode,
                 // 数据加载阶段（详情/播放地址未就绪）播放按钮转圈，ready 后停止
                 loading = !playerState.ready && playerState.error == null,
+                lyricScale = savedMusicLyricScale,
                 collected = musicCollected,
                 queue = lineEpisodes.mapIndexed { index, ep ->
                     ep.title.trim().ifEmpty { "第 ${index + 1} 首" }
@@ -2629,6 +2632,7 @@ fun PlayerScreen(
                 onSeek = { ms -> PlaybackAction.dispatch(PlaybackIntent.SeekTo(ms)) },
                 onSelectQueue = requestEpisodeChange,
                 onCyclePlayMode = { settings.setMusicPlayMode(musicPlayMode.toggled().name) },
+                onLyricScaleChange = { settings.setMusicLyricScale(it) },
                 onToggleCollect = {
                     val newFav = !musicCollected
                     musicCollected = newFav
