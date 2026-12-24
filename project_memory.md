@@ -463,6 +463,19 @@
      不能只留一个「返回」让用户卡死。非豆瓣条目（普通站源）不显示这颗按钮。
    - 用户已明确：**跨站源搜索页（`MultiSourceSearchViewModel`）左边的站源选择不要动**，内置线路不进它的站点列表。
 
+9. **跨站源搜索页新增「豆瓣（内置）」伪站源一路**（2026-12-24）：
+   - 数据源 `data/remote/DoubanSearchSource.kt`：先打 `/search/movie?q=&start=0&count=12` 取命中
+     （标题/年份/签名小封面/`card_subtitle`），再**串行**逐条拉 `/{tv|movie}/<id>` 详情取大图
+     `pic.large → pic.normal → cover_url` 以及地区/类型/主创/简介；**详情禁止并发**（豆瓣按 IP
+     403 封禁，踩过 12 路并发被封、75s 未恢复），单条详情失败退回搜索条目自带字段，不拖垮整轮。
+   - VM `MultiSourceSearchViewModel.searchAll`：豆瓣伪站源 `BUILTIN_DOUBAN_SITE` 独立一路，与配置站
+     并行；`configUrl` 为空**不再早退**，豆瓣这一路独立跑；collector 合入时豆瓣 entry 前置，胶囊固定
+     置顶在「全部」之后，配置站按到达顺序追加。命中映射成 `Video`：`id = DoubanRoutePlay.idOf(title)`，
+     空 episodes/playSources，`sourceName = "豆瓣"`；点卡片复用现有 `douban_` 链路，播放页按前缀聚合
+     内置线路，搜索页不取线路、不调站源 detail。
+   - 边界：进搜索胶囊的是**豆瓣元数据搜索结果**；`PandaRoutes` 内置播放线路仍不进搜索列表（沿用旧约束）。
+     海报取值链与 `@Referer=` + `@User-Agent=` 图片头后缀沿用既有约定。
+
 ### 首页静止零帧（2026-12-18 下午排查定论）
 - 现象：Scene 显示 165fps / gfxinfo 静止 3 秒约 1000 帧（发烫、耗电），Scene 里 KernelSU 是 0 帧。
 - 根因两处（其它 page content / LaunchedEffect / Hero / Categorized 全是烟雾弹，被 GIF 满帧掩盖）：

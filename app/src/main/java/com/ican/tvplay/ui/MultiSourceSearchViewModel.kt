@@ -4,11 +4,17 @@ import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ican.tvplay.data.BUILTIN_DOUBAN_SITE
+import com.ican.tvplay.data.BUILTIN_DOUBAN_SITE_KEY
 import com.ican.tvplay.data.PlaySource
 import com.ican.tvplay.data.model.Episode
 import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
+import com.ican.tvplay.data.remote.DoubanHit
+import com.ican.tvplay.data.remote.DoubanRoutePlay
+import com.ican.tvplay.data.remote.DoubanSearchSource
 import com.ican.tvplay.data.remote.SpiderManager
+import com.ican.tvplay.data.remote.TvBoxConfig
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodApiClient
 import com.ican.tvplay.data.remote.VodItem
@@ -162,19 +168,27 @@ class MultiSourceSearchViewModel(appContext: Context) : ViewModel() {
             _selectedIndex.value = ALL_SITES_INDEX
             try {
                 val configUrl = settings.configUrl.value
-                if (configUrl.isBlank()) return@launch
-
-                val config = apiClient.loadConfig(configUrl) ?: return@launch
-                // fongmi 同款：过滤在站源选择弹窗里被关掉「参与搜索」的站点
-                val validSites = config.sites.filter {
-                    (it.isSpider() || it.api.startsWith("http")) && settings.isSiteSearchable(it)
+                // 配置链接可能为空：内置豆瓣一路独立跑，配置站搜索仅在有配置时进行
+                var config: TvBoxConfig? = null
+                var validSites: List<TvBoxSite> = emptyList()
+                if (configUrl.isNotBlank()) {
+                    config = apiClient.loadConfig(configUrl)
+                    // fongmi 同款：过滤在站源选择弹窗里被关掉「参与搜索」的站点
+                    validSites = config?.sites.orEmpty().filter {
+                        (it.isSpider() || it.api.startsWith("http")) && settings.isSiteSearchable(it)
+                    }
                 }
 
                 // 收集协程：站点结果到达即合并上屏（单线程合并，避免并发写丢条目）
                 val channel = kotlinx.coroutines.channels.Channel<SiteEntry>(kotlinx.coroutines.channels.Channel.UNLIMITED)
                 val collector = launch {
                     for (entry in channel) {
-                        _sites.value = _sites.value + entry
+                        // 内置豆瓣伪站源固定置顶（紧随「全部」），配置站按到达顺序追加
+                        _sites.value = if (entry.site.key == BUILTIN_DOUBAN_SITE_KEY) {
+                            listOf(entry) + _sites.value
+                        } else {
+                            _sites.value + entry
+                        }
                         val sel = _selectedIndex.value
                         // 全部视图：每到一个站源即刷新合并列表（流式上屏）；单站视图：仅选中站点到达时刷新
                         if (sel == ALL_SITES_INDEX || _sites.value.getOrNull(sel)?.site?.key == entry.site.key) {
@@ -183,9 +197,12 @@ class MultiSourceSearchViewModel(appContext: Context) : ViewModel() {
                     }
                 }
 
-                validSites.map { site ->
+                val jobs = mutableListOf<kotlinx.coroutines.Job>()
+
+                // 配置站并行搜索
+                jobs += validSites.map { site ->
                     launch(Dispatchers.IO) {
-                        val jarSpec = if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
+                        val jarSpec = if (site.isSpider()) site.jar.ifBlank { config?.spider.orEmpty() } else ""
                         val vodItems = runCatching {
                             if (site.isSpider()) {
                                 val spider = spiderManager.getSpider(site, jarSpec)
@@ -203,8 +220,19 @@ class MultiSourceSearchViewModel(appContext: Context) : ViewModel() {
                             channel.send(SiteEntry(site, jarSpec, vodItems.map { it.toVideo() }))
                         }
                     }
-                }.joinAll()
+                }
 
+                // 内置豆瓣独立一路：不依赖配置链接，无站源也能搜
+                jobs += launch(Dispatchers.IO) {
+                    val hits = runCatching { DoubanSearchSource.search(key) }
+                        .onFailure { Log.e(TAG, "search builtin douban fail", it) }
+                        .getOrDefault(emptyList())
+                    if (hits.isNotEmpty()) {
+                        channel.send(SiteEntry(BUILTIN_DOUBAN_SITE, "", hits.map { it.toVideo() }))
+                    }
+                }
+
+                jobs.joinAll()
                 channel.close()
                 collector.join()
             } finally {
@@ -304,4 +332,22 @@ class MultiSourceSearchViewModel(appContext: Context) : ViewModel() {
 
     private fun VodItem.toVideo(withEpisodes: Boolean = false): Video =
         com.ican.tvplay.data.remote.VodParse.run { toVideo(withEpisodes) }
+
+    /** 豆瓣搜索命中 → 卡片 Video：线路不在此取，播放页按 douban_ 前缀聚合内置线路 */
+    private fun DoubanHit.toVideo(): Video = Video(
+        id = DoubanRoutePlay.idOf(title),
+        title = title,
+        cover = poster,
+        categoryId = "",
+        categoryName = genre,
+        year = year,
+        rating = if (score > 0.0) String.format("%.1f", score) else "",
+        region = region,
+        description = description,
+        tags = emptyList(),
+        episodes = emptyList(),
+        sourceName = "豆瓣",
+        director = director,
+        actor = actor,
+    )
 }

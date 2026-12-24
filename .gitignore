@@ -19,6 +19,7 @@ Thumbs.db
 
 # Logs
 *.log
+*.err
 
 # Deliverable APKs (kept on disk, not tracked)
 *.apk
