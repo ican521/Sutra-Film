@@ -46,12 +46,12 @@ fun rememberMusicScheme(): MusicScheme {
                 onError = Color.White,
             )
         } else {
-            // 对齐 CatTV 1.4.6 音乐页浅色观感：浅紫白底、纯黑文字/图标、外胶囊灰紫 + 分段浅底
+            // 浅色档表面层级统一跟 miuix 当前主题（与项目根底色一致），不再用 CatTV 的浅紫白硬编码
             MusicScheme(
-                surface = Color(0xFFFBF7FF),
-                surfaceContainer = Color(0xFFF5F3FB),
-                surfaceContainerHigh = Color(0xFFECE6F0),
-                surfaceBright = Color(0xFFFBF7FF),
+                surface = base.surface,
+                surfaceContainer = base.surfaceContainer,
+                surfaceContainerHigh = base.surfaceContainerHigh,
+                surfaceBright = base.surfaceContainerHigh,
                 onSurface = Color(0xFF000000),
                 onSurfaceVariant = Color(0xFF1D1B20),
                 primary = base.primary,
