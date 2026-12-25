@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -679,29 +680,40 @@ private fun MusicQueueDialog(
     val scrimAlpha = remember { Animatable(0f) }
     val density = LocalDensity.current
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val peekPx = with(density) {
+        val gestureNavigation = WindowInsets.tappableElement.getBottom(density) == 0
+        (if (gestureNavigation) 82.dp else 110.dp).toPx()
+    }
     var panelHeightPx by remember { mutableIntStateOf(0) }
+    var parentHeightPx by remember { mutableIntStateOf(0) }
     var entered by remember { mutableStateOf(false) }
 
     LaunchedEffect(show) {
         if (show) internalVisible.value = true
     }
 
-    LaunchedEffect(show, panelHeightPx, navBarBottomPx) {
-        if (panelHeightPx <= 0) return@LaunchedEffect
+    LaunchedEffect(show, panelHeightPx, parentHeightPx, peekPx) {
+        if (panelHeightPx <= 0 || parentHeightPx <= 0) return@LaunchedEffect
         val hiddenOffset = panelHeightPx.toFloat() + navBarBottomPx + 1f
+        val ratio = ((hiddenOffset - peekPx) / (parentHeightPx - peekPx).coerceAtLeast(1f))
+            .coerceAtLeast(0f)
+        val enterResponse = 0.25f + 0.20f * ratio
+        val exitResponse = 0.18f + 0.19f * ratio
+        val enterSpring = spring<Float>(dampingRatio = 1f, stiffness = couiSheetStiffness(enterResponse))
+        val exitSpring = spring<Float>(dampingRatio = 1f, stiffness = couiSheetStiffness(exitResponse))
         if (show) {
             if (!entered) {
                 offsetY.snapTo(hiddenOffset)
                 scrimAlpha.snapTo(0f)
             }
             entered = true
-            launch { offsetY.animateTo(0f, QUEUE_DIALOG_ENTER_SPRING) }
-            launch { scrimAlpha.animateTo(1f, QUEUE_DIALOG_ALPHA_ENTER_SPRING) }
+            launch { offsetY.animateTo(0f, enterSpring) }
+            launch { scrimAlpha.animateTo(1f, enterSpring) }
         } else if (entered) {
             entered = false
             launch {
-                offsetY.animateTo(hiddenOffset, QUEUE_DIALOG_EXIT_SPRING)
-                scrimAlpha.animateTo(0f, QUEUE_DIALOG_ALPHA_EXIT_SPRING)
+                offsetY.animateTo(hiddenOffset, exitSpring)
+                scrimAlpha.animateTo(0f, exitSpring)
                 internalVisible.value = false
             }
         }
@@ -718,7 +730,7 @@ private fun MusicQueueDialog(
         renderInRootScaffold = true,
     ) {
         BackHandler(enabled = show, onBack = onDismiss)
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().onSizeChanged { parentHeightPx = it.height }) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -2003,11 +2015,11 @@ private fun MusicTipOverlay(
 /** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
 private const val MUSIC_CONTENT_FADE_MS = 200
 
-/** 音乐播放列表弹窗弹簧：位移/遮罩各走独立通道，退出按实测面板高度下落 */
-private val QUEUE_DIALOG_ENTER_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 450f)
-private val QUEUE_DIALOG_ALPHA_ENTER_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 450f)
-private val QUEUE_DIALOG_EXIT_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 250f)
-private val QUEUE_DIALOG_ALPHA_EXIT_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 250f)
+/** COUI BottomSheet 弹簧 response（秒）换算 stiffness：stiffness=(2π/response)^2，临界阻尼无回弹 */
+private fun couiSheetStiffness(response: Float): Float {
+    val omega = TWO_PI / response.coerceAtLeast(0.01f)
+    return omega * omega
+}
 
 private val TWO_PI = (2f * PI).toFloat()
 
