@@ -67,12 +67,40 @@ fun posterModel(context: Context, raw: String?): Any? {
     if (cleanUrl.isEmpty()) return null
 
     return ImageRequest.Builder(context)
-        .data(cleanUrl)
+        .data(upgradeMusicCover(cleanUrl))
         .bitmapConfig(Bitmap.Config.RGB_565)
         .apply {
             if (hasSuffix) httpHeaders(headers.build())
         }
         .build()
+}
+
+/**
+ * 网易云音乐图床的列表缩略图升级：
+ * 音乐 spider 列表接口会给 `*.music.126.net/...jpg?param=170y120`（Coil 实际只解出 170×120，
+ * 平板上放大后发糊），而详情接口返回的是同图去掉 param 的 1280×1280 原图。
+ * 这里只对 `music.126.net` 且 `param=` 尺寸小于 600 的封面把 param 升级成 600y600，
+ * 其他站源、无 param 的原图（详情/播放用）一律不动。
+ */
+private fun upgradeMusicCover(url: String): String {
+    if (!url.contains("music.126.net/")) return url
+    val q = url.indexOf('?')
+    if (q < 0) return url
+    val query = url.substring(q + 1)
+    if (!query.contains("param=")) return url
+    var changed = false
+    val parts = query.split("&").map { part ->
+        if (part.startsWith("param=")) {
+            val m = Regex("""(\d+)y(\d+)""").find(part)
+            val w = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            val h = m?.groupValues?.get(2)?.toIntOrNull() ?: 0
+            if (maxOf(w, h) < 600) {
+                changed = true
+                "param=600y600"
+            } else part
+        } else part
+    }
+    return if (changed) url.substring(0, q + 1) + parts.joinToString("&") else url
 }
 
 /** 与 fongmi UrlUtil.fixHeader 一致：标准请求头统一大小写，其余原样透传 */
