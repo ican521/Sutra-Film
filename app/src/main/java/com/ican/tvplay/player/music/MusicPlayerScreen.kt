@@ -379,31 +379,39 @@ fun MusicPlayerScreen(
         }
     }
 
-    // 歌词：直接换成新歌词并从透明渐显（不与旧歌词叠加，避免文字重影）；
-    // 新歌词为空时直接显示空占位；时长统一 MUSIC_CONTENT_FADE_MS。
+    // 歌词：首次进入/加载期用 200ms 渐显；切歌（trackKey 变化）时进入和退出都无动画，直接换内容。
     var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var emptyLyricsTarget by remember { mutableStateOf(0f) }
+    val initialLyricsTrackKey = remember { trackKey }
     val lyricsAnim = remember { Animatable(0f) }
     val lyricsAlpha = lyricsAnim.value
-    val emptyLyricsAlpha by animateFloatAsState(
-        targetValue = emptyLyricsTarget,
-        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "emptyLyricsFade",
-    )
+    val emptyLyricsAnim = remember { Animatable(0f) }
+    val emptyLyricsAlpha = emptyLyricsAnim.value
     LaunchedEffect(Unit) {
-        if (shownLyrics.isEmpty()) emptyLyricsTarget = 1f
+        if (shownLyrics.isEmpty()) {
+            emptyLyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+        }
     }
     LaunchedEffect(lyrics) {
         val next = lyrics
         if (next == shownLyrics) return@LaunchedEffect
+        val instant = trackKey != initialLyricsTrackKey
         shownLyrics = next
         if (next.isNotEmpty()) {
-            emptyLyricsTarget = 0f
-            lyricsAnim.snapTo(0f)
-            lyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            if (instant) {
+                emptyLyricsAnim.snapTo(0f)
+                lyricsAnim.snapTo(1f)
+            } else {
+                emptyLyricsAnim.animateTo(0f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+                lyricsAnim.snapTo(0f)
+                lyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            }
         } else {
             lyricsAnim.snapTo(0f)
-            emptyLyricsTarget = 1f
+            if (instant) {
+                emptyLyricsAnim.snapTo(1f)
+            } else {
+                emptyLyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            }
         }
     }
 
