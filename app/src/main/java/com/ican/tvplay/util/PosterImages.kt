@@ -103,6 +103,29 @@ private fun upgradeMusicCover(url: String): String {
     return if (changed) url.substring(0, q + 1) + parts.joinToString("&") else url
 }
 
+/**
+ * 玩偶哥哥站源的列表封面升级（仅该站源调用，其他站源与豆瓣内置站源不受影响）：
+ * - 豆瓣 `view/photo/s_ratio_poster/` → `l_ratio_poster/`（270×404 → 1080×1619，保留 @Referer 后缀）；
+ * - 优酷 `m.ykimg.com` 的 `resize,w_<600` → `resize,w_720`，`quality,Q_70` → `Q_80`（312×416 → 720×960）。
+ * 百度 gimg 代理、腾讯 vcover 等源头即小图（改参数仍返回 270×378 / 120×160），不动。
+ */
+fun upgradeWanOuCover(raw: String?): String {
+    val url = raw?.trim().orEmpty()
+    if (url.isEmpty()) return url
+    var out = url
+    if (out.contains("doubanio.com/view/photo/s_ratio_poster/")) {
+        out = out.replace("/view/photo/s_ratio_poster/", "/view/photo/l_ratio_poster/")
+    }
+    if (out.contains("ykimg.com/") && out.contains("resize,w_")) {
+        out = Regex("""resize,w_(\d+)""").replace(out) { m ->
+            val w = m.groupValues[1].toIntOrNull() ?: 0
+            if (w < 600) "resize,w_720" else m.value
+        }
+        out = out.replace("quality,Q_70", "quality,Q_80")
+    }
+    return out
+}
+
 /** 与 fongmi UrlUtil.fixHeader 一致：标准请求头统一大小写，其余原样透传 */
 private fun fixHeaderName(name: String): String = when {
     name.equals("User-Agent", ignoreCase = true) -> "User-Agent"
