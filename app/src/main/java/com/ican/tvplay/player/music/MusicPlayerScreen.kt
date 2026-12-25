@@ -27,12 +27,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -675,6 +677,8 @@ private fun MusicQueueDialog(
     val internalVisible = remember { mutableStateOf(false) }
     val offsetY = remember { Animatable(2000f) }
     val scrimAlpha = remember { Animatable(0f) }
+    val density = LocalDensity.current
+    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
     var panelHeightPx by remember { mutableIntStateOf(0) }
     var entered by remember { mutableStateOf(false) }
 
@@ -682,11 +686,12 @@ private fun MusicQueueDialog(
         if (show) internalVisible.value = true
     }
 
-    LaunchedEffect(show, panelHeightPx) {
+    LaunchedEffect(show, panelHeightPx, navBarBottomPx) {
         if (panelHeightPx <= 0) return@LaunchedEffect
+        val hiddenOffset = panelHeightPx.toFloat() + navBarBottomPx + 1f
         if (show) {
             if (!entered) {
-                offsetY.snapTo(panelHeightPx.toFloat())
+                offsetY.snapTo(hiddenOffset)
                 scrimAlpha.snapTo(0f)
             }
             entered = true
@@ -695,7 +700,7 @@ private fun MusicQueueDialog(
         } else if (entered) {
             entered = false
             launch {
-                offsetY.animateTo(panelHeightPx.toFloat(), QUEUE_DIALOG_EXIT_SPRING)
+                offsetY.animateTo(hiddenOffset, QUEUE_DIALOG_EXIT_SPRING)
                 scrimAlpha.animateTo(0f, QUEUE_DIALOG_ALPHA_EXIT_SPRING)
                 internalVisible.value = false
             }
