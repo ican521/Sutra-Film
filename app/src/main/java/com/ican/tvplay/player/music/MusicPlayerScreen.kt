@@ -337,14 +337,15 @@ fun MusicPlayerScreen(
         label = "pageEnterFade",
     )
 
-    // 海报：直接换成新封面；首次进入加载完成后 200ms 渐显，切歌（trackKey 变化）时直接显示无动画；封面未变（同专辑）不动。
+    // 海报：旧封面留在下层不动，新封面加载完成后从 0 渐显覆盖，盖满 200ms 后再撤旧层；封面未变（同专辑）不动。
     var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var prevArtworkModel by remember { mutableStateOf<Any?>(null) }
     var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
-    val initialArtworkTrackKey = remember { trackKey }
     val artworkAnim = remember { Animatable(0f) }
     val artworkAlpha = artworkAnim.value
     LaunchedEffect(trackKey, artworkModel) {
         if (artworkModel == shownArtworkModel) return@LaunchedEffect
+        prevArtworkModel = shownArtworkModel
         shownArtworkModel = artworkModel
         loadedArtworkModel = null
         artworkAnim.snapTo(0f)
@@ -352,13 +353,11 @@ fun MusicPlayerScreen(
     LaunchedEffect(shownArtworkModel, loadedArtworkModel) {
         val shown = shownArtworkModel
         if (shown == null) {
+            prevArtworkModel = null
             artworkAnim.snapTo(1f)
         } else if (loadedArtworkModel == shown) {
-            if (trackKey != initialArtworkTrackKey) {
-                artworkAnim.snapTo(1f)
-            } else {
-                artworkAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-            }
+            artworkAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            prevArtworkModel = null
         }
     }
 
@@ -466,6 +465,7 @@ fun MusicPlayerScreen(
                         subtitleAlpha = subtitleAlpha,
                         favoriteResetKey = trackKey,
                         artworkModel = shownArtworkModel,
+                        prevArtworkModel = prevArtworkModel,
                         lyrics = shownLyrics,
                         positionMs = positionMs,
                         durationMs = durationMs,
@@ -522,6 +522,7 @@ fun MusicPlayerScreen(
                                 ) {
                                     MusicCover(
                                             artworkModel = shownArtworkModel,
+                                            prevArtworkModel = prevArtworkModel,
                                             incomingAlpha = artworkAlpha,
                                             side = portraitSide,
                                             scheme = scheme,
@@ -1328,6 +1329,7 @@ private fun MusicLandscapeBody(
     subtitleAlpha: Float,
     favoriteResetKey: Any?,
     artworkModel: Any?,
+    prevArtworkModel: Any?,
     lyrics: List<LyricLine>,
     positionMs: Long,
     durationMs: Long,
@@ -1420,6 +1422,7 @@ private fun MusicLandscapeBody(
                 ) {
                     MusicCover(
                         artworkModel = artworkModel,
+                        prevArtworkModel = prevArtworkModel,
                         incomingAlpha = artworkAlpha,
                         side = coverSide,
                         scheme = scheme,
@@ -1552,17 +1555,34 @@ private fun MusicEmptyLyrics(
 @Composable
 private fun MusicCover(
     artworkModel: Any?,
+    prevArtworkModel: Any? = null,
     incomingAlpha: Float = 1f,
     side: Dp,
     scheme: MusicScheme,
     onArtworkLoaded: () -> Unit,
     fill: Boolean = false,
 ) {
-    // 新封面加载完成后按 incomingAlpha 从透明渐显；未加载/无海报时封面区域保持空白，不显示占位图
+    // 旧封面铺在下层保持不动，新封面加载完成后按 incomingAlpha 从 0 渐显覆盖在上层；
+    // 未加载/无海报时封面区域保持空白，不显示占位图
     Box(
         modifier = if (fill) Modifier.fillMaxSize() else Modifier.size(side),
         contentAlignment = Alignment.Center,
     ) {
+        if (prevArtworkModel != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceContainerHigh),
+            ) {
+                AsyncImage(
+                    model = prevArtworkModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
         if (artworkModel != null) {
             Box(
                 modifier = Modifier
