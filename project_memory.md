@@ -2,6 +2,11 @@
 
 ## Hard Constraints（不可回退的设计决定）
 
+- **UI 过渡取舍：大图海报必须覆盖过渡，文字类可直接无动画切换**（2026-12-25 主人确定）
+  - 大图海报（如音乐页切歌封面、同类大图）直接无动画切换会闪一下、过渡不自然 → 必须「旧图留在下层不动，新图加载完成后 200ms 渐显覆盖，盖满再撤旧图」。
+  - 文字类（标题/副标题/歌词/空占位）直接替换、无动画，不会显得不自然；歌词禁止新旧两层叠加（文字会重影）。
+  - 已落地：`player/music/MusicPlayerScreen.kt` 切歌过渡（海报 `MusicCover` 双层 `prevArtworkModel` + `incomingAlpha`；副标题/歌词/空占位 `snapTo(1f)` 无动画）。
+
 - **投屏（DLNA）严格照风米实现：jupnp + 脱糖，不换自研 SSDP**
   （主人 2026-12-15 明确选「严格按照蜂米的来」，别再改成手写 SSDP/SOAP）
   - 依赖：`org.jupnp:org.jupnp / org.jupnp.android / org.jupnp.support` **3.0.6**（与蜂米同版本），
