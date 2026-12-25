@@ -403,11 +403,9 @@ fun MusicPlayerScreen(
         }
     }
 
-    // 歌词：旧歌词留在下层，新歌词到达后从 0 渐显覆盖，盖满撤旧层；
-    // 新歌词为空时旧层淡出再显示空占位；时长统一 MUSIC_CONTENT_FADE_MS。
+    // 歌词：直接换成新歌词并从透明渐显（不与旧歌词叠加，避免文字重影）；
+    // 新歌词为空时直接显示空占位；时长统一 MUSIC_CONTENT_FADE_MS。
     var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var prevLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var prevLyricsPositionMs by remember { mutableStateOf(0L) }
     var emptyLyricsTarget by remember { mutableStateOf(0f) }
     val lyricsAnim = remember { Animatable(0f) }
     val lyricsAlpha = lyricsAnim.value
@@ -422,24 +420,13 @@ fun MusicPlayerScreen(
     LaunchedEffect(lyrics) {
         val next = lyrics
         if (next == shownLyrics) return@LaunchedEffect
+        shownLyrics = next
         if (next.isNotEmpty()) {
-            if (shownLyrics.isNotEmpty()) {
-                prevLyrics = shownLyrics
-                prevLyricsPositionMs = positionMs
-            } else {
-                prevLyrics = emptyList()
-            }
-            shownLyrics = next
             emptyLyricsTarget = 0f
             lyricsAnim.snapTo(0f)
             lyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-            prevLyrics = emptyList()
         } else {
-            prevLyrics = emptyList()
-            if (shownLyrics.isNotEmpty()) {
-                lyricsAnim.animateTo(0f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-            }
-            shownLyrics = emptyList()
+            lyricsAnim.snapTo(0f)
             emptyLyricsTarget = 1f
         }
     }
@@ -488,8 +475,6 @@ fun MusicPlayerScreen(
                         subtitleAlpha = subtitleAlpha,
                         prevArtworkModel = prevArtworkModel,
                         artworkModel = shownArtworkModel,
-                        prevLyrics = prevLyrics,
-                        prevLyricsPositionMs = prevLyricsPositionMs,
                         lyrics = shownLyrics,
                         positionMs = positionMs,
                         durationMs = durationMs,
@@ -559,18 +544,6 @@ fun MusicPlayerScreen(
                                     modifier = Modifier
                                         .fillMaxSize(),
                                 ) {
-                                    if (prevLyrics.isNotEmpty()) {
-                                        MusicLyrics(
-                                            lines = prevLyrics,
-                                            positionMs = prevLyricsPositionMs,
-                                            lyricScale = lyricScale,
-                                            onSeekLine = onSeek,
-                                            scheme = scheme,
-                                            centerActive = true,
-                                            centerOffset = 0.5f,
-                                            modifier = Modifier.fillMaxSize(),
-                                        )
-                                    }
                                     if (shownLyrics.isNotEmpty()) {
                                         MusicLyrics(
                                             lines = shownLyrics,
@@ -1375,8 +1348,6 @@ private fun MusicLandscapeBody(
     subtitleAlpha: Float,
     prevArtworkModel: Any?,
     artworkModel: Any?,
-    prevLyrics: List<LyricLine>,
-    prevLyricsPositionMs: Long,
     lyrics: List<LyricLine>,
     positionMs: Long,
     durationMs: Long,
@@ -1548,18 +1519,6 @@ private fun MusicLandscapeBody(
                         .fillMaxSize()
                         .padding(top = lyricPadV, bottom = lyricPadV),
                 ) {
-                    if (prevLyrics.isNotEmpty()) {
-                        MusicLyrics(
-                            lines = prevLyrics,
-                            positionMs = prevLyricsPositionMs,
-                            lyricScale = lyricScale,
-                            onSeekLine = onSeekLine,
-                            scheme = scheme,
-                            centerActive = true,
-                            centerOffset = 0.45f,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
                     if (lyrics.isNotEmpty()) {
                         MusicLyrics(
                             lines = lyrics,
