@@ -532,3 +532,8 @@
   - 后续对齐（2026-12-24）：顶部中间改显示歌名 + 副标题（不再显示站源名，封面下方不再重复标题）；底部动作条收藏由五角星改为项目现有爱心 `AppIcons.Favorite/FavoriteBorder`，激活色用 BrandPink；底部胶囊外底 `#F5F3FB`、分段 `#FBF7FF`、图标纯黑；右上角定时关闭弹窗改用项目统一 `MiuixBottomSheetDialog` + miuix TextField/TextButton 风格。
   - 顶/底栏重排（2026-12-24）：右上角改为收藏爱心（24dp、与左上返回箭头视觉一致，激活 BrandPink）；底栏四位固定为「播放顺序（点击仅切图标/模式，不做整格高亮）→ 定时关闭（`ic_music_timer` 时钟图标）→ 播放列表 → 更多设置（横向三点 `ic_music_more`）」；投屏移入三点设置弹窗，弹窗另有独立歌词字号 `musicLyricScale`（0.7x–1.8x，0.1 步进，仅缩放音乐页歌词 16sp/14sp，不改视频字幕）。
   - 切歌过渡（2026-12-24）：切上一首/下一首时封面与歌词共用同一个 `contentAlpha`，旧内容一起 200ms 渐隐；等新歌海报加载完成且新歌词到达（无歌词时等缓冲结束并延时兜底）后，新封面+新歌词再共用同一透明度一起 200ms 渐显。
+  - 音乐播放页 2026-12-25 迭代（已替代上面的旧过渡规则）：
+    - **MV 分流**：音乐站源内播放结果明确是视频（`format` 以 `video/` 开头或地址命中 `VIDEO_EXTS`）时走普通视频播放（`explicitVideoSource`，与 `audioOnlySource` 互斥）；`musicMode` 必须等 `playResultReady` 后判定，结果就绪前用中性转圈 `NeutralLoadingTransition`（浅色纯白 / 深色黑底 + 主题转圈）过渡，避免先闪音乐页或视频骨架。
+    - **显隐解耦 + 统一 200ms**：不再共用 `contentAlpha`。标题/副标题、海报、歌词、空占位各自独立淡入，时长统一引用 `MUSIC_CONTENT_FADE_MS = 200`；`animateFloatAsState` 目标态必须从 0f 起步（`remember` 初始 0，再由 `LaunchedEffect` 置 1），否则首帧即满值会闪现。换歌时旧歌词先 200ms 渐隐（保留旧内容）再换新内容淡入；无歌词时空占位与控件一起淡入、歌词到达后淡出；控件层用 `enterAlpha` 进入渐显。
+    - **布局**：竖屏音乐页左右通栏（去横向 padding）；竖屏波形进度条与海报同宽居中；横屏 `MusicLandscapeBody` 左栏/右栏各 `weight(1f)` 平分屏宽、中间无间距，两栏内容各自在栏内水平居中（左栏各项统一 `width(coverSide)`，右栏歌词去 `padding(end)` 仅留上下 5% 屏宽）。**海报边长 `coverSide` 判定公式不动**。
+    - **动画时长**：小窗↔全屏缩放 `LAND_ZOOM_DURATION_MS` 150→200ms（横竖屏共用）；双击判定 `DOUBLE_TAP_TIMEOUT_MS` 仍为 150ms，仅订正过时注释。

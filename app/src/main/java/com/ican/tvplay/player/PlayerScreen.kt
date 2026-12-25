@@ -227,8 +227,8 @@ import com.ican.tvplay.player.music.LyricLine
 import com.ican.tvplay.player.music.MusicLrc
 import com.ican.tvplay.player.music.MusicPlayMode
 import com.ican.tvplay.player.music.MusicPlayerHost
-import com.ican.tvplay.player.music.MusicPlayerScreen
 import com.ican.tvplay.player.music.looksLikeAudioUrl
+import com.ican.tvplay.player.music.looksLikeVideoUrl
 import com.ican.tvplay.player.music.lyricFromSubs
 import com.ican.tvplay.player.core.MediaItemFactory
 import com.ican.tvplay.player.cast.CastSheet
@@ -301,6 +301,18 @@ private suspend fun waitForPipExpansion(activity: Activity) {
         if (stable >= 3) break
         if (SystemClock.elapsedRealtime() - start > 2000) break // 兜底
         delay(16)
+    }
+}
+
+/** 音乐源待判定的中性加载过渡：底色跟深浅主题（浅色纯白 / 深色黑底），转圈用主题前景色 */
+@Composable
+private fun NeutralLoadingTransition() {
+    val dark = LocalDarkTheme.current
+    Box(
+        modifier = Modifier.fillMaxSize().background(if (dark) Color.Black else Color.White),
+        contentAlignment = Alignment.Center,
+    ) {
+        ArcStretchSpinner(size = 36.dp, strokeWidth = 3.dp)
     }
 }
 
@@ -435,6 +447,10 @@ fun PlayerScreen(
     var artworkUrl by remember { mutableStateOf("") }
     // 音乐/纯音频播放（对齐 CatTV 独立音乐播放器页）：站源 genre=music 或播放结果为音频时进入
     var audioOnlySource by remember { mutableStateOf(false) }
+    // 播放结果明确是视频（MV 等）：音乐站源内命中视频则走视频播放，不进音乐播放器
+    var explicitVideoSource by remember { mutableStateOf(false) }
+    // 播放地址已解析出结果：musicMode 必须等结果就绪后才判定，避免入口凭站源提示提前进音乐页
+    var playResultReady by remember { mutableStateOf(false) }
     var lyricUrl by remember { mutableStateOf("") }
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var musicCollected by remember { mutableStateOf(false) }
@@ -1142,6 +1158,10 @@ fun PlayerScreen(
         val pos = pendingPosition
         pendingPosition = 0L
         lyricUrl = ""
+        // 新一轮解析前清掉上一轮的音视频判定，结果就绪前不进音乐播放器
+        audioOnlySource = false
+        explicitVideoSource = false
+        playResultReady = false
 
         // 预加载命中（对齐 fongmi seekToPreloaded）：这一集的地址已提前解析过、或正在解析中，
         // 直接等它，不再调 jar 的 playerContent——网盘类源这里省掉的就是五六秒。
@@ -1201,6 +1221,12 @@ fun PlayerScreen(
             // 音乐模式判定兜底：播放结果声明音频 MIME 或地址是音频后缀（站源 genre=music 由 video.isMusic 负责）
             audioOnlySource = source.format.startsWith("audio/", ignoreCase = true) ||
                 looksLikeAudioUrl(source.url)
+            // 命中视频（MV）：音频已命中时不再判视频，二者互斥
+            explicitVideoSource = !audioOnlySource && (
+                source.format.startsWith("video/", ignoreCase = true) ||
+                    looksLikeVideoUrl(source.url)
+                )
+            playResultReady = true
             // 歌词：优先站点下发的 lyric/lyrics，其次名称像歌词的 subs
             lyricUrl = source.lyric.ifBlank { lyricFromSubs(source.subs) }
             if (com.ican.tvplay.BuildConfig.DEBUG) {
@@ -1717,7 +1743,7 @@ fun PlayerScreen(
     // 音乐模式不在这里切：由音乐播放器自己的播放模式（顺序/列表/单曲）处理
     LaunchedEffect(playerState.ended, savedAutoNext, episodeIndex) {
         if (!playerState.ended || !savedAutoNext) return@LaunchedEffect
-        if (video?.isMusic == true || audioOnlySource) return@LaunchedEffect
+        if ((video?.isMusic == true || audioOnlySource) && !explicitVideoSource) return@LaunchedEffect
         if (episodeIndex >= lineEpisodes.size - 1) return@LaunchedEffect
         delay(AUTO_NEXT_DELAY_MS)
         // 停顿期间用户可能手动切集/关连播/退出，结束态已变就放弃
@@ -2012,8 +2038,13 @@ fun PlayerScreen(
     // 只在原布局上让视频铺满、隐藏全部覆盖层与信息流（对齐 fongmi 行为）
 
     val current = video
-    // 音乐播放器模式：站源声明 genre=music，或播放结果是纯音频（format 音频 / 音频后缀地址）
-    val musicMode = current != null && (current.isMusic || audioOnlySource || entryMusicHint)
+    // 音乐播放器模式：等播放结果就绪后再判定；命中明确视频（MV）则走视频播放
+    val musicMode = current != null && playResultReady && !explicitVideoSource &&
+        (current.isMusic || audioOnlySource || entryMusicHint)
+    // 音乐源条目在播放结果就绪前的中性过渡：既不先暴露视频骨架，也不提前进音乐页
+    val pendingMusicEntry = !playResultReady && !inPip && !renderFullscreen &&
+        pendingFullscreen == null && !exitRotating &&
+        (entryMusicHint || current?.isMusic == true)
     val musicPlayMode = MusicPlayMode.of(savedMusicPlayMode)
 
     // 音乐收藏状态同步
@@ -2049,36 +2080,9 @@ fun PlayerScreen(
         // PiP 理论上只在播放中（current 非空）进入；极端时序下给纯黑兜底，
         // 避免空数据把错误页/信息流投进画中画
         if (inPip || !initialized) {
-            // 音乐站源直达：首帧直接给音乐播放器界面（浅色底 + 占位封面 + 加载转圈），
-            // 不渲染视频播放详情页骨架，避免先闪一帧视频详情页再跳到音乐播放器
+            // 音乐源入口在详情在途阶段走中性转圈，不画竖屏视频骨架
             if (!inPip && entryMusicHint) {
-                val entryVideo = entryMusicCache?.video
-                MusicPlayerScreen(
-                    title = entryVideo?.title?.ifBlank { titleHint }.orEmpty().ifBlank { "正在加载…" },
-                    subtitle = "",
-                    sourceName = entryVideo?.sourceName.orEmpty(),
-                    artwork = "",
-                    lyrics = emptyList(),
-                    playing = false,
-                    buffering = true,
-                    positionMs = 0L,
-                    durationMs = 0L,
-                    playMode = musicPlayMode,
-                    collected = musicCollected,
-                    lyricScale = savedMusicLyricScale,
-                    queue = emptyList(),
-                    queueIndex = 0,
-                    onBack = { handleBack() },
-                    onTogglePlay = {},
-                    onPrevious = {},
-                    onNext = {},
-                    onSeek = {},
-                    onSelectQueue = {},
-                    onCyclePlayMode = {},
-                    onToggleCollect = {},
-                    onCast = {},
-                    onTimer = {},
-                )
+                NeutralLoadingTransition()
                 return
             }
             if (landLayout) {
@@ -2601,6 +2605,8 @@ fun PlayerScreen(
         when {
         // 画中画（含退出过渡）：只保留最底层视频，不挂任何覆盖层/信息流
         inPip || pipExitHold -> Unit
+        // 音乐源待判定：中性转圈过渡，就绪后再一次性进音乐页或视频页
+        pendingMusicEntry -> NeutralLoadingTransition()
         // 音乐/纯音频：独立音乐播放器界面（移植自 CatTV MusicPlayerScreen）
         musicMode -> {
             val v = current
@@ -3159,8 +3165,8 @@ private fun DetailInfoColumn(
 /** 横版播放器占屏宽比例（fongmi 38:62） */
 private const val LAND_PLAYER_WIDTH_FRACTION = 0.38f
 
-/** 横屏小窗↔全屏放大/缩回动画时长（对齐 fongmi ChangeBounds 150ms） */
-private const val LAND_ZOOM_DURATION_MS = 150
+/** 小窗↔全屏放大/缩回动画时长（横屏/竖屏缩放共用，对齐项目内进出场 200ms） */
+private const val LAND_ZOOM_DURATION_MS = 200
 
 /** 竖屏预览小窗高度随片源比例变化时的过渡时长（对齐项目内控制层/侧栏的 200ms，不再用 fongmi 的 300ms） */
 private const val PREVIEW_HEIGHT_ANIM_MS = 200
@@ -3472,7 +3478,7 @@ private fun PreviewPlayerArea(
     Box(
         modifier = modifier.pointerInput(locked) {
             // 单击 = 显隐控制层，双击 = 进全屏（底栏右侧展开钮保留，两条路都通）。
-            // 抬手后用 DOUBLE_TAP_TIMEOUT_MS（180ms，与全屏手势层统一）等第二下：
+            // 抬手后用 DOUBLE_TAP_TIMEOUT_MS（150ms，与全屏手势层统一）等第二下：
             // 等到了就进全屏（locked 时不响应），等不到才当单击显隐控制层。
             // 移动过或点在控制层按钮等已消费事件的手势全程让位
             awaitEachGesture {

@@ -49,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -261,8 +262,18 @@ fun looksLikeAudioUrl(url: String): Boolean {
     return AUDIO_EXTS.any { path.endsWith(it) }
 }
 
+/** 播放结果明确是视频（MV 等）：地址后缀为常见视频格式，用于音乐站源内的 MV 走视频播放 */
+fun looksLikeVideoUrl(url: String): Boolean {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return VIDEO_EXTS.any { path.endsWith(it) }
+}
+
 private val AUDIO_EXTS = listOf(
     ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma", ".ape", ".mka",
+)
+
+private val VIDEO_EXTS = listOf(
+    ".mp4", ".mkv", ".webm", ".ts", ".flv", ".mov", ".m4v", ".avi", ".rmvb", ".rm", ".wmv", ".m3u8",
 )
 
 /** 字幕列表里名为歌词的条目（对齐 CatTV PlaybackFetch 的 subs 歌词兜底） */
@@ -314,49 +325,84 @@ fun MusicPlayerScreen(
     val waveSeed = remember(title, sourceName) { (title + "|" + sourceName).hashCode() }
     val miuixColors = appMiuixColors(0, dark)
 
-    // 切歌时封面与歌词共用一个透明度：先一起渐隐旧内容，等新歌海报与歌词就绪后再一起渐显
+    // 切歌标识：标题/副标题/序号变化视为换一首
     val trackKey = remember(title, subtitle, queueIndex) { "$title|$subtitle|$queueIndex" }
-    var shownTrackKey by remember { mutableStateOf("") }
     var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
     var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var preparedTrackKey by remember { mutableStateOf("") }
     var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
-    var fadeOutDoneKey by remember { mutableStateOf("") }
-    var lyricsFallback by remember { mutableStateOf(false) }
-    val contentAlpha by animateFloatAsState(
-        targetValue = if (shownTrackKey == trackKey) 1f else 0f,
+
+    // 换一首时清掉上一首的海报加载完成标记
+    LaunchedEffect(trackKey) {
+        loadedArtworkModel = null
+    }
+    // 海报跟随最新数据，不等歌词就绪
+    LaunchedEffect(trackKey, artworkModel) {
+        shownArtworkModel = artworkModel
+    }
+
+    // 海报：进页先 0，图片加载完成后再淡入；无海报时直接显现占位。
+    // 目标态用 remember 从 0 起步，避免 animateFloatAsState 首帧即满值而闪现。
+    var artworkTarget by remember(trackKey) { mutableStateOf(0f) }
+    LaunchedEffect(shownArtworkModel, loadedArtworkModel) {
+        artworkTarget = if (shownArtworkModel == null || loadedArtworkModel == shownArtworkModel) 1f else 0f
+    }
+    val artworkAlpha by animateFloatAsState(
+        targetValue = artworkTarget,
         animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "musicContentFade",
+        label = "artworkFade",
     )
 
-    LaunchedEffect(trackKey) {
-        fadeOutDoneKey = ""
-        preparedTrackKey = ""
-        lyricsFallback = false
-        delay(MUSIC_CONTENT_FADE_MS.toLong())
-        fadeOutDoneKey = trackKey
+    // 页面进入时控件层渐显，避免直接闪现
+    var enterTarget by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) { enterTarget = 1f }
+    val enterAlpha by animateFloatAsState(
+        targetValue = enterTarget,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "pageEnterFade",
+    )
+
+    // 标题/副标题：进页先 0，标题就绪后淡入；与海报、控件层解耦。
+    // 不随 trackKey 回 0，避免切歌时标题先闪隐再淡入。
+    var titleTarget by remember { mutableStateOf(0f) }
+    LaunchedEffect(title) { if (title.isNotEmpty()) titleTarget = 1f }
+    val titleAlpha by animateFloatAsState(
+        targetValue = titleTarget,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "titleFade",
+    )
+    // 歌词区显隐：空占位与歌词各自独立 alpha，时长统一 MUSIC_CONTENT_FADE_MS。
+    // 进页空占位随控件一起淡入；歌词到达后空占位淡出、歌词淡入；
+    // 歌词替换/切歌时旧歌词先淡出（淡出期间保留旧内容，不瞬间消失），再换新内容淡入。
+    var lyricsTarget by remember { mutableStateOf(0f) }
+    var emptyLyricsTarget by remember { mutableStateOf(0f) }
+    val lyricsAlpha by animateFloatAsState(
+        targetValue = lyricsTarget,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "lyricsFade",
+    )
+    val emptyLyricsAlpha by animateFloatAsState(
+        targetValue = emptyLyricsTarget,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "emptyLyricsFade",
+    )
+    LaunchedEffect(Unit) {
+        if (shownLyrics.isEmpty()) emptyLyricsTarget = 1f
     }
-    LaunchedEffect(trackKey) {
-        lyricsFallback = false
-        // 纯音乐/无歌词歌曲兜底：等不到歌词时也允许封面单独显示
-        delay((MUSIC_CONTENT_FADE_MS + 1800).toLong())
-        lyricsFallback = true
-    }
-    // 旧内容渐隐完成后，确认新歌数据到位，再把新封面和歌词一起提交到渐显队列
-    LaunchedEffect(trackKey, fadeOutDoneKey, lyrics, lyricsFallback, artworkModel, buffering) {
-        if (fadeOutDoneKey != trackKey) return@LaunchedEffect
-        if (preparedTrackKey == trackKey || shownTrackKey == trackKey) return@LaunchedEffect
-        val freshLyrics = lyrics.isNotEmpty() && lyrics !== shownLyrics
-        val fallbackReady = lyricsFallback && !buffering
-        if (!freshLyrics && !fallbackReady) return@LaunchedEffect
-        shownLyrics = lyrics
-        shownArtworkModel = artworkModel
-        preparedTrackKey = trackKey
-    }
-    val shownArtworkReady = shownArtworkModel == null || loadedArtworkModel == shownArtworkModel
-    LaunchedEffect(trackKey, preparedTrackKey, shownArtworkReady) {
-        if (preparedTrackKey == trackKey && shownArtworkReady && shownTrackKey != trackKey) {
-            shownTrackKey = trackKey
+    LaunchedEffect(lyrics) {
+        val next = lyrics
+        if (next == shownLyrics) return@LaunchedEffect
+        if (shownLyrics.isNotEmpty()) {
+            // 旧歌词先渐隐，淡出结束后再替换内容
+            lyricsTarget = 0f
+            delay(MUSIC_CONTENT_FADE_MS.toLong())
+        }
+        shownLyrics = next
+        if (next.isNotEmpty()) {
+            emptyLyricsTarget = 0f
+            lyricsTarget = 1f
+        } else {
+            lyricsTarget = 0f
+            emptyLyricsTarget = 1f
         }
     }
 
@@ -369,6 +415,8 @@ fun MusicPlayerScreen(
                 (maxWidth - sidePad * 2 - 32.dp) * 0.39f,
                 maxHeight - 180.dp,
             ).coerceAtLeast(120.dp)
+            // 竖屏海报边长：由下方海报区按可用空间算出后回写，进度条按同宽居中
+            var portraitCoverSide by remember(maxWidth) { mutableStateOf(maxWidth * 0.88f) }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -377,17 +425,20 @@ fun MusicPlayerScreen(
                         else Modifier.statusBarsPadding().navigationBarsPadding()
                     ),
             ) {
-                MusicTopBar(
-                    title = title,
-                    subtitle = subtitle,
-                    collected = collected,
-                    scheme = scheme,
-                    showTitle = !isLandscape,
-                    showBack = !isLandscape,
-                    showCollect = !isLandscape,
-                    onBack = onBack,
-                    onToggleCollect = onToggleCollect,
-                )
+                Box(Modifier.alpha(enterAlpha)) {
+                    MusicTopBar(
+                        title = title,
+                        subtitle = subtitle,
+                        collected = collected,
+                        scheme = scheme,
+                        showTitle = !isLandscape,
+                        showBack = !isLandscape,
+                        showCollect = !isLandscape,
+                        titleAlpha = titleAlpha,
+                        onBack = onBack,
+                        onToggleCollect = onToggleCollect,
+                    )
+                }
 
                 if (isLandscape) {
                     MusicLandscapeBody(
@@ -402,7 +453,11 @@ fun MusicPlayerScreen(
                         playing = playing,
                         buffering = buffering,
                         collected = collected,
-                        contentAlpha = contentAlpha,
+                        artworkAlpha = artworkAlpha,
+                        enterAlpha = enterAlpha,
+                        titleAlpha = titleAlpha,
+                        lyricsAlpha = lyricsAlpha,
+                        emptyLyricsAlpha = emptyLyricsAlpha,
                         scheme = scheme,
                         onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
                         onSeekLine = onSeek,
@@ -427,10 +482,12 @@ fun MusicPlayerScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 28.dp, vertical = 8.dp),
+                            .padding(vertical = 8.dp),
                     ) {
                         val boxMaxWidth = maxWidth
                         val boxMaxHeight = maxHeight
+                        val portraitSide = minOf(boxMaxWidth * 0.88f, boxMaxHeight)
+                        SideEffect { portraitCoverSide = portraitSide }
                         val pagerState = rememberPagerState(pageCount = { 2 })
                         HorizontalPager(
                             state = pagerState,
@@ -442,11 +499,10 @@ fun MusicPlayerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    val side = minOf(boxMaxWidth * 0.88f, boxMaxHeight)
-                                    Box(modifier = Modifier.alpha(contentAlpha)) {
+                                    Box(modifier = Modifier.alpha(artworkAlpha)) {
                                         MusicCover(
                                             artworkModel = shownArtworkModel,
-                                            side = side,
+                                            side = portraitSide,
                                             scheme = scheme,
                                             onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
                                         )
@@ -456,8 +512,7 @@ fun MusicPlayerScreen(
                                 // 歌词页
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxSize()
-                                        .alpha(contentAlpha),
+                                        .fillMaxSize(),
                                 ) {
                                     if (shownLyrics.isNotEmpty()) {
                                         MusicLyrics(
@@ -470,7 +525,14 @@ fun MusicPlayerScreen(
                                             centerOffset = 0.5f,
                                             modifier = Modifier
                                                 .fillMaxSize()
-                                                .padding(horizontal = 24.dp),
+                                                .alpha(lyricsAlpha),
+                                        )
+                                    } else {
+                                        MusicEmptyLyrics(
+                                            scheme = scheme,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .alpha(emptyLyricsAlpha),
                                         )
                                     }
                                     // 上下渐隐遮罩：与横屏一致，顶部/底部用背景色淡出，中间透明
@@ -501,8 +563,9 @@ fun MusicPlayerScreen(
                         scheme = scheme,
                         onSeek = onSeek,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 28.dp)
+                            .width(portraitCoverSide)
+                            .align(Alignment.CenterHorizontally)
+                            .alpha(enterAlpha)
                             .padding(top = 8.dp),
                     )
 
@@ -515,6 +578,7 @@ fun MusicPlayerScreen(
                         onNext = onNext,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .alpha(enterAlpha)
                             .padding(top = 16.dp),
                     )
 
@@ -528,6 +592,7 @@ fun MusicPlayerScreen(
                         onOpenTimer = { timerVisible = true },
                         onOpenQueue = { queueVisible = true },
                         onOpenSettings = { settingsVisible = true },
+                        modifier = Modifier.alpha(enterAlpha),
                     )
 
                     Spacer(Modifier.height(16.dp))
@@ -854,6 +919,7 @@ private fun MusicTopBar(
     showTitle: Boolean = true,
     showBack: Boolean = true,
     showCollect: Boolean = true,
+    titleAlpha: Float = 1f,
     onBack: () -> Unit,
     onToggleCollect: () -> Unit,
 ) {
@@ -870,6 +936,7 @@ private fun MusicTopBar(
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .alpha(titleAlpha)
                     .padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1235,7 +1302,11 @@ private fun MusicLandscapeBody(
     playing: Boolean,
     buffering: Boolean,
     collected: Boolean,
-    contentAlpha: Float,
+    artworkAlpha: Float,
+    enterAlpha: Float,
+    titleAlpha: Float,
+    lyricsAlpha: Float,
+    emptyLyricsAlpha: Float,
     scheme: MusicScheme,
     onArtworkLoaded: () -> Unit,
     onSeekLine: (Long) -> Unit,
@@ -1254,29 +1325,26 @@ private fun MusicLandscapeBody(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier = modifier) {
-        // 左栏相对主体左边的留白：按屏宽比例（10%）自适应
-        val startPadding = maxWidth * 0.10f
         // 歌词栏上下边距：按屏宽比例（5%）自适应，从物理屏幕顶/底起算
         val lyricPadV = maxWidth * 0.05f
+        // 左右栏各占一半屏宽、中间无缝相连；各栏内容在栏内水平居中
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
             // 左栏：标题副标题 + 收藏 → 海报 → 进度条 → 三键控制 → 胶囊
             Column(
                 modifier = Modifier
-                    .width(coverSide + startPadding)
+                    .weight(1f)
                     .statusBarsPadding()
-                    .navigationBarsPadding()
-                    .padding(start = startPadding),
-                horizontalAlignment = Alignment.Start,
+                    .navigationBarsPadding(),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.width(coverSide),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).alpha(titleAlpha)) {
                         Text(
                             text = title,
                             fontSize = 22.sp,
@@ -1284,7 +1352,6 @@ private fun MusicLandscapeBody(
                             color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.alpha(contentAlpha),
                         )
                         if (subtitle.isNotEmpty()) {
                             Text(
@@ -1293,25 +1360,25 @@ private fun MusicLandscapeBody(
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier
-                                    .padding(top = 6.dp)
-                                    .alpha(contentAlpha),
+                                modifier = Modifier.padding(top = 6.dp),
                             )
                         }
                     }
-                    MusicFavoriteButton(
-                        collected = collected,
-                        scheme = scheme,
-                        onToggleCollect = onToggleCollect,
-                    )
+                    Box(Modifier.alpha(enterAlpha)) {
+                        MusicFavoriteButton(
+                            collected = collected,
+                            scheme = scheme,
+                            onToggleCollect = onToggleCollect,
+                        )
+                    }
                 }
 
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(coverSide)
                         .aspectRatio(1f)
                         .padding(top = 16.dp)
-                        .alpha(contentAlpha),
+                        .alpha(artworkAlpha),
                     contentAlignment = Alignment.Center,
                 ) {
                     MusicCover(
@@ -1331,7 +1398,8 @@ private fun MusicLandscapeBody(
                     scheme = scheme,
                     onSeek = onSeek,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(coverSide)
+                        .alpha(enterAlpha)
                         .padding(top = 16.dp),
                 )
 
@@ -1343,7 +1411,8 @@ private fun MusicLandscapeBody(
                     onPrevious = onPrevious,
                     onNext = onNext,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(coverSide)
+                        .alpha(enterAlpha)
                         .padding(top = 8.dp),
                 )
 
@@ -1359,7 +1428,8 @@ private fun MusicLandscapeBody(
                     onOpenQueue = onOpenQueue,
                     onOpenSettings = onOpenSettings,
                     modifier = Modifier
-                        .fillMaxWidth()
+                        .width(coverSide)
+                        .alpha(enterAlpha)
                         .padding(top = 16.dp),
                 )
             }
@@ -1368,8 +1438,7 @@ private fun MusicLandscapeBody(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight()
-                    .alpha(contentAlpha),
+                    .fillMaxHeight(),
             ) {
                 if (lyrics.isNotEmpty()) {
                     MusicLyrics(
@@ -1381,14 +1450,16 @@ private fun MusicLandscapeBody(
                         centerActive = true,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(end = startPadding, top = lyricPadV, bottom = lyricPadV),
+                            .alpha(lyricsAlpha)
+                            .padding(top = lyricPadV, bottom = lyricPadV),
                     )
                 } else {
                     MusicEmptyLyrics(
                         scheme = scheme,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(end = startPadding, top = lyricPadV, bottom = lyricPadV),
+                            .alpha(emptyLyricsAlpha)
+                            .padding(top = lyricPadV, bottom = lyricPadV),
                     )
                 }
                 // 上下渐隐遮罩：顶部/底部用背景色淡出，中间透明，不拦截点击
