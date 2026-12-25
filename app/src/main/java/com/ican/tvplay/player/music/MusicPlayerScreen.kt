@@ -3,9 +3,9 @@ package com.ican.tvplay.player.music
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -87,7 +87,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -100,6 +99,7 @@ import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.BrandPink
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import com.ican.tvplay.ui.theme.PopupScrim
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.appMiuixColors
 import com.ican.tvplay.util.posterModel
@@ -672,38 +672,72 @@ private fun MusicQueueDialog(
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
-    val dialogVisible = remember { mutableStateOf(false) }
-    LaunchedEffect(show) { dialogVisible.value = show }
+    val internalVisible = remember { mutableStateOf(false) }
+    val offsetY = remember { Animatable(2000f) }
+    val scrimAlpha = remember { Animatable(0f) }
+    var panelHeightPx by remember { mutableIntStateOf(0) }
+    var entered by remember { mutableStateOf(false) }
+
+    LaunchedEffect(show) {
+        if (show) internalVisible.value = true
+    }
+
+    LaunchedEffect(show, panelHeightPx) {
+        if (panelHeightPx <= 0) return@LaunchedEffect
+        if (show) {
+            if (!entered) {
+                offsetY.snapTo(panelHeightPx.toFloat())
+                scrimAlpha.snapTo(0f)
+            }
+            entered = true
+            launch { offsetY.animateTo(0f, QUEUE_DIALOG_ENTER_SPRING) }
+            launch { scrimAlpha.animateTo(1f, QUEUE_DIALOG_ALPHA_ENTER_SPRING) }
+        } else if (entered) {
+            entered = false
+            launch {
+                offsetY.animateTo(panelHeightPx.toFloat(), QUEUE_DIALOG_EXIT_SPRING)
+                scrimAlpha.animateTo(0f, QUEUE_DIALOG_ALPHA_EXIT_SPRING)
+                internalVisible.value = false
+            }
+        }
+    }
+
+    if (!internalVisible.value) return
 
     MiuixPopupUtils.DialogLayout(
-        visible = dialogVisible,
-        exitTransition = slideOutVertically(
-            targetOffsetY = { it },
-            animationSpec = QUEUE_DIALOG_EXIT_OFFSET_SPRING,
-        ),
-        enableWindowDim = true,
+        visible = internalVisible,
+        enterTransition = EnterTransition.None,
+        exitTransition = ExitTransition.None,
+        enableWindowDim = false,
         enableAutoLargeScreen = false,
-        dimExitTransition = fadeOut(
-            animationSpec = QUEUE_DIALOG_EXIT_ALPHA_SPRING,
-        ),
         renderInRootScaffold = true,
     ) {
         BackHandler(enabled = show, onBack = onDismiss)
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
-                .padding(horizontal = 20.dp),
-            contentAlignment = Alignment.BottomCenter,
-        ) {
-            Column(
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
                 modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(scrimAlpha.value)
+                    .background(PopupScrim)
+                    .pointerInput(show) { detectTapGestures(onTap = { if (show) onDismiss() }) },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth()
                     .widthIn(max = 420.dp)
-                    .clip(RoundedCornerShape(Spacing.dialogDeviceCorner))
-                    .background(scheme.surfaceContainer)
-                    .pointerInput(Unit) { detectTapGestures { } },
+                    .onSizeChanged { panelHeightPx = it.height }
+                    .graphicsLayer { translationY = offsetY.value },
             ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Spacing.dialogDeviceCorner))
+                        .background(scheme.surfaceContainer)
+                        .pointerInput(Unit) { detectTapGestures { } },
+                ) {
                 Text(
                     text = "播放列表",
                     fontSize = 18.sp,
@@ -760,6 +794,7 @@ private fun MusicQueueDialog(
                             }
                         }
                     }
+                }
                 }
             }
         }
@@ -1963,9 +1998,11 @@ private fun MusicTipOverlay(
 /** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
 private const val MUSIC_CONTENT_FADE_MS = 200
 
-/** 音乐播放列表弹窗专属退出弹簧：临界阻尼、无回弹，stiffness 对应 COUI 退出 response 约 0.31s */
-private val QUEUE_DIALOG_EXIT_OFFSET_SPRING = spring<IntOffset>(dampingRatio = 1f, stiffness = 400f)
-private val QUEUE_DIALOG_EXIT_ALPHA_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 400f)
+/** 音乐播放列表弹窗弹簧：位移/遮罩各走独立通道，退出按实测面板高度下落 */
+private val QUEUE_DIALOG_ENTER_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 450f)
+private val QUEUE_DIALOG_ALPHA_ENTER_SPRING = spring<Float>(dampingRatio = 0.88f, stiffness = 450f)
+private val QUEUE_DIALOG_EXIT_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 250f)
+private val QUEUE_DIALOG_ALPHA_EXIT_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 250f)
 
 private val TWO_PI = (2f * PI).toFloat()
 
