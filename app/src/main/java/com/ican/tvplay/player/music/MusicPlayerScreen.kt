@@ -1363,15 +1363,17 @@ private fun MusicLandscapeBody(
     BoxWithConstraints(modifier = modifier) {
         // 歌词栏上下边距：按屏宽比例（5%）自适应，从物理屏幕顶/底起算
         val lyricPadV = maxWidth * 0.05f
-        // 左右栏各占一半屏宽、中间无缝相连；各栏内容在栏内水平居中
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.Top,
-        ) {
-            // 左栏：标题副标题 + 收藏 → 海报 → 进度条 → 三键控制 → 胶囊
+        // 左栏保持原样占屏幕左半（50%），内部内容水平居中；海报右边缘在左栏中心 + 半个海报宽
+        val leftColumnWidth = maxWidth / 2
+        val coverRightEdge = leftColumnWidth / 2 + coverSide / 2
+        val lyricsColumnWidth = (maxWidth - coverRightEdge).coerceAtLeast(0.dp)
+        Box(modifier = Modifier.fillMaxSize()) {
+            // 左栏：标题副标题 + 收藏 → 海报 → 进度条 → 三键控制 → 胶囊（位置布局完全不变）
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .width(leftColumnWidth)
+                    .fillMaxHeight()
+                    .align(Alignment.TopStart)
                     .statusBarsPadding()
                     .navigationBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1475,12 +1477,13 @@ private fun MusicLandscapeBody(
                 )
             }
 
-            // 右栏：歌词整栏撑满，上下边缘渐隐
+            // 右栏：从海报右边缘一直到屏幕最右侧（比原右半栏更宽），歌词整栏撑满，上下边缘渐隐
             // 遮罩与歌词视口同边界（统一放进上下留白内的容器），避免在裁剪处出现可见分界线
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
+                    .width(lyricsColumnWidth)
+                    .fillMaxHeight()
+                    .align(Alignment.TopEnd),
             ) {
                 Box(
                     modifier = Modifier
