@@ -366,36 +366,16 @@ fun MusicPlayerScreen(
     )
     LaunchedEffect(title) { if (title.isNotEmpty()) titleTarget = 1f }
 
-    // 副标题：切歌换新时直接渐显覆盖旧副标题，盖满后撤旧层；新副标题为空则旧层淡出
+    // 副标题：切歌换新时直接替换，新副标题从透明渐显（不与旧副标题叠加）
     var shownSubtitle by remember { mutableStateOf("") }
-    var prevSubtitle by remember { mutableStateOf("") }
-    val subtitleAnim = remember { Animatable(1f) }
+    val subtitleAnim = remember { Animatable(0f) }
     val subtitleAlpha = subtitleAnim.value
     LaunchedEffect(subtitle) {
         if (subtitle == shownSubtitle) return@LaunchedEffect
-        when {
-            shownSubtitle.isEmpty() -> {
-                shownSubtitle = subtitle
-                if (subtitle.isNotEmpty()) {
-                    subtitleAnim.snapTo(0f)
-                    subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-                }
-            }
-            subtitle.isEmpty() -> {
-                prevSubtitle = shownSubtitle
-                shownSubtitle = ""
-                subtitleAnim.snapTo(1f)
-                subtitleAnim.animateTo(0f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-                prevSubtitle = ""
-                subtitleAnim.snapTo(1f)
-            }
-            else -> {
-                prevSubtitle = shownSubtitle
-                shownSubtitle = subtitle
-                subtitleAnim.snapTo(0f)
-                subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
-                prevSubtitle = ""
-            }
+        shownSubtitle = subtitle
+        if (subtitle.isNotEmpty()) {
+            subtitleAnim.snapTo(0f)
+            subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
         }
     }
 
@@ -450,9 +430,9 @@ fun MusicPlayerScreen(
                     MusicTopBar(
                         title = title,
                         subtitle = shownSubtitle,
-                        prevSubtitle = prevSubtitle,
                         subtitleAlpha = subtitleAlpha,
                         collected = collected,
+                        favoriteResetKey = trackKey,
                         scheme = scheme,
                         showTitle = !isLandscape,
                         showBack = !isLandscape,
@@ -467,8 +447,8 @@ fun MusicPlayerScreen(
                     MusicLandscapeBody(
                         title = title,
                         subtitle = shownSubtitle,
-                        prevSubtitle = prevSubtitle,
                         subtitleAlpha = subtitleAlpha,
+                        favoriteResetKey = trackKey,
                         artworkModel = shownArtworkModel,
                         lyrics = shownLyrics,
                         positionMs = positionMs,
@@ -938,9 +918,9 @@ private fun MusicTimerSheet(
 private fun MusicTopBar(
     title: String,
     subtitle: String,
-    prevSubtitle: String = "",
     collected: Boolean,
     scheme: MusicScheme,
+    favoriteResetKey: Any? = null,
     showTitle: Boolean = true,
     showBack: Boolean = true,
     showCollect: Boolean = true,
@@ -975,35 +955,19 @@ private fun MusicTopBar(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
-                if (subtitle.isNotEmpty() || prevSubtitle.isNotEmpty()) {
-                    Box(modifier = Modifier.fillMaxWidth().padding(top = 1.dp)) {
-                        if (prevSubtitle.isNotEmpty()) {
-                            Text(
-                                text = prevSubtitle,
-                                fontSize = 12.sp,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(if (subtitle.isEmpty()) subtitleAlpha else 1f),
-                            )
-                        }
-                        if (subtitle.isNotEmpty()) {
-                            Text(
-                                text = subtitle,
-                                fontSize = 12.sp,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .alpha(subtitleAlpha),
-                            )
-                        }
-                    }
+                if (subtitle.isNotEmpty()) {
+                    Text(
+                        text = subtitle,
+                        fontSize = 12.sp,
+                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 1.dp)
+                            .alpha(subtitleAlpha),
+                    )
                 }
             }
         } else {
@@ -1012,6 +976,7 @@ private fun MusicTopBar(
         if (showCollect) {
             MusicFavoriteButton(
                 collected = collected,
+                resetKey = favoriteResetKey,
                 scheme = scheme,
                 onToggleCollect = onToggleCollect,
             )
@@ -1023,14 +988,20 @@ private fun MusicTopBar(
 @Composable
 private fun MusicFavoriteButton(
     collected: Boolean,
+    resetKey: Any?,
     scheme: MusicScheme,
     onToggleCollect: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    // 切歌/切换收藏态时重置爱心动画状态，避免上一首的绽放粒子重播
-    var beat by remember(collected) { mutableIntStateOf(-1) }
-    val heartScale = remember(collected) { Animatable(1f) }
+    // 换歌（resetKey 变化）时重置爱心动画状态，避免上一首的绽放粒子重播；
+    // 不能按 collected 作为 remember 键，否则点击后父层回写 collected 会把刚触发的回弹/粒子里程碑重置掉
+    var beat by remember { mutableIntStateOf(-1) }
+    val heartScale = remember { Animatable(1f) }
+    LaunchedEffect(resetKey) {
+        beat = -1
+        heartScale.snapTo(1f)
+    }
     val heartScaleValue = heartScale.value
     Box(
         modifier = modifier
@@ -1279,7 +1250,7 @@ private fun BottomActionItem(
 ) {
     val background by animateColorAsState(
         targetValue = if (active) activeColor else scheme.surfaceBright,
-        animationSpec = tween(durationMillis = 250),
+        animationSpec = tween(durationMillis = MUSIC_CONTENT_FADE_MS),
         label = "bottomActionColor",
     )
     Box(
@@ -1338,8 +1309,8 @@ private fun segmentShape(index: Int, count: Int): Shape = when (index) {
 private fun MusicLandscapeBody(
     title: String,
     subtitle: String,
-    prevSubtitle: String,
     subtitleAlpha: Float,
+    favoriteResetKey: Any?,
     artworkModel: Any?,
     lyrics: List<LyricLine>,
     positionMs: Long,
@@ -1400,38 +1371,24 @@ private fun MusicLandscapeBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitle.isNotEmpty() || prevSubtitle.isNotEmpty()) {
-                            Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                                if (prevSubtitle.isNotEmpty()) {
-                                    Text(
-                                        text = prevSubtitle,
-                                        fontSize = 14.sp,
-                                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .alpha(if (subtitle.isEmpty()) subtitleAlpha else 1f),
-                                    )
-                                }
-                                if (subtitle.isNotEmpty()) {
-                                    Text(
-                                        text = subtitle,
-                                        fontSize = 14.sp,
-                                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .alpha(subtitleAlpha),
-                                    )
-                                }
-                            }
+                        if (subtitle.isNotEmpty()) {
+                            Text(
+                                text = subtitle,
+                                fontSize = 14.sp,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .alpha(subtitleAlpha),
+                            )
                         }
                     }
                     Box(Modifier.alpha(enterAlpha)) {
                         MusicFavoriteButton(
                             collected = collected,
+                            resetKey = favoriteResetKey,
                             scheme = scheme,
                             onToggleCollect = onToggleCollect,
                         )
