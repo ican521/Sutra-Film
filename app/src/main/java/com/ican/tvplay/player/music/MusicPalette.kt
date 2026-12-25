@@ -35,7 +35,9 @@ fun rememberMusicScheme(): MusicScheme {
                 surface = base.surface,
                 surfaceContainer = base.surfaceContainer,
                 surfaceContainerHigh = base.surfaceContainerHigh,
-                surfaceBright = base.surfaceContainerHigh,
+                // 底栏分段按钮底色：深色 surfaceContainerHigh 与胶囊底色同为 #242424 会看不到分段，
+                // 用高一档的 surfaceContainerHighest（#2D2D2D）补齐与浅色一致的「胶囊轨道 + 分段按钮」层次
+                surfaceBright = base.surfaceContainerHighest,
                 onSurface = base.onSurface,
                 onSurfaceVariant = base.onSurfaceVariantSummary,
                 primary = base.primary,
