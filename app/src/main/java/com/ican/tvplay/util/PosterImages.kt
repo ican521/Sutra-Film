@@ -67,7 +67,7 @@ fun posterModel(context: Context, raw: String?): Any? {
     if (cleanUrl.isEmpty()) return null
 
     return ImageRequest.Builder(context)
-        .data(upgradeMusicCover(cleanUrl))
+        .data(upgradePosterCover(upgradeMusicCover(cleanUrl)))
         .bitmapConfig(Bitmap.Config.RGB_565)
         .apply {
             if (hasSuffix) httpHeaders(headers.build())
@@ -104,12 +104,12 @@ private fun upgradeMusicCover(url: String): String {
 }
 
 /**
- * 玩偶哥哥站源的列表封面升级（仅该站源调用，其他站源与豆瓣内置站源不受影响）：
+ * 豆瓣/优酷封面升级（对所有站源生效；豆瓣内置站源原本就用 `pic.large`，不受影响）：
  * - 豆瓣 `view/photo/s_ratio_poster/` → `l_ratio_poster/`（270×404 → 1080×1619，保留 @Referer 后缀）；
  * - 优酷 `m.ykimg.com` 的 `resize,w_<600` → `resize,w_720`，`quality,Q_70` → `Q_80`（312×416 → 720×960）。
  * 百度 gimg 代理、腾讯 vcover 等源头即小图（改参数仍返回 270×378 / 120×160），不动。
  */
-fun upgradeWanOuCover(raw: String?): String {
+fun upgradePosterCover(raw: String?): String {
     val url = raw?.trim().orEmpty()
     if (url.isEmpty()) return url
     var out = url

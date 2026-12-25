@@ -492,11 +492,7 @@ class VideoRepository(
             val classes = parseClasses(homeJson)
             val filterMap = parseFilters(homeJson)
             Log.d("Startup", "reload: homeContent done classes=${classes.size} filterTypes=${filterMap.size}")
-            val rec = homeRecVideos(
-                spider, homeJson,
-                isMusic = loaded.site.looksLikeMusicSource(),
-                upgradeCover = isWanOuSite(loaded.site),
-            )
+            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
             // 空分类保险：配置下载/解析成功，但站源一个分类都没给（新链接填错、站点空壳、
             // homeContent 被拦）时不算加载成功，交给上层回滚，避免"报成功、页面却空白"
             if (classes.isEmpty() && rec.isEmpty()) {
@@ -519,7 +515,6 @@ class VideoRepository(
                 it.toVideo(
                     VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME),
                     isMusic = loaded.site.looksLikeMusicSource(),
-                    upgradeCover = isWanOuSite(loaded.site),
                 )
             }
             if (classes.isEmpty() && rec.isEmpty()) {
@@ -561,21 +556,16 @@ class VideoRepository(
      * homeContent 给 class（分类）+ list（部分源有推荐）；很多「Guard」采集站（如 新6V）首页只给 class，
      * 卡片全在 homeVideoContent() 里 —— 这里补一次，list 非空就用它（fongmi：video list 非空则覆盖 home list）。
      */
-    private suspend fun homeRecVideos(
-        spider: Any,
-        homeJson: String,
-        isMusic: Boolean,
-        upgradeCover: Boolean = false,
-    ): List<Video> {
-        val base = parseRecVideos(homeJson, isMusic, upgradeCover)
+    private suspend fun homeRecVideos(spider: Any, homeJson: String, isMusic: Boolean): List<Video> {
+        val base = parseRecVideos(homeJson, isMusic)
         if (base.isNotEmpty()) return base
         val videoJson = spiderManager.homeVideoContent(spider)
         if (videoJson.isBlank()) return base
-        return parseRecVideos(videoJson, isMusic, upgradeCover)
+        return parseRecVideos(videoJson, isMusic)
     }
 
     /** homeContent 自带 list → 「推荐」卡片（对标 OK猫 my0「主页」，随分类同一次请求返回） */
-    private fun parseRecVideos(json: String, isMusic: Boolean, upgradeCover: Boolean = false): List<Video> {
+    private fun parseRecVideos(json: String, isMusic: Boolean): List<Video> {
         val items = parseList(json)
         if (items.isEmpty()) return emptyList()
         Log.d(
@@ -583,11 +573,7 @@ class VideoRepository(
             "rec list n=${items.size} blankId=${items.count { it.vodId.isBlank() }} dup=${items.size - items.map { it.vodId }.toSet().size}",
         )
         return items.map {
-            it.toVideo(
-                VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME),
-                isMusic = isMusic,
-                upgradeCover = upgradeCover,
-            )
+            it.toVideo(VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME), isMusic = isMusic)
         }
     }
 
@@ -861,11 +847,7 @@ class VideoRepository(
             val filterMap = parseFilters(homeJson)
             val cats = parseClasses(homeJson).map { it.toCategory(filterMap[it.typeId]) }
             // 首页推荐卡片：和分类同一次请求拿到，切源不必再等一次 categoryContent
-            val rec = homeRecVideos(
-                spider, homeJson,
-                isMusic = loaded.site.looksLikeMusicSource(),
-                upgradeCover = isWanOuSite(loaded.site),
-            )
+            val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
             // 空分类且无推荐卡片视为该源不可用：不写回分类，也不覆盖配置缓存，下次启动仍回到上一个可用源
             if (cats.isEmpty() && rec.isEmpty()) return false
             commitLatestSiteLoad(gen) {
@@ -888,7 +870,6 @@ class VideoRepository(
                 it.toVideo(
                     VideoCategory(HOME_REC_CATEGORY_ID, HOME_REC_CATEGORY_NAME),
                     isMusic = loaded.site.looksLikeMusicSource(),
-                    upgradeCover = isWanOuSite(loaded.site),
                 )
             }
             if (cats.isEmpty() && rec.isEmpty()) return false
@@ -981,11 +962,7 @@ class VideoRepository(
             currentSpider
         } ?: return@runCatching emptyList()
         val homeJson = spiderManager.homeContent(spider, filter = true)
-        val rec = homeRecVideos(
-                spider, homeJson,
-                isMusic = loaded.site.looksLikeMusicSource(),
-                upgradeCover = isWanOuSite(loaded.site),
-            )
+        val rec = homeRecVideos(spider, homeJson, isMusic = loaded.site.looksLikeMusicSource())
         if (rec.isNotEmpty()) {
             homeCache["${loaded.site.key}|$HOME_REC_CATEGORY_ID"] = rec
             schedulePersistHomeCache(loaded.site.key)
@@ -1018,7 +995,6 @@ class VideoRepository(
             it.toVideo(
                 VideoCategory(id = tid, name = it.typeName.ifBlank { tid }),
                 isMusic = loaded.site.looksLikeMusicSource(),
-                upgradeCover = isWanOuSite(loaded.site),
             )
         }
         Log.d(
@@ -1046,7 +1022,6 @@ class VideoRepository(
             VideoCategory(id = "", name = catName),
             withEpisodes = true,
             isMusic = loaded.site.looksLikeMusicSource(),
-            upgradeCover = isWanOuSite(loaded.site),
         )
             // 站源名回填：详情接口通常不带站点信息，缺了就会在详情页回退显示成线路名（如「刷刷刷」）
             .copy(
@@ -1186,9 +1161,6 @@ class VideoRepository(
         return site to jarSpecOf(site, config)
     }
 
-    private fun isWanOuSite(site: TvBoxSite): Boolean =
-        site.isSpider() && (site.api.contains("Wogg", ignoreCase = true) || site.name.contains("玩偶"))
-
     /** spider 站要带 jar：站点自己声明了用站点的，否则用配置级的 spider */
     private fun jarSpecOf(site: TvBoxSite, config: TvBoxConfig): String =
         if (site.isSpider()) site.jar.ifBlank { config.spider } else ""
@@ -1209,7 +1181,6 @@ class VideoRepository(
             it.toVideo(
                 VideoCategory(id = "", name = it.typeName.ifBlank { "未知" }),
                 isMusic = loaded.site.looksLikeMusicSource(),
-                upgradeCover = isWanOuSite(loaded.site),
             )
         }
     }
@@ -1359,11 +1330,7 @@ class VideoRepository(
             val (items, pageCount) = parsePage(json)
             VideoPage(
                 items.map {
-                    it.toVideo(
-                        cat,
-                        isMusic = loaded.site.looksLikeMusicSource(),
-                        upgradeCover = isWanOuSite(loaded.site),
-                    )
+                    it.toVideo(cat, isMusic = loaded.site.looksLikeMusicSource())
                 },
                 pageCount,
             )
@@ -1371,11 +1338,7 @@ class VideoRepository(
             val result = apiClient.categoryVideos(loaded.site, cat.id, page)
             VideoPage(
                 result.list.map {
-                    it.toVideo(
-                        cat,
-                        isMusic = loaded.site.looksLikeMusicSource(),
-                        upgradeCover = isWanOuSite(loaded.site),
-                    )
+                    it.toVideo(cat, isMusic = loaded.site.looksLikeMusicSource())
                 },
                 result.pageCount,
             )
@@ -1599,12 +1562,7 @@ class VideoRepository(
         )
     }
 
-    private fun VodItem.toVideo(
-        category: VideoCategory,
-        withEpisodes: Boolean = false,
-        isMusic: Boolean = false,
-        upgradeCover: Boolean = false,
-    ): Video {
+    private fun VodItem.toVideo(category: VideoCategory, withEpisodes: Boolean = false, isMusic: Boolean = false): Video {
         val playSources = if (withEpisodes && vodPlayUrl.isNotBlank()) {
             parsePlayLines(vodPlayFrom, vodPlayUrl)
         } else {
@@ -1614,7 +1572,7 @@ class VideoRepository(
         return Video(
             id = vodId,
             title = vodName,
-            cover = if (upgradeCover) com.ican.tvplay.util.upgradeWanOuCover(vodPic) else vodPic,
+            cover = vodPic,
             categoryId = category.id,
             categoryName = if (typeName.isNotBlank()) typeName else category.name,
             year = vodYear.toIntOrNull() ?: 0,
