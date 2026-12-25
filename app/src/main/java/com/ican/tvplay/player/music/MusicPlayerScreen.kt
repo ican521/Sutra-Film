@@ -337,69 +337,80 @@ fun MusicPlayerScreen(
         label = "pageEnterFade",
     )
 
-    // 海报：换歌时保留旧封面渐隐 200ms，再换新模型等加载完成渐显；封面未变（同专辑）不动。
-    // 目标态用 remember 从 0 起步，避免 animateFloatAsState 首帧即满值而闪现。
+    // 海报：旧封面留在下层，新封面加载完成后从 0 渐显覆盖，盖满再撤旧层；封面未变（同专辑）不动。
     var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var prevArtworkModel by remember { mutableStateOf<Any?>(null) }
     var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
-    var artworkTarget by remember { mutableStateOf(0f) }
-    val artworkAlpha by animateFloatAsState(
-        targetValue = artworkTarget,
-        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "artworkFade",
-    )
+    val artworkAnim = remember { Animatable(0f) }
+    val artworkAlpha = artworkAnim.value
     LaunchedEffect(trackKey, artworkModel) {
-        if (shownArtworkModel != artworkModel) {
-            if (shownArtworkModel != null) {
-                artworkTarget = 0f
-                delay(MUSIC_CONTENT_FADE_MS.toLong())
-            }
-            shownArtworkModel = artworkModel
-            loadedArtworkModel = null
-        }
-        artworkTarget = if (shownArtworkModel == null || loadedArtworkModel == shownArtworkModel) 1f else 0f
+        if (artworkModel == shownArtworkModel) return@LaunchedEffect
+        prevArtworkModel = shownArtworkModel
+        shownArtworkModel = artworkModel
+        loadedArtworkModel = null
+        artworkAnim.snapTo(0f)
     }
-    LaunchedEffect(loadedArtworkModel) {
-        if (loadedArtworkModel != null && loadedArtworkModel == shownArtworkModel) artworkTarget = 1f
+    LaunchedEffect(shownArtworkModel, loadedArtworkModel) {
+        val shown = shownArtworkModel
+        if (shown == null) {
+            prevArtworkModel = null
+            artworkAnim.snapTo(1f)
+        } else if (loadedArtworkModel == shown) {
+            artworkAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            prevArtworkModel = null
+        }
     }
 
-    // 标题/副标题：进页先 0，文字就绪后淡入；切歌文字变化时旧文字先渐隐 200ms 再换新文字渐显
-    var shownTitle by remember { mutableStateOf("") }
-    var shownSubtitle by remember { mutableStateOf("") }
+    // 标题固定（切歌不变），只在首次就绪时渐显
     var titleTarget by remember { mutableStateOf(0f) }
-    var titleInitialized by remember { mutableStateOf(false) }
     val titleAlpha by animateFloatAsState(
         targetValue = titleTarget,
         animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
         label = "titleFade",
     )
-    LaunchedEffect(title, subtitle) {
-        if (!titleInitialized) {
-            titleInitialized = true
-            shownTitle = title
-            shownSubtitle = subtitle
-            if (title.isNotEmpty()) titleTarget = 1f
-            return@LaunchedEffect
+    LaunchedEffect(title) { if (title.isNotEmpty()) titleTarget = 1f }
+
+    // 副标题：切歌换新时直接渐显覆盖旧副标题，盖满后撤旧层；新副标题为空则旧层淡出
+    var shownSubtitle by remember { mutableStateOf("") }
+    var prevSubtitle by remember { mutableStateOf("") }
+    val subtitleAnim = remember { Animatable(1f) }
+    val subtitleAlpha = subtitleAnim.value
+    LaunchedEffect(subtitle) {
+        if (subtitle == shownSubtitle) return@LaunchedEffect
+        when {
+            shownSubtitle.isEmpty() -> {
+                shownSubtitle = subtitle
+                if (subtitle.isNotEmpty()) {
+                    subtitleAnim.snapTo(0f)
+                    subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+                }
+            }
+            subtitle.isEmpty() -> {
+                prevSubtitle = shownSubtitle
+                shownSubtitle = ""
+                subtitleAnim.snapTo(1f)
+                subtitleAnim.animateTo(0f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+                prevSubtitle = ""
+                subtitleAnim.snapTo(1f)
+            }
+            else -> {
+                prevSubtitle = shownSubtitle
+                shownSubtitle = subtitle
+                subtitleAnim.snapTo(0f)
+                subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+                prevSubtitle = ""
+            }
         }
-        if (shownTitle == title && shownSubtitle == subtitle) return@LaunchedEffect
-        if (shownTitle.isNotEmpty() || shownSubtitle.isNotEmpty()) {
-            titleTarget = 0f
-            delay(MUSIC_CONTENT_FADE_MS.toLong())
-        }
-        shownTitle = title
-        shownSubtitle = subtitle
-        if (title.isNotEmpty()) titleTarget = 1f
     }
-    // 歌词区显隐：空占位与歌词各自独立 alpha，时长统一 MUSIC_CONTENT_FADE_MS。
-    // 进页空占位随控件一起淡入；歌词到达后空占位淡出、歌词淡入；
-    // 歌词替换/切歌时旧歌词先淡出（淡出期间保留旧内容，不瞬间消失），再换新内容淡入。
+
+    // 歌词：旧歌词留在下层，新歌词到达后从 0 渐显覆盖，盖满撤旧层；
+    // 新歌词为空时旧层淡出再显示空占位；时长统一 MUSIC_CONTENT_FADE_MS。
     var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var lyricsTarget by remember { mutableStateOf(0f) }
+    var prevLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    var prevLyricsPositionMs by remember { mutableStateOf(0L) }
     var emptyLyricsTarget by remember { mutableStateOf(0f) }
-    val lyricsAlpha by animateFloatAsState(
-        targetValue = lyricsTarget,
-        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "lyricsFade",
-    )
+    val lyricsAnim = remember { Animatable(0f) }
+    val lyricsAlpha = lyricsAnim.value
     val emptyLyricsAlpha by animateFloatAsState(
         targetValue = emptyLyricsTarget,
         animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
@@ -411,17 +422,24 @@ fun MusicPlayerScreen(
     LaunchedEffect(lyrics) {
         val next = lyrics
         if (next == shownLyrics) return@LaunchedEffect
-        if (shownLyrics.isNotEmpty()) {
-            // 旧歌词先渐隐，淡出结束后再替换内容
-            lyricsTarget = 0f
-            delay(MUSIC_CONTENT_FADE_MS.toLong())
-        }
-        shownLyrics = next
         if (next.isNotEmpty()) {
+            if (shownLyrics.isNotEmpty()) {
+                prevLyrics = shownLyrics
+                prevLyricsPositionMs = positionMs
+            } else {
+                prevLyrics = emptyList()
+            }
+            shownLyrics = next
             emptyLyricsTarget = 0f
-            lyricsTarget = 1f
+            lyricsAnim.snapTo(0f)
+            lyricsAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            prevLyrics = emptyList()
         } else {
-            lyricsTarget = 0f
+            prevLyrics = emptyList()
+            if (shownLyrics.isNotEmpty()) {
+                lyricsAnim.animateTo(0f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            }
+            shownLyrics = emptyList()
             emptyLyricsTarget = 1f
         }
     }
@@ -447,8 +465,10 @@ fun MusicPlayerScreen(
             ) {
                 Box(Modifier.alpha(enterAlpha)) {
                     MusicTopBar(
-                        title = shownTitle,
+                        title = title,
                         subtitle = shownSubtitle,
+                        prevSubtitle = prevSubtitle,
+                        subtitleAlpha = subtitleAlpha,
                         collected = collected,
                         scheme = scheme,
                         showTitle = !isLandscape,
@@ -462,9 +482,14 @@ fun MusicPlayerScreen(
 
                 if (isLandscape) {
                     MusicLandscapeBody(
-                        title = shownTitle,
+                        title = title,
                         subtitle = shownSubtitle,
+                        prevSubtitle = prevSubtitle,
+                        subtitleAlpha = subtitleAlpha,
+                        prevArtworkModel = prevArtworkModel,
                         artworkModel = shownArtworkModel,
+                        prevLyrics = prevLyrics,
+                        prevLyricsPositionMs = prevLyricsPositionMs,
                         lyrics = shownLyrics,
                         positionMs = positionMs,
                         durationMs = durationMs,
@@ -519,14 +544,14 @@ fun MusicPlayerScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Box(modifier = Modifier.alpha(artworkAlpha)) {
-                                        MusicCover(
+                                    MusicCover(
                                             artworkModel = shownArtworkModel,
+                                            prevArtworkModel = prevArtworkModel,
+                                            incomingAlpha = artworkAlpha,
                                             side = portraitSide,
                                             scheme = scheme,
                                             onArtworkLoaded = { loadedArtworkModel = shownArtworkModel },
                                         )
-                                    }
                                 }
                             } else {
                                 // 歌词页
@@ -534,6 +559,18 @@ fun MusicPlayerScreen(
                                     modifier = Modifier
                                         .fillMaxSize(),
                                 ) {
+                                    if (prevLyrics.isNotEmpty()) {
+                                        MusicLyrics(
+                                            lines = prevLyrics,
+                                            positionMs = prevLyricsPositionMs,
+                                            lyricScale = lyricScale,
+                                            onSeekLine = onSeek,
+                                            scheme = scheme,
+                                            centerActive = true,
+                                            centerOffset = 0.5f,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                     if (shownLyrics.isNotEmpty()) {
                                         MusicLyrics(
                                             lines = shownLyrics,
@@ -934,12 +971,14 @@ private fun MusicTimerSheet(
 private fun MusicTopBar(
     title: String,
     subtitle: String,
+    prevSubtitle: String = "",
     collected: Boolean,
     scheme: MusicScheme,
     showTitle: Boolean = true,
     showBack: Boolean = true,
     showCollect: Boolean = true,
     titleAlpha: Float = 1f,
+    subtitleAlpha: Float = 1f,
     onBack: () -> Unit,
     onToggleCollect: () -> Unit,
 ) {
@@ -969,16 +1008,35 @@ private fun MusicTopBar(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
                 )
-                if (subtitle.isNotEmpty()) {
-                    Text(
-                        text = subtitle,
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 1.dp),
-                    )
+                if (subtitle.isNotEmpty() || prevSubtitle.isNotEmpty()) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(top = 1.dp)) {
+                        if (prevSubtitle.isNotEmpty()) {
+                            Text(
+                                text = prevSubtitle,
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(if (subtitle.isEmpty()) subtitleAlpha else 1f),
+                            )
+                        }
+                        if (subtitle.isNotEmpty()) {
+                            Text(
+                                text = subtitle,
+                                fontSize = 12.sp,
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .alpha(subtitleAlpha),
+                            )
+                        }
+                    }
                 }
             }
         } else {
@@ -1313,7 +1371,12 @@ private fun segmentShape(index: Int, count: Int): Shape = when (index) {
 private fun MusicLandscapeBody(
     title: String,
     subtitle: String,
+    prevSubtitle: String,
+    subtitleAlpha: Float,
+    prevArtworkModel: Any?,
     artworkModel: Any?,
+    prevLyrics: List<LyricLine>,
+    prevLyricsPositionMs: Long,
     lyrics: List<LyricLine>,
     positionMs: Long,
     durationMs: Long,
@@ -1373,15 +1436,33 @@ private fun MusicLandscapeBody(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (subtitle.isNotEmpty()) {
-                            Text(
-                                text = subtitle,
-                                fontSize = 14.sp,
-                                color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 6.dp),
-                            )
+                        if (subtitle.isNotEmpty() || prevSubtitle.isNotEmpty()) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                                if (prevSubtitle.isNotEmpty()) {
+                                    Text(
+                                        text = prevSubtitle,
+                                        fontSize = 14.sp,
+                                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .alpha(if (subtitle.isEmpty()) subtitleAlpha else 1f),
+                                    )
+                                }
+                                if (subtitle.isNotEmpty()) {
+                                    Text(
+                                        text = subtitle,
+                                        fontSize = 14.sp,
+                                        color = scheme.onSurfaceVariant.copy(alpha = 0.68f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .alpha(subtitleAlpha),
+                                    )
+                                }
+                            }
                         }
                     }
                     Box(Modifier.alpha(enterAlpha)) {
@@ -1397,12 +1478,13 @@ private fun MusicLandscapeBody(
                     modifier = Modifier
                         .width(coverSide)
                         .aspectRatio(1f)
-                        .padding(top = 16.dp)
-                        .alpha(artworkAlpha),
+                        .padding(top = 16.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     MusicCover(
                         artworkModel = artworkModel,
+                        prevArtworkModel = prevArtworkModel,
+                        incomingAlpha = artworkAlpha,
                         side = coverSide,
                         scheme = scheme,
                         onArtworkLoaded = onArtworkLoaded,
@@ -1466,6 +1548,18 @@ private fun MusicLandscapeBody(
                         .fillMaxSize()
                         .padding(top = lyricPadV, bottom = lyricPadV),
                 ) {
+                    if (prevLyrics.isNotEmpty()) {
+                        MusicLyrics(
+                            lines = prevLyrics,
+                            positionMs = prevLyricsPositionMs,
+                            lyricScale = lyricScale,
+                            onSeekLine = onSeekLine,
+                            scheme = scheme,
+                            centerActive = true,
+                            centerOffset = 0.45f,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     if (lyrics.isNotEmpty()) {
                         MusicLyrics(
                             lines = lyrics,
@@ -1534,20 +1628,39 @@ private fun MusicEmptyLyrics(
 @Composable
 private fun MusicCover(
     artworkModel: Any?,
+    prevArtworkModel: Any? = null,
+    incomingAlpha: Float = 1f,
     side: Dp,
     scheme: MusicScheme,
     onArtworkLoaded: () -> Unit,
     fill: Boolean = false,
 ) {
-    // 海报加载完成后由外层统一渐显；未加载/无海报时封面区域保持空白，不显示占位图
+    // 旧封面铺在下层保持不动，新封面加载完成后从 0 渐显覆盖在上层；
+    // 未加载/无海报时封面区域保持空白，不显示占位图
     Box(
         modifier = if (fill) Modifier.fillMaxSize() else Modifier.size(side),
         contentAlignment = Alignment.Center,
     ) {
+        if (prevArtworkModel != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceContainerHigh),
+            ) {
+                AsyncImage(
+                    model = prevArtworkModel,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
         if (artworkModel != null) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .alpha(incomingAlpha)
                     .clip(RoundedCornerShape(16.dp))
                     .background(scheme.surfaceContainerHigh),
             ) {
