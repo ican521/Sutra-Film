@@ -1435,48 +1435,54 @@ private fun MusicLandscapeBody(
             }
 
             // 右栏：歌词整栏撑满，上下边缘渐隐
+            // 遮罩与歌词视口同边界（统一放进上下留白内的容器），避免在裁剪处出现可见分界线
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
-                if (lyrics.isNotEmpty()) {
-                    MusicLyrics(
-                        lines = lyrics,
-                        positionMs = positionMs,
-                        lyricScale = lyricScale,
-                        onSeekLine = onSeekLine,
-                        scheme = scheme,
-                        centerActive = true,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(lyricsAlpha)
-                            .padding(top = lyricPadV, bottom = lyricPadV),
-                    )
-                } else {
-                    MusicEmptyLyrics(
-                        scheme = scheme,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(emptyLyricsAlpha)
-                            .padding(top = lyricPadV, bottom = lyricPadV),
-                    )
-                }
-                // 上下渐隐遮罩：顶部/底部用背景色淡出，中间透明，不拦截点击
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to scheme.surface,
-                                    0.38f to Color.Transparent,
-                                    0.62f to Color.Transparent,
-                                    1.0f to scheme.surface,
+                        .padding(top = lyricPadV, bottom = lyricPadV),
+                ) {
+                    if (lyrics.isNotEmpty()) {
+                        MusicLyrics(
+                            lines = lyrics,
+                            positionMs = positionMs,
+                            lyricScale = lyricScale,
+                            onSeekLine = onSeekLine,
+                            scheme = scheme,
+                            centerActive = true,
+                            centerOffset = 0.5f,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(lyricsAlpha),
+                        )
+                    } else {
+                        MusicEmptyLyrics(
+                            scheme = scheme,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(emptyLyricsAlpha),
+                        )
+                    }
+                    // 上下渐隐遮罩：与歌词视口同高，顶部/底部用背景色淡出，中间透明，不拦截点击
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to scheme.surface,
+                                        0.38f to Color.Transparent,
+                                        0.62f to Color.Transparent,
+                                        1.0f to scheme.surface,
+                                    ),
                                 ),
                             ),
-                        ),
-                )
+                    )
+                }
             }
         }
     }

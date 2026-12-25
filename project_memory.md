@@ -536,4 +536,5 @@
     - **MV 分流**：音乐站源内播放结果明确是视频（`format` 以 `video/` 开头或地址命中 `VIDEO_EXTS`）时走普通视频播放（`explicitVideoSource`，与 `audioOnlySource` 互斥）；`musicMode` 必须等 `playResultReady` 后判定，结果就绪前用中性转圈 `NeutralLoadingTransition`（浅色纯白 / 深色黑底 + 主题转圈）过渡，避免先闪音乐页或视频骨架。
     - **显隐解耦 + 统一 200ms**：不再共用 `contentAlpha`。标题/副标题、海报、歌词、空占位各自独立淡入，时长统一引用 `MUSIC_CONTENT_FADE_MS = 200`；`animateFloatAsState` 目标态必须从 0f 起步（`remember` 初始 0，再由 `LaunchedEffect` 置 1），否则首帧即满值会闪现。换歌时旧歌词先 200ms 渐隐（保留旧内容）再换新内容淡入；无歌词时空占位与控件一起淡入、歌词到达后淡出；控件层用 `enterAlpha` 进入渐显。
     - **布局**：竖屏音乐页左右通栏（去横向 padding）；竖屏波形进度条与海报同宽居中；横屏 `MusicLandscapeBody` 左栏/右栏各 `weight(1f)` 平分屏宽、中间无间距，两栏内容各自在栏内水平居中（左栏各项统一 `width(coverSide)`，右栏歌词去 `padding(end)` 仅留上下 5% 屏宽）。**海报边长 `coverSide` 判定公式不动**。
+    - **横屏歌词遮罩**：遮罩必须与歌词视口同边界，才能像竖屏那样看不出截断分界线——把「歌词/空占位 + 上下渐隐遮罩」一起放进 `Box(fillMaxSize().padding(top = lyricPadV, bottom = lyricPadV))`，歌词与遮罩都 `fillMaxSize()`，遮罩不再铺满右栏整高；横屏 `MusicLyrics` 传 `centerOffset = 0.5f`（当前句居中，落在 38%~62% 透明段中心，原默认 0.3 会落在顶部渐隐段内）。
     - **动画时长**：小窗↔全屏缩放 `LAND_ZOOM_DURATION_MS` 150→200ms（横竖屏共用）；双击判定 `DOUBLE_TAP_TIMEOUT_MS` 仍为 150ms，仅订正过时注释。
