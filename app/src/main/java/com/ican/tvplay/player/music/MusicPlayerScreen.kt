@@ -1,8 +1,11 @@
 package com.ican.tvplay.player.music
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -83,7 +87,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -106,12 +109,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.anim.DecelerateEasing
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -622,18 +626,17 @@ fun MusicPlayerScreen(
 
             MusicTipOverlay(msg = error.orEmpty(), loading = false, err = true, scheme = scheme)
 
-            if (queueVisible) {
-                MusicQueueDialog(
-                    queue = queue,
-                    queueIndex = queueIndex,
-                    scheme = scheme,
-                    onDismiss = { queueVisible = false },
-                    onSelect = { index ->
-                        queueVisible = false
-                        onSelectQueue(index)
-                    },
-                )
-            }
+            MusicQueueDialog(
+                show = queueVisible,
+                queue = queue,
+                queueIndex = queueIndex,
+                scheme = scheme,
+                onDismiss = { queueVisible = false },
+                onSelect = { index ->
+                    queueVisible = false
+                    onSelectQueue(index)
+                },
+            )
 
             MusicTimerSheet(
                 show = timerVisible,
@@ -662,73 +665,99 @@ fun MusicPlayerScreen(
 
 @Composable
 private fun MusicQueueDialog(
+    show: Boolean,
     queue: List<String>,
     queueIndex: Int,
     scheme: MusicScheme,
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
-    OverlayDialog(
-        show = true,
-        title = null,
-        backgroundColor = scheme.surfaceContainer,
+    val dialogVisible = remember { mutableStateOf(false) }
+    LaunchedEffect(show) { dialogVisible.value = show }
+
+    MiuixPopupUtils.DialogLayout(
+        visible = dialogVisible,
+        exitTransition = slideOutVertically(
+            targetOffsetY = { it },
+            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = DecelerateEasing(1.5f)),
+        ),
+        enableWindowDim = true,
+        enableAutoLargeScreen = false,
+        dimExitTransition = fadeOut(
+            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = DecelerateEasing(1.5f)),
+        ),
         renderInRootScaffold = true,
-        largeScreen = false,
-        onDismissRequest = onDismiss,
-        outsideMargin = DpSize(20.dp, 0.dp),
-        insideMargin = DpSize(0.dp, 0.dp),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "播放列表",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-            )
-            val listState = rememberLazyListState()
-            LaunchedEffect(Unit) {
-                if (queueIndex in queue.indices) {
-                    listState.scrollToItem(queueIndex)
-                }
-            }
-            LazyColumn(
-                state = listState,
+        BackHandler(enabled = show, onBack = onDismiss)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .pointerInput(Unit) { detectTapGestures(onTap = { onDismiss() }) }
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-                contentPadding = PaddingValues(bottom = 16.dp),
+                    .widthIn(max = 420.dp)
+                    .clip(RoundedCornerShape(Spacing.dialogDeviceCorner))
+                    .background(scheme.surfaceContainer)
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
-                itemsIndexed(queue) { index, name ->
-                    val current = index == queueIndex
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .tvCardEffect(
-                                onClick = { onSelect(index) },
-                                shape = RoundedCornerShape(12.dp),
-                                focusedScale = 1.02f,
-                                glow = false,
+                Text(
+                    text = "播放列表",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+                val listState = rememberLazyListState()
+                LaunchedEffect(Unit) {
+                    if (queueIndex in queue.indices) {
+                        listState.scrollToItem(queueIndex)
+                    }
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                ) {
+                    itemsIndexed(queue) { index, name ->
+                        val current = index == queueIndex
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .tvCardEffect(
+                                    onClick = { onSelect(index) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    focusedScale = 1.02f,
+                                    glow = false,
+                                )
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = name.ifEmpty { "第 ${index + 1} 首" },
+                                fontSize = 16.sp,
+                                color = if (current) scheme.primary else scheme.onSurface,
+                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                            .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = name.ifEmpty { "第 ${index + 1} 首" },
-                            fontSize = 16.sp,
-                            color = if (current) scheme.primary else scheme.onSurface,
-                            fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (current) {
-                            Icon(
-                                painter = painterResource(R.drawable.player_ic_play),
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            if (current) {
+                                Icon(
+                                    painter = painterResource(R.drawable.player_ic_play),
+                                    contentDescription = null,
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1933,6 +1962,9 @@ private fun MusicTipOverlay(
 
 /** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
 private const val MUSIC_CONTENT_FADE_MS = 200
+
+/** 音乐播放列表弹窗专属退出动画：面板下滑与遮罩淡出均使用 300ms */
+private const val QUEUE_DIALOG_EXIT_MS = 300
 
 private val TWO_PI = (2f * PI).toFloat()
 
