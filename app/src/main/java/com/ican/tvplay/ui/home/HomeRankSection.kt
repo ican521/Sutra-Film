@@ -250,7 +250,7 @@ private fun PhoneRankCard(
             )
             Crossfade(
                 targetState = index,
-                animationSpec = tween(180),
+                animationSpec = tween(200),
                 label = "rankBoardSwitch",
             ) { active ->
                 Column(modifier = Modifier.fillMaxWidth()) {

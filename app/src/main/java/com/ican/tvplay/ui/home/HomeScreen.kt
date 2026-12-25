@@ -304,12 +304,12 @@ fun HomeScreen(
     var pendingSiteKey by remember { mutableStateOf<String?>(null) }
     val tabsSwitchAlpha by animateFloatAsState(
         targetValue = if (switching && !tabsPeeking) 0f else 1f,
-        animationSpec = tween(150),
+        animationSpec = tween(200),
         label = "tabsSwitchAlpha",
     )
     val contentSwitchAlpha by animateFloatAsState(
         targetValue = if (switching) 0f else 1f,
-        animationSpec = tween(150),
+        animationSpec = tween(200),
         label = "contentSwitchAlpha",
     )
     // 只有淡入淡出真正在播（alpha != 1）时才挂 graphicsLayer：

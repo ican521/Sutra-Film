@@ -6839,7 +6839,7 @@ private fun LineSlider(
         // 两个方向都走 180ms 动画：往右平滑生长、往回收缩，避免瞬间闪现
         val animatedBuffer by animateFloatAsState(
             targetValue = buffered.coerceIn(0f, 1f),
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
             label = "bufferedWidth",
         )
         Box(

@@ -56,7 +56,7 @@ const val ChipTintedFillAlphaLight = 0.14f
 const val ChipTintedFillAlphaDark = 0.22f
 
 /** 分段按钮选中态切换纯淡化时长（ms）：无滑块位移，背景与文字色交叉淡化 */
-const val SegmentedTabsFadeMs = 150
+const val SegmentedTabsFadeMs = 200
 
 /** 分段按钮外框与段间分隔线透明度（深色叠白 / 浅色叠黑） */
 const val SegmentedTabsOutlineAlpha = 0.10f

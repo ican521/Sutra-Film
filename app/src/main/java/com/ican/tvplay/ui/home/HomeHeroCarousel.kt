@@ -198,7 +198,7 @@ private fun HeroPager(
             Crossfade(
                 targetState = currentIndex,
                 modifier = Modifier.fillMaxSize(),
-                animationSpec = tween(180),
+                animationSpec = tween(200),
                 label = "heroBackdrop",
             ) { index ->
                 HeroBackdrop(
@@ -228,7 +228,7 @@ private fun HeroPager(
             Crossfade(
                 targetState = current,
                 modifier = Modifier.align(Alignment.BottomStart),
-                animationSpec = tween(180),
+                animationSpec = tween(200),
                 label = "heroCaption",
             ) { item ->
                 Column(
