@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -678,12 +679,12 @@ private fun MusicQueueDialog(
         visible = dialogVisible,
         exitTransition = slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = FastOutSlowInEasing),
+            animationSpec = QUEUE_DIALOG_EXIT_OFFSET_SPRING,
         ),
         enableWindowDim = true,
         enableAutoLargeScreen = false,
         dimExitTransition = fadeOut(
-            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = FastOutSlowInEasing),
+            animationSpec = QUEUE_DIALOG_EXIT_ALPHA_SPRING,
         ),
         renderInRootScaffold = true,
     ) {
@@ -1962,8 +1963,9 @@ private fun MusicTipOverlay(
 /** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
 private const val MUSIC_CONTENT_FADE_MS = 200
 
-/** 音乐播放列表弹窗专属退出动画：面板下滑与遮罩淡出均使用 300ms */
-private const val QUEUE_DIALOG_EXIT_MS = 300
+/** 音乐播放列表弹窗专属退出弹簧：临界阻尼、无回弹，stiffness 对应 COUI 退出 response 约 0.31s */
+private val QUEUE_DIALOG_EXIT_OFFSET_SPRING = spring<IntOffset>(dampingRatio = 1f, stiffness = 400f)
+private val QUEUE_DIALOG_EXIT_ALPHA_SPRING = spring<Float>(dampingRatio = 1f, stiffness = 400f)
 
 private val TWO_PI = (2f * PI).toFloat()
 
