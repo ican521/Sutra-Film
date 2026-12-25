@@ -109,7 +109,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.anim.DecelerateEasing
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
@@ -679,12 +678,12 @@ private fun MusicQueueDialog(
         visible = dialogVisible,
         exitTransition = slideOutVertically(
             targetOffsetY = { it },
-            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = DecelerateEasing(1.5f)),
+            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = FastOutSlowInEasing),
         ),
         enableWindowDim = true,
         enableAutoLargeScreen = false,
         dimExitTransition = fadeOut(
-            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = DecelerateEasing(1.5f)),
+            animationSpec = tween(QUEUE_DIALOG_EXIT_MS, easing = FastOutSlowInEasing),
         ),
         renderInRootScaffold = true,
     ) {
