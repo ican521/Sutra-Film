@@ -453,6 +453,10 @@ fun PlayerScreen(
     var playResultReady by remember { mutableStateOf(false) }
     var lyricUrl by remember { mutableStateOf("") }
     var lyricLines by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    // 歌词重载计数：切歌解析完成才递增触发加载，解析途中保留旧歌词不闪「暂无歌词」占位
+    var lyricLoadNonce by remember { mutableIntStateOf(0) }
+    // 音乐会话：同一视频已确认进入音乐播放后，切歌解析期间保持音乐页（不落回整屏转圈）
+    var musicSessionVideoId by remember { mutableStateOf<String?>(null) }
     var musicCollected by remember { mutableStateOf(false) }
 
     // 控制层状态：进入播放页默认隐藏，用户单击预览小窗后才呼出
@@ -688,8 +692,9 @@ fun PlayerScreen(
         if (drawable != null) sharedPlayerView.setDefaultArtwork(drawable)
     }
 
-    // 音乐播放器页歌词：拿到歌词地址/数据后拉取解析（LRC/SRT/ASS），空则清空
-    LaunchedEffect(lyricUrl) {
+    // 音乐播放器页歌词：解析完成后按 nonce 拉取（LRC/SRT/ASS），空则清空；
+    // 切歌途中不再清空 lyricUrl，旧歌词保留到新结果到达后再渐隐替换
+    LaunchedEffect(lyricLoadNonce) {
         lyricLines = if (lyricUrl.isBlank()) emptyList() else MusicLrc.load(lyricUrl)
     }
 
@@ -1157,7 +1162,6 @@ fun PlayerScreen(
         activeParseJob = thisParseJob
         val pos = pendingPosition
         pendingPosition = 0L
-        lyricUrl = ""
         // 新一轮解析前清掉上一轮的音视频判定，结果就绪前不进音乐播放器
         audioOnlySource = false
         explicitVideoSource = false
@@ -1227,8 +1231,11 @@ fun PlayerScreen(
                     looksLikeVideoUrl(source.url)
                 )
             playResultReady = true
+            val isMusicResult = !explicitVideoSource && (v.isMusic || audioOnlySource || entryMusicHint)
+            musicSessionVideoId = if (isMusicResult) v.id else null
             // 歌词：优先站点下发的 lyric/lyrics，其次名称像歌词的 subs
             lyricUrl = source.lyric.ifBlank { lyricFromSubs(source.subs) }
+            lyricLoadNonce++
             if (com.ican.tvplay.BuildConfig.DEBUG) {
                 android.util.Log.d(
                     "PlayerScreen",
@@ -2038,11 +2045,14 @@ fun PlayerScreen(
     // 只在原布局上让视频铺满、隐藏全部覆盖层与信息流（对齐 fongmi 行为）
 
     val current = video
-    // 音乐播放器模式：等播放结果就绪后再判定；命中明确视频（MV）则走视频播放
-    val musicMode = current != null && playResultReady && !explicitVideoSource &&
-        (current.isMusic || audioOnlySource || entryMusicHint)
+    // 音乐播放器模式：等播放结果就绪后再判定；命中明确视频（MV）则走视频播放。
+    // 同一视频已确认是音乐源后（musicSessionVideoId），切歌解析期间保持音乐模式不退出，
+    // 避免页面落回整屏转圈、控件重新渐显。
+    val musicSession = current != null && musicSessionVideoId == current.id
+    val musicMode = current != null && !explicitVideoSource &&
+        ((playResultReady && (current.isMusic || audioOnlySource || entryMusicHint)) || musicSession)
     // 音乐源条目在播放结果就绪前的中性过渡：既不先暴露视频骨架，也不提前进音乐页
-    val pendingMusicEntry = !playResultReady && !inPip && !renderFullscreen &&
+    val pendingMusicEntry = !playResultReady && !musicSession && !inPip && !renderFullscreen &&
         pendingFullscreen == null && !exitRotating &&
         (entryMusicHint || current?.isMusic == true)
     val musicPlayMode = MusicPlayMode.of(savedMusicPlayMode)

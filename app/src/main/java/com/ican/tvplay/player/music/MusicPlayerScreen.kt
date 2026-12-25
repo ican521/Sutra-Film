@@ -327,32 +327,8 @@ fun MusicPlayerScreen(
 
     // 切歌标识：标题/副标题/序号变化视为换一首
     val trackKey = remember(title, subtitle, queueIndex) { "$title|$subtitle|$queueIndex" }
-    var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
-    var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
-    var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
 
-    // 换一首时清掉上一首的海报加载完成标记
-    LaunchedEffect(trackKey) {
-        loadedArtworkModel = null
-    }
-    // 海报跟随最新数据，不等歌词就绪
-    LaunchedEffect(trackKey, artworkModel) {
-        shownArtworkModel = artworkModel
-    }
-
-    // 海报：进页先 0，图片加载完成后再淡入；无海报时直接显现占位。
-    // 目标态用 remember 从 0 起步，避免 animateFloatAsState 首帧即满值而闪现。
-    var artworkTarget by remember(trackKey) { mutableStateOf(0f) }
-    LaunchedEffect(shownArtworkModel, loadedArtworkModel) {
-        artworkTarget = if (shownArtworkModel == null || loadedArtworkModel == shownArtworkModel) 1f else 0f
-    }
-    val artworkAlpha by animateFloatAsState(
-        targetValue = artworkTarget,
-        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
-        label = "artworkFade",
-    )
-
-    // 页面进入时控件层渐显，避免直接闪现
+    // 页面进入时控件层渐显，避免直接闪现；页面不随切歌卸载，enterAlpha 保持 1
     var enterTarget by remember { mutableStateOf(0f) }
     LaunchedEffect(Unit) { enterTarget = 1f }
     val enterAlpha by animateFloatAsState(
@@ -361,18 +337,62 @@ fun MusicPlayerScreen(
         label = "pageEnterFade",
     )
 
-    // 标题/副标题：进页先 0，标题就绪后淡入；与海报、控件层解耦。
-    // 不随 trackKey 回 0，避免切歌时标题先闪隐再淡入。
+    // 海报：换歌时保留旧封面渐隐 200ms，再换新模型等加载完成渐显；封面未变（同专辑）不动。
+    // 目标态用 remember 从 0 起步，避免 animateFloatAsState 首帧即满值而闪现。
+    var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
+    var artworkTarget by remember { mutableStateOf(0f) }
+    val artworkAlpha by animateFloatAsState(
+        targetValue = artworkTarget,
+        animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
+        label = "artworkFade",
+    )
+    LaunchedEffect(trackKey, artworkModel) {
+        if (shownArtworkModel != artworkModel) {
+            if (shownArtworkModel != null) {
+                artworkTarget = 0f
+                delay(MUSIC_CONTENT_FADE_MS.toLong())
+            }
+            shownArtworkModel = artworkModel
+            loadedArtworkModel = null
+        }
+        artworkTarget = if (shownArtworkModel == null || loadedArtworkModel == shownArtworkModel) 1f else 0f
+    }
+    LaunchedEffect(loadedArtworkModel) {
+        if (loadedArtworkModel != null && loadedArtworkModel == shownArtworkModel) artworkTarget = 1f
+    }
+
+    // 标题/副标题：进页先 0，文字就绪后淡入；切歌文字变化时旧文字先渐隐 200ms 再换新文字渐显
+    var shownTitle by remember { mutableStateOf("") }
+    var shownSubtitle by remember { mutableStateOf("") }
     var titleTarget by remember { mutableStateOf(0f) }
-    LaunchedEffect(title) { if (title.isNotEmpty()) titleTarget = 1f }
+    var titleInitialized by remember { mutableStateOf(false) }
     val titleAlpha by animateFloatAsState(
         targetValue = titleTarget,
         animationSpec = tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing),
         label = "titleFade",
     )
+    LaunchedEffect(title, subtitle) {
+        if (!titleInitialized) {
+            titleInitialized = true
+            shownTitle = title
+            shownSubtitle = subtitle
+            if (title.isNotEmpty()) titleTarget = 1f
+            return@LaunchedEffect
+        }
+        if (shownTitle == title && shownSubtitle == subtitle) return@LaunchedEffect
+        if (shownTitle.isNotEmpty() || shownSubtitle.isNotEmpty()) {
+            titleTarget = 0f
+            delay(MUSIC_CONTENT_FADE_MS.toLong())
+        }
+        shownTitle = title
+        shownSubtitle = subtitle
+        if (title.isNotEmpty()) titleTarget = 1f
+    }
     // 歌词区显隐：空占位与歌词各自独立 alpha，时长统一 MUSIC_CONTENT_FADE_MS。
     // 进页空占位随控件一起淡入；歌词到达后空占位淡出、歌词淡入；
     // 歌词替换/切歌时旧歌词先淡出（淡出期间保留旧内容，不瞬间消失），再换新内容淡入。
+    var shownLyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
     var lyricsTarget by remember { mutableStateOf(0f) }
     var emptyLyricsTarget by remember { mutableStateOf(0f) }
     val lyricsAlpha by animateFloatAsState(
@@ -427,8 +447,8 @@ fun MusicPlayerScreen(
             ) {
                 Box(Modifier.alpha(enterAlpha)) {
                     MusicTopBar(
-                        title = title,
-                        subtitle = subtitle,
+                        title = shownTitle,
+                        subtitle = shownSubtitle,
                         collected = collected,
                         scheme = scheme,
                         showTitle = !isLandscape,
@@ -442,8 +462,8 @@ fun MusicPlayerScreen(
 
                 if (isLandscape) {
                     MusicLandscapeBody(
-                        title = title,
-                        subtitle = subtitle,
+                        title = shownTitle,
+                        subtitle = shownSubtitle,
                         artworkModel = shownArtworkModel,
                         lyrics = shownLyrics,
                         positionMs = positionMs,
