@@ -337,9 +337,10 @@ fun MusicPlayerScreen(
         label = "pageEnterFade",
     )
 
-    // 海报：直接换成新封面，加载完成后从透明渐显（不保留旧封面下层）；封面未变（同专辑）不动。
+    // 海报：直接换成新封面；首次进入加载完成后 200ms 渐显，切歌（trackKey 变化）时直接显示无动画；封面未变（同专辑）不动。
     var shownArtworkModel by remember { mutableStateOf<Any?>(null) }
     var loadedArtworkModel by remember { mutableStateOf<Any?>(null) }
+    val initialArtworkTrackKey = remember { trackKey }
     val artworkAnim = remember { Animatable(0f) }
     val artworkAlpha = artworkAnim.value
     LaunchedEffect(trackKey, artworkModel) {
@@ -353,7 +354,11 @@ fun MusicPlayerScreen(
         if (shown == null) {
             artworkAnim.snapTo(1f)
         } else if (loadedArtworkModel == shown) {
-            artworkAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            if (trackKey != initialArtworkTrackKey) {
+                artworkAnim.snapTo(1f)
+            } else {
+                artworkAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
+            }
         }
     }
 
@@ -366,14 +371,17 @@ fun MusicPlayerScreen(
     )
     LaunchedEffect(title) { if (title.isNotEmpty()) titleTarget = 1f }
 
-    // 副标题：切歌换新时直接替换，新副标题从透明渐显（不与旧副标题叠加）
+    // 副标题：首次就绪时渐显；切歌（trackKey 变化）直接替换为新的，无动画
     var shownSubtitle by remember { mutableStateOf("") }
+    val initialSubtitleTrackKey = remember { trackKey }
     val subtitleAnim = remember { Animatable(0f) }
     val subtitleAlpha = subtitleAnim.value
     LaunchedEffect(subtitle) {
         if (subtitle == shownSubtitle) return@LaunchedEffect
         shownSubtitle = subtitle
-        if (subtitle.isNotEmpty()) {
+        if (trackKey != initialSubtitleTrackKey) {
+            subtitleAnim.snapTo(1f)
+        } else if (subtitle.isNotEmpty()) {
             subtitleAnim.snapTo(0f)
             subtitleAnim.animateTo(1f, tween(MUSIC_CONTENT_FADE_MS, easing = FastOutSlowInEasing))
         }
