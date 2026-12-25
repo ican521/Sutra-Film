@@ -1454,7 +1454,7 @@ private fun MusicLandscapeBody(
                             onSeekLine = onSeekLine,
                             scheme = scheme,
                             centerActive = true,
-                            centerOffset = 0.5f,
+                            centerOffset = 0.45f,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .alpha(lyricsAlpha),
