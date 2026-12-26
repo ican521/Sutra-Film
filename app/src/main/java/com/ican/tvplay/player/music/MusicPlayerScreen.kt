@@ -7,6 +7,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
@@ -40,7 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.tappableElement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -101,6 +101,7 @@ import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.BrandPink
+import com.ican.tvplay.ui.theme.CouiShape
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.PopupScrim
 import com.ican.tvplay.ui.theme.Spacing
@@ -680,40 +681,31 @@ private fun MusicQueueDialog(
     val scrimAlpha = remember { Animatable(0f) }
     val density = LocalDensity.current
     val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-    val peekPx = with(density) {
-        val gestureNavigation = WindowInsets.tappableElement.getBottom(density) == 0
-        (if (gestureNavigation) 82.dp else 110.dp).toPx()
-    }
     var panelHeightPx by remember { mutableIntStateOf(0) }
-    var parentHeightPx by remember { mutableIntStateOf(0) }
     var entered by remember { mutableStateOf(false) }
 
     LaunchedEffect(show) {
         if (show) internalVisible.value = true
     }
 
-    LaunchedEffect(show, panelHeightPx, parentHeightPx, peekPx) {
-        if (panelHeightPx <= 0 || parentHeightPx <= 0) return@LaunchedEffect
+    LaunchedEffect(show, panelHeightPx, navBarBottomPx) {
+        if (panelHeightPx <= 0) return@LaunchedEffect
         val hiddenOffset = panelHeightPx.toFloat() + navBarBottomPx + 1f
-        val ratio = ((hiddenOffset - peekPx) / (parentHeightPx - peekPx).coerceAtLeast(1f))
-            .coerceAtLeast(0f)
-        val enterResponse = 0.25f + 0.20f * ratio
-        val exitResponse = 0.18f + 0.19f * ratio
-        val enterSpring = spring<Float>(dampingRatio = 1f, stiffness = couiSheetStiffness(enterResponse))
-        val exitSpring = spring<Float>(dampingRatio = 1f, stiffness = couiSheetStiffness(exitResponse))
+        val enterSpec = tween<Float>(QUEUE_DIALOG_ENTER_MS, easing = QUEUE_DIALOG_ENTER_EASING)
+        val exitSpec = tween<Float>(QUEUE_DIALOG_EXIT_MS, easing = QUEUE_DIALOG_EXIT_EASING)
         if (show) {
             if (!entered) {
                 offsetY.snapTo(hiddenOffset)
                 scrimAlpha.snapTo(0f)
             }
             entered = true
-            launch { offsetY.animateTo(0f, enterSpring) }
-            launch { scrimAlpha.animateTo(1f, enterSpring) }
+            launch { offsetY.animateTo(0f, enterSpec) }
+            launch { scrimAlpha.animateTo(1f, enterSpec) }
         } else if (entered) {
             entered = false
             launch {
-                offsetY.animateTo(hiddenOffset, exitSpring)
-                scrimAlpha.animateTo(0f, exitSpring)
+                offsetY.animateTo(hiddenOffset, exitSpec)
+                scrimAlpha.animateTo(0f, exitSpec)
                 internalVisible.value = false
             }
         }
@@ -730,7 +722,7 @@ private fun MusicQueueDialog(
         renderInRootScaffold = true,
     ) {
         BackHandler(enabled = show, onBack = onDismiss)
-        Box(modifier = Modifier.fillMaxSize().onSizeChanged { parentHeightPx = it.height }) {
+        Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -751,7 +743,7 @@ private fun MusicQueueDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(Spacing.dialogDeviceCorner))
+                        .clip(CouiShape(45.dp, 3f))
                         .background(scheme.surfaceContainer)
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {
@@ -2015,11 +2007,11 @@ private fun MusicTipOverlay(
 /** 海报/歌词渐显时长：与项目卡片、弹窗等统一的 200ms 渐显时长保持一致 */
 private const val MUSIC_CONTENT_FADE_MS = 200
 
-/** COUI BottomSheet 弹簧 response（秒）换算 stiffness：stiffness=(2π/response)^2，临界阻尼无回弹 */
-private fun couiSheetStiffness(response: Float): Float {
-    val omega = TWO_PI / response.coerceAtLeast(0.01f)
-    return omega * omega
-}
+/** 播放列表弹窗对齐 COUI 底部列表对话框：进入/退出均 250ms tween */
+private const val QUEUE_DIALOG_ENTER_MS = 250
+private const val QUEUE_DIALOG_EXIT_MS = 250
+private val QUEUE_DIALOG_ENTER_EASING = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
+private val QUEUE_DIALOG_EXIT_EASING = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
 private val TWO_PI = (2f * PI).toFloat()
 
