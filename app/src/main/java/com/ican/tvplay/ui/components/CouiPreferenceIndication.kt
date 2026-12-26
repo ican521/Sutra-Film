@@ -16,19 +16,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
-import com.ican.tvplay.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** miuix `MiuixIndication.PRESS_ALPHA_DELTA`：按压叠在 onBackground 上的透明度 */
+private const val PRESS_ALPHA = 0.10f
+
+/** miuix `MiuixIndication.HOVER_ALPHA_DELTA`：hover 叠在 onBackground 上的透明度 */
+private const val HOVER_ALPHA = 0.06f
 
 /**
  * COUI 规则按压蒙层，替代 miuix 默认 [top.yukonga.miuix.kmp.utils.MiuixIndication] 用于设置类卡片行。
  *
  * 与 miuix 原实现的差异（对齐 COUI）：
- * - 颜色：浅色按压 `0x1F000000`（12% 黑），深色 `0x33FFFFFF`（20% 白）；hover 浅 `0x14000000` / 深 `0x26FFFFFF`。
- *   原 miuix 只按 onBackground 叠 10% 透明度的单层色。
+ * - 颜色沿用 miuix 原值：都以 `MiuixTheme.colorScheme.onBackground` 为基色，按压叠 10%、hover 叠 6%，
+ *   不做 COUI 的 12% 黑 / 20% 白分色（深色主题下由 onBackground 自动变亮色系）。
  * - 弹簧：`response = 0.3s`、bounce = 0（临界阻尼），即刚度 `(2π/0.3)²`；原 miuix 为进入 0.2s / 退出 0.35s bounce 0.05。
  * - 短按 / 取消（滚动抢走手势等）：先在最低进度 70% 处推进停一下再退场，原 miuix 直接按退出弹簧渐隐。
  * - 蒙层画在内容下层，不压暗标题、副标题与开关本身（原 miuix 画在内容之上）。
@@ -62,11 +68,12 @@ class CouiPreferenceIndication(
  */
 @Composable
 fun ProvideCouiPreferenceIndication(content: @Composable () -> Unit) {
-    val dark = LocalDarkTheme.current
-    val indication = remember(dark) {
+    // 取色沿用 miuix 原版：onBackground 叠 PRESS_ALPHA_DELTA(0.10) / hover(0.06)
+    val onBackground = MiuixTheme.colorScheme.onBackground
+    val indication = remember(onBackground) {
         CouiPreferenceIndication(
-            pressColor = Color(if (dark) 0x33FFFFFF else 0x1F000000),
-            hoverColor = Color(if (dark) 0x26FFFFFF else 0x14000000),
+            pressColor = onBackground.copy(alpha = PRESS_ALPHA),
+            hoverColor = onBackground.copy(alpha = HOVER_ALPHA),
         )
     }
     CompositionLocalProvider(LocalIndication provides indication, content = content)
