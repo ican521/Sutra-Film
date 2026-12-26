@@ -218,8 +218,22 @@ fun CouiSliderRow(
     }
 }
 
-private enum class ChevronDirection { End, Bottom }
+/** 只读信息行：左侧标题、右侧一行值，不可点击。 */
+@Composable
+fun CouiInfoRow(title: String, value: String) {
+    Item(
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+        trailing = {
+            CouiText(
+                text = value,
+                kind = CouiTextKind.ItemValue,
+                color = CouiTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+    )
+}
 
+private enum class ChevronDirection { End, Bottom }
 /** 自绘小箭头：COUI 行尾统一用细描边 V 形，不额外引入图标依赖。 */
 @Composable
 private fun ChevronIcon(

@@ -54,12 +54,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.BuildConfig
 import com.ican.tvplay.data.HomeLayoutSize
@@ -73,10 +69,15 @@ import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.SegmentedTabs
-import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.defaultPosterColumns
 import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.coui.CouiArrowRow
+import com.ican.tvplay.ui.coui.CouiDropdownRow
+import com.ican.tvplay.ui.coui.CouiSettingsDivider
+import com.ican.tvplay.ui.coui.CouiSettingsGroup
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.tv.material3.MaterialTheme
@@ -170,7 +171,6 @@ fun SettingsScreen(
         }
     }
 
-    val horizontal = pageHorizontalPadding()
     // 固定居中大标题顶栏（不透明 surface 底色）
     val barColor = barContainerColor()
 
@@ -197,25 +197,26 @@ fun SettingsScreen(
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
         Box(modifier = Modifier.barBackdropLayer()) {
+        // 设置内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距，故这里只留上下）
+        CouiSettingsTheme {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize(),
             contentPadding = PaddingValues(
-                start = horizontal,
-                end = horizontal,
                 top = innerPadding.calculateTopPadding(),
                 bottom = Spacing.bottomBarInset,
             ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sectionSpacing),
+            verticalArrangement = Arrangement.Top,
         ) {
         item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ArrowPreference(
+        CouiSettingsGroup {
+            CouiArrowRow(
                 title = "接口配置",
                 summary = configUrl.ifEmpty { "未设置" },
                 onClick = { showConfigDialog = true },
             )
-            ArrowPreference(
+            CouiSettingsDivider()
+            CouiArrowRow(
                 title = "首页站源",
                 summary = siteName,
                 onClick = { showSiteDialog = true },
@@ -224,82 +225,84 @@ fun SettingsScreen(
         }
 
         item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                ArrowPreference(
+            CouiSettingsGroup {
+                CouiArrowRow(
                     title = "个性化定制",
                     summary = "主题色、模糊与液态玻璃、底栏入口、卡片列数",
                     onClick = onPersonalizationClick,
                 )
-            OverlayDropdownPreference(
-                title = "主题模式",
-                items = listOf("跟随系统", "浅色", "深色"),
-                selectedIndex = when (themeMode) {
-                    ThemeMode.SYSTEM -> 0
-                    ThemeMode.LIGHT -> 1
-                    ThemeMode.DARK -> 2
-                },
-                onSelectedIndexChange = { index ->
-                    viewModel.setThemeMode(
-                        when (index) {
-                            0 -> ThemeMode.SYSTEM
-                            1 -> ThemeMode.LIGHT
-                            else -> ThemeMode.DARK
-                        },
-                    )
-                },
-            )
-        }
-        }
-
-        item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            // 追番更新检测：查收藏剧集所有线路里的最新集号，判断是否还有没看到的最新一集
-            // 下标 → 存储值：关闭=3 / 每次启动=0 / 每天=1 / 每周=2（沿用旧值的含义）
-            val periodValues = listOf(3, 0, 1, 2)
-            OverlayDropdownPreference(
-                title = "追番更新检测",
-                summary = "检测收藏视频是否看到最新一集",
-                items = listOf("关闭", "每次启动", "每天", "每周"),
-                selectedIndex = periodValues.indexOf(favoriteUpdatePeriod).coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setFavoriteUpdatePeriod(periodValues[index])
-                },
-            )
-            // 追番更新弹窗：内容来自「追番更新」里为每部剧设置的周几，只在当天弹；这里控制频率
-            // 下标 → 存储值：关闭=0 / 每次启动=2 / 每天=1
-            // 更新检测关闭（=3）时，弹窗没有数据来源，这一项置灰不可点
-            val popupModes = listOf(0, 2, 1)
-            val updateCheckOff = favoriteUpdatePeriod == 3
-            OverlayDropdownPreference(
-                title = "追番更新弹窗",
-                summary = if (updateCheckOff) {
-                    "追番更新检测已关闭，弹窗不会触发"
-                } else {
-                    "提醒当天更新了哪些视频（更新日在追番更新页设置）"
-                },
-                enabled = !updateCheckOff,
-                items = listOf("关闭", "每次启动", "每天"),
-                selectedIndex = popupModes.indexOf(favoriteUpdatePopupMode).coerceAtLeast(0),
-                onSelectedIndexChange = { index ->
-                    viewModel.setFavoriteUpdatePopupMode(popupModes[index])
-                },
-            )
-        }
+                CouiSettingsDivider()
+                CouiDropdownRow(
+                    title = "主题模式",
+                    items = listOf("跟随系统", "浅色", "深色"),
+                    selectedIndex = when (themeMode) {
+                        ThemeMode.SYSTEM -> 0
+                        ThemeMode.LIGHT -> 1
+                        ThemeMode.DARK -> 2
+                    },
+                    onSelectedIndexChange = { index ->
+                        viewModel.setThemeMode(
+                            when (index) {
+                                0 -> ThemeMode.SYSTEM
+                                1 -> ThemeMode.LIGHT
+                                else -> ThemeMode.DARK
+                            },
+                        )
+                    },
+                )
+            }
         }
 
         item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ArrowPreference(
-                title = "播放设置",
-                summary = "渲染、后台播放、预加载与缓存",
-                onClick = onPlaybackSettingsClick,
-            )
-        }
+            CouiSettingsGroup {
+                // 追番更新检测：查收藏剧集所有线路里的最新集号，判断是否还有没看到的最新一集
+                // 下标 → 存储值：关闭=3 / 每次启动=0 / 每天=1 / 每周=2（沿用旧值的含义）
+                val periodValues = listOf(3, 0, 1, 2)
+                CouiDropdownRow(
+                    title = "追番更新检测",
+                    summary = "检测收藏视频是否看到最新一集",
+                    items = listOf("关闭", "每次启动", "每天", "每周"),
+                    selectedIndex = periodValues.indexOf(favoriteUpdatePeriod).coerceAtLeast(0),
+                    onSelectedIndexChange = { index ->
+                        viewModel.setFavoriteUpdatePeriod(periodValues[index])
+                    },
+                )
+                CouiSettingsDivider()
+                // 追番更新弹窗：内容来自「追番更新」里为每部剧设置的周几，只在当天弹；这里控制频率
+                // 下标 → 存储值：关闭=0 / 每次启动=2 / 每天=1
+                // 更新检测关闭（=3）时，弹窗没有数据来源，这一项置灰不可点
+                val popupModes = listOf(0, 2, 1)
+                val updateCheckOff = favoriteUpdatePeriod == 3
+                CouiDropdownRow(
+                    title = "追番更新弹窗",
+                    summary = if (updateCheckOff) {
+                        "追番更新检测已关闭，弹窗不会触发"
+                    } else {
+                        "提醒当天更新了哪些视频（更新日在追番更新页设置）"
+                    },
+                    enabled = !updateCheckOff,
+                    items = listOf("关闭", "每次启动", "每天"),
+                    selectedIndex = popupModes.indexOf(favoriteUpdatePopupMode).coerceAtLeast(0),
+                    onSelectedIndexChange = { index ->
+                        viewModel.setFavoriteUpdatePopupMode(popupModes[index])
+                    },
+                )
+            }
         }
 
         item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ArrowPreference(
+            CouiSettingsGroup {
+                CouiArrowRow(
+                    title = "播放设置",
+                    summary = "渲染、后台播放、预加载与缓存",
+                    onClick = onPlaybackSettingsClick,
+                )
+            }
+        }
+
+        item {
+        CouiSettingsGroup {
+            CouiArrowRow(
                 title = "备份数据",
                 summary = "保存到 /sdcard/鼠条备份（含每日自动备份、恢复前快照）",
                 onClick = {
@@ -327,7 +330,8 @@ fun SettingsScreen(
                     }
                 },
             )
-            ArrowPreference(
+            CouiSettingsDivider()
+            CouiArrowRow(
                 title = "恢复数据",
                 summary = "从本机备份列表选择，或从文件导入",
                 onClick = {
@@ -337,7 +341,8 @@ fun SettingsScreen(
                     }
                 },
             )
-            ArrowPreference(
+            CouiSettingsDivider()
+            CouiArrowRow(
                 title = "收藏同步",
                 summary = "局域网设备间同步收藏（双向/上传/下载）",
                 onClick = { showSyncDialog = true },
@@ -346,8 +351,8 @@ fun SettingsScreen(
         }
 
         item {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            SwitchPreference(
+        CouiSettingsGroup {
+            CouiSwitchRow(
                 title = "检查更新",
                 summary = if (checkUpdateEnabled) {
                     "启动时检测 GitHub 上的新版本，有更新时弹窗提示"
@@ -357,13 +362,17 @@ fun SettingsScreen(
                 checked = checkUpdateEnabled,
                 onCheckedChange = { viewModel.setCheckUpdateEnabled(it) },
             )
-            ArrowPreference(
+            CouiSettingsDivider()
+            CouiArrowRow(
                 title = "GitHub项目地址",
                 summary = "https://github.com/ican521/Sutra-Film",
                 onClick = { openLink(context, "https://github.com/ican521/Sutra-Film") },
             )
-            InfoRow("应用名称", stringResource(com.ican.tvplay.R.string.app_name))
-            InfoRow("版本", BuildConfig.VERSION_NAME)
+            CouiSettingsDivider()
+            CouiInfoRow("应用名称", stringResource(com.ican.tvplay.R.string.app_name))
+            CouiSettingsDivider()
+            CouiInfoRow("版本", BuildConfig.VERSION_NAME)
+        }
         }
         }
         }
@@ -605,17 +614,8 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
-    BasicComponent(
-        title = label,
-        endActions = {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-        },
-    )
+private fun CouiInfoRow(label: String, value: String) {
+    com.ican.tvplay.ui.coui.CouiInfoRow(title = label, value = value)
 }
 
 /** 用系统默认方式打开外部链接：有对应 App（如酷安注册了 App Link）则跳 App，否则浏览器 */
