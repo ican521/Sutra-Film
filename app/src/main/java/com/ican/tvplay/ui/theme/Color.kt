@@ -9,19 +9,44 @@ val BrandBlueDeep = Color(0xFF277AF7)
 val BrandTeal = Color(0xFF00E0C8)
 val BrandViolet = Color(0xFFB48CFF)
 
-/** 默认主题色（未选主题色板时全 App 的强调色）：深色 / 浅色模式同色 #007AFF */
-val BrandPrimaryDefault = Color(0xFF007AFF)
+/**
+ * 默认主题色（未选主题色板时全 App 的强调色）：对齐 suqi8/coui 的 COUI 蓝
+ * 浅色 #0080FF / 深色 #1A8CFF。
+ */
+val BrandPrimaryDefault = Color(0xFF0080FF)
+/** 深色模式默认主题色（COUI coui_color_blue_dark #1A8CFF） */
+val BrandPrimaryDark = Color(0xFF1A8CFF)
+
+// ===== COUI（suqi8/coui）配色 =====
+/** 浅色页面根底（COUI backgroundWithCard #F0F1F2） */
+val CouiLightBackground = Color(0xFFF0F1F2)
+/** 浅色卡片底（COUI card #FFFFFF） */
+val CouiLightCard = Color(0xFFFFFFFF)
+/** 浅色主文字（COUI labelPrimary 90% 黑） */
+val CouiLightOnSurface = Color(0xE6000000)
+/** 浅色副文字（COUI labelSecondary 54% 黑） */
+val CouiLightOnSurfaceMuted = Color(0x8A000000)
+/** 浅色分割线（COUI divider 12% 黑） */
+val CouiLightDivider = Color(0x1F000000)
+/** 深色卡片底（COUI card 10% 白，叠在页面底色上） */
+val CouiDarkCard = Color(0x1AFFFFFF)
+/** 深色主文字（COUI labelPrimary 90% 白） */
+val CouiDarkOnSurface = Color(0xE6FFFFFF)
+/** 深色副文字（COUI labelSecondary 54% 白） */
+val CouiDarkOnSurfaceMuted = Color(0x8AFFFFFF)
+/** 深色分割线（COUI divider 20% 白） */
+val CouiDarkDivider = Color(0x33FFFFFF)
 
 // 深色主题（全局背景纯黑）
 val DarkBackground = Color(0xFF000000)
-// 深色模式板块/弹窗统一容器色 rgb(36,36,36)（设置板块、各类 Dialog、关闭毛玻璃时的底栏胶囊均引用此色）
-val DarkSurface = Color(0xFF242424)
-// 深色模式次级容器色（搜索栏、圆钮、胶囊、开关槽等），与板块/弹窗容器色统一为 rgb(36,36,36)
-val DarkSurfaceVariant = Color(0xFF242424)
-// 深色模式浮层抬升色（KernelSU 风格下拉弹窗等悬浮层），比板块色亮一档以区分层级
-val DarkSurfaceElevated = Color(0xFF2C2C2C)
-val DarkOnSurface = Color(0xFFEDEDF5)
-val DarkOnSurfaceMuted = Color(0xFFA6A6BA)
+// 深色模式板块/弹窗统一容器色（COUI surface #1E1E1E；设置板块、各类 Dialog、关闭毛玻璃时的底栏胶囊均引用此色）
+val DarkSurface = Color(0xFF1E1E1E)
+// 深色模式次级容器色（搜索栏、圆钮、胶囊、开关槽等），与板块/弹窗容器色统一为 #1E1E1E
+val DarkSurfaceVariant = Color(0xFF1E1E1E)
+// 深色模式浮层抬升色（COUI surfaceTop/container #333333）
+val DarkSurfaceElevated = Color(0xFF333333)
+val DarkOnSurface = CouiDarkOnSurface
+val DarkOnSurfaceMuted = CouiDarkOnSurfaceMuted
 // 深色模式弹窗未选中行底色 / 未选中行文字色（miuix 深色默认值，全屏功能弹窗固定复用）
 val DarkDialogRow = Color(0xFF434343)
 val DarkDialogRowText = Color(0xFFD9D9D9)
@@ -29,11 +54,11 @@ val DarkGlassTint = Color(0x33FFFFFF)
 val DarkGlassTintStrong = Color(0x52FFFFFF)
 val DarkScrim = Color(0xCC07070D)
 
-// 浅色主题
-val LightBackground = Color(0xFFF7F7F7)
-val LightSurface = Color(0xFFFFFFFF)
-val LightOnSurface = Color(0xFF15161D)
-val LightOnSurfaceMuted = Color(0xFF5C5E6E)
+// 浅色主题（COUI 浅色页面根底 #F0F1F2 / 卡片 #FFFFFF）
+val LightBackground = CouiLightBackground
+val LightSurface = CouiLightCard
+val LightOnSurface = CouiLightOnSurface
+val LightOnSurfaceMuted = CouiLightOnSurfaceMuted
 val LightGlassTint = Color(0x66FFFFFF)
 val LightGlassTintStrong = Color(0x99FFFFFF)
 val LightScrim = Color(0xB3101018)

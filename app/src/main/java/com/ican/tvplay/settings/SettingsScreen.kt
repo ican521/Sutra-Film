@@ -60,6 +60,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.BuildConfig
 import com.ican.tvplay.data.HomeLayoutSize
 import com.ican.tvplay.data.ThemeMode
+import com.ican.tvplay.data.DarkStyle
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.ui.CollectionViewModel
 import com.ican.tvplay.ui.SettingsViewModel
@@ -92,6 +93,7 @@ fun SettingsScreen(
 ) {
     val viewModel = appViewModel { SettingsViewModel(this) }
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val darkStyle by viewModel.darkStyle.collectAsStateWithLifecycle()
     val favoriteUpdatePeriod by viewModel.favoriteUpdatePeriod.collectAsStateWithLifecycle()
     val favoriteUpdatePopupMode by viewModel.favoriteUpdatePopupMode.collectAsStateWithLifecycle()
     // 底栏入口自定义：历史按钮移到底栏
@@ -247,6 +249,26 @@ fun SettingsScreen(
                                 0 -> ThemeMode.SYSTEM
                                 1 -> ThemeMode.LIGHT
                                 else -> ThemeMode.DARK
+                            },
+                        )
+                    },
+                )
+                CouiSettingsDivider()
+                CouiDropdownRow(
+                    title = "暗色风格",
+                    summary = "深色模式下页面背景的明暗，对应 ColorOS 的暗色风格",
+                    items = listOf("增强", "适中", "柔和"),
+                    selectedIndex = when (darkStyle) {
+                        DarkStyle.ENHANCED -> 0
+                        DarkStyle.MEDIUM -> 1
+                        DarkStyle.GENTLE -> 2
+                    },
+                    onSelectedIndexChange = { index ->
+                        viewModel.setDarkStyle(
+                            when (index) {
+                                0 -> DarkStyle.ENHANCED
+                                1 -> DarkStyle.MEDIUM
+                                else -> DarkStyle.GENTLE
                             },
                         )
                     },
