@@ -1,9 +1,12 @@
 package com.ican.tvplay.ui.coui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -22,6 +25,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -29,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.itos.coui.layout.CouiPageDefaults
@@ -46,6 +52,7 @@ import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
@@ -122,16 +129,38 @@ fun CouiArrowRow(
     }
 
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     val navScope = LocalNavTransitionScope.current
+    val scope = rememberCoroutineScope()
+    val mask = remember { Animatable(0f) }
+    val maskSpring = remember {
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f)
+    }
     var holdMask by remember { mutableStateOf(false) }
-    // 按压与跳转过渡共用同一份蒙层进度：点击后锁住，过渡动画跑完才释放
-    val maskProgress by animateFloatAsState(
-        targetValue = if (enabled && (pressed || holdMask)) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f),
-        label = "couiNavRowMask",
-    )
     val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
+
+    // 指针按下即起蒙层：Initial 阶段直接驱动 Animatable，不等 InteractionSource 回收再重组（COUI 列表按压同拍）
+    val pressObserver = Modifier.pointerInput(enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            scope.launch { mask.animateTo(1f, maskSpring) }
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) break
+                    if (change.position.x < 0f || change.position.y < 0f ||
+                        change.position.x > size.width || change.position.y > size.height
+                    ) {
+                        break
+                    }
+                } while (true)
+            } finally {
+                // 抬手后若已进入跳转锁定（onClick 已置位）则保持；否则正常退去
+                if (!holdMask) scope.launch { mask.animateTo(0f, maskSpring) }
+            }
+        }
+    }
 
     LaunchedEffect(holdMask) {
         if (!holdMask) return@LaunchedEffect
@@ -141,20 +170,24 @@ fun CouiArrowRow(
         }
         if (started == null) {
             holdMask = false
+            scope.launch { mask.animateTo(0f, maskSpring) }
             return@LaunchedEffect
         }
         // 过渡动画结束（isRunning 回落到静止）后才释放，旧页此时已被盖住，淡出不可见
         snapshotFlow { navScope.isRunning }.first { !it }
         holdMask = false
+        scope.launch { mask.animateTo(0f, maskSpring) }
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
+            .then(pressObserver)
             .drawBehind {
-                if (maskProgress > 0f) {
-                    drawRect(pressTint.copy(alpha = pressTint.alpha * maskProgress))
+                val progress = mask.value
+                if (progress > 0f) {
+                    drawRect(pressTint.copy(alpha = pressTint.alpha * progress))
                 }
             }
             .clickable(
