@@ -46,6 +46,7 @@ import com.ican.tvplay.ui.coui.CouiDropdownRow
 import com.ican.tvplay.ui.coui.CouiReorderRow
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
+import com.ican.tvplay.ui.coui.CouiSettingsNote
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.coui.CouiTextActionRow
@@ -320,10 +321,7 @@ fun PersonalizationScreen(
             }
 
             item {
-                CouiSettingsGroup(
-                    footer = "模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。",
-                ) {
-                }
+                CouiSettingsNote("模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。")
             }
         }
         }

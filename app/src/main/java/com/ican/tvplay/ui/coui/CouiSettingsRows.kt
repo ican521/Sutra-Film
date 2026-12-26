@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
 import com.itos.coui.layout.Item
@@ -56,6 +57,22 @@ fun CouiSettingsGroup(
 @Composable
 fun CouiSettingsDivider() {
     Divider()
+}
+
+/** 分组外的说明文字：对齐分组左右 16dp 外边距，样式同 COUI Group footer。 */
+@Composable
+fun CouiSettingsNote(text: String) {
+    CouiText(
+        text = text,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                start = CouiPageDefaults.horizontalMargin + CouiPageDefaults.contentPadding,
+                end = CouiPageDefaults.horizontalMargin + CouiPageDefaults.contentPadding,
+            ),
+        kind = CouiTextKind.GroupFooter,
+        color = CouiTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /** 纯跳转型行：标题 + 可选副标题 + 右侧箭头。 */
