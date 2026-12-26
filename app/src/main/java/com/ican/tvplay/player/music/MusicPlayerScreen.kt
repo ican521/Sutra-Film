@@ -101,10 +101,10 @@ import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.BrandPink
-import com.ican.tvplay.ui.theme.CouiShape
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.PopupScrim
 import com.ican.tvplay.ui.theme.Spacing
+import com.ican.tvplay.ui.theme.SquircleShape
 import com.ican.tvplay.ui.theme.appMiuixColors
 import com.ican.tvplay.util.posterModel
 import kotlinx.coroutines.Job
@@ -734,7 +734,7 @@ private fun MusicQueueDialog(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = Spacing.dialogOutsideMargin)
                     .fillMaxWidth()
                     .widthIn(max = 420.dp)
                     .onSizeChanged { panelHeightPx = it.height }
@@ -743,7 +743,7 @@ private fun MusicQueueDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(CouiShape(45.dp, 3f))
+                        .clip(SquircleShape(Spacing.dialogDeviceCorner))
                         .background(scheme.surfaceContainer)
                         .pointerInput(Unit) { detectTapGestures { } },
                 ) {
@@ -755,7 +755,7 @@ private fun MusicQueueDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .padding(horizontal = Spacing.dialogContentMargin, vertical = 16.dp),
                 )
                 val listState = rememberLazyListState()
                 LaunchedEffect(Unit) {
@@ -768,7 +768,7 @@ private fun MusicQueueDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp),
+                    contentPadding = PaddingValues(bottom = Spacing.dialogContentMargin),
                 ) {
                     itemsIndexed(queue) { index, name ->
                         val current = index == queueIndex
@@ -781,7 +781,7 @@ private fun MusicQueueDialog(
                                     focusedScale = 1.02f,
                                     glow = false,
                                 )
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(horizontal = Spacing.dialogContentMargin, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
