@@ -1,12 +1,13 @@
 package com.ican.tvplay.ui.coui
 
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,7 +29,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
@@ -153,12 +153,14 @@ fun CouiDropdownRow(
         }
     }
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val dark = CouiTheme.isDark
-    // 菜单展开期间保持按压同款蒙层（不用 hoverLocked，悬停色更浅，抬手后会变淡一下）
-    val lockAlpha by animateFloatAsState(
-        targetValue = if (expanded && actualEnabled) 1f else 0f,
-        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
-        label = "couiDropdownRowLockMask",
+    // 按压与展开共用同一个蒙层进度：抬手瞬间 pressed → expanded 接续为真，进度不回退，
+    // 不会出现「按压蒙层退去、展开蒙层补上」交叉时的闪一下。颜色取 COUI 列表按压同款。
+    val maskProgress by animateFloatAsState(
+        targetValue = if (actualEnabled && (pressed || expanded)) 1f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f),
+        label = "couiDropdownRowMask",
     )
     val pressTint = Color(if (dark) 0x33FFFFFF else 0x1F000000)
 
@@ -167,15 +169,9 @@ fun CouiDropdownRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
-                .couiButtonFeedback(
-                    dark = dark,
-                    interactionSource = interaction,
-                    enabled = actualEnabled,
-                    list = true,
-                )
                 .drawBehind {
-                    if (lockAlpha > 0f) {
-                        drawRect(pressTint.copy(alpha = pressTint.alpha * lockAlpha))
+                    if (maskProgress > 0f) {
+                        drawRect(pressTint.copy(alpha = pressTint.alpha * maskProgress))
                     }
                 }
                 .clickable(
