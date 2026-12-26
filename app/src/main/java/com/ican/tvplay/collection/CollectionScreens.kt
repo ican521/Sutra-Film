@@ -79,6 +79,7 @@ import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.pageHorizontalPadding
+import com.ican.tvplay.ui.components.ProvideCouiPreferenceIndication
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
 import com.ican.tvplay.ui.theme.PosterActionScrim
@@ -394,12 +395,15 @@ private fun UpdatesEntry(
     count: Int,
     onClick: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        ArrowPreference(
-            title = "追番更新",
-            summary = if (count == 0) "收藏的剧集有更新时会在这里提醒" else "攒着 $count 部未看",
-            onClick = onClick,
-        )
+    // 「追番更新」入口与设置页入口同款：按压蒙层走 COUI 规则（其它卡片不受影响）
+    ProvideCouiPreferenceIndication {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            ArrowPreference(
+                title = "追番更新",
+                summary = if (count == 0) "收藏的剧集有更新时会在这里提醒" else "攒着 $count 部未看",
+                onClick = onClick,
+            )
+        }
     }
 }
 

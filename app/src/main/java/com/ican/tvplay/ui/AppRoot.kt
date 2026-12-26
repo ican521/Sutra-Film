@@ -64,6 +64,7 @@ import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.MiuixUpdateDialog
 import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.rememberMainPagerState
+import com.ican.tvplay.ui.components.ProvideCouiPreferenceIndication
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
 import com.ican.tvplay.ui.nav.bottomTabs
@@ -435,11 +436,13 @@ fun AppRoot() {
                                 showBack = false,
                             )
 
-                            "settings" -> SettingsScreen(
-                                onPersonalizationClick = { navigator.push(Route.Personalization) },
-                                onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
-                                onBack = { mainPagerState.animateToPage(0) },
-                            )
+                            "settings" -> ProvideCouiPreferenceIndication {
+                                SettingsScreen(
+                                    onPersonalizationClick = { navigator.push(Route.Personalization) },
+                                    onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
+                                    onBack = { mainPagerState.animateToPage(0) },
+                                )
+                            }
                         }
                         }
                     }
@@ -508,10 +511,12 @@ fun AppRoot() {
                 }
                 entry<Route.Personalization>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        PersonalizationScreen(
-                            onBack = { navigator.pop() },
-                            onColorPaletteClick = { navigator.push(Route.ColorPalette) },
-                        )
+                        ProvideCouiPreferenceIndication {
+                            PersonalizationScreen(
+                                onBack = { navigator.pop() },
+                                onColorPaletteClick = { navigator.push(Route.ColorPalette) },
+                            )
+                        }
                     }
                 }
                 entry<Route.ColorPalette>(swipeDismiss = NavSwipeDirection.None) {
@@ -521,7 +526,9 @@ fun AppRoot() {
                 }
                 entry<Route.PlaybackSettings>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        PlaybackSettingsScreen(onBack = { navigator.pop() })
+                        ProvideCouiPreferenceIndication {
+                            PlaybackSettingsScreen(onBack = { navigator.pop() })
+                        }
                     }
                 }
                 entry<Route.Search>(swipeDismiss = NavSwipeDirection.None) { key ->
@@ -550,26 +557,30 @@ fun AppRoot() {
                 }
                 entry<Route.Updates>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        UpdateScreen(
-                            onPlay = { videoId, episodeIndex, flag, preInit ->
-                                // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                                if (guardConfig()) {
-                                    openPlayer(
-                                        videoId, episodeIndex, flag, preInit,
-                                        forceStart = true,
-                                    )
-                                }
-                            },
-                            onBack = { navigator.pop() },
-                            onScheduleClick = { navigator.push(Route.UpdateSchedule) },
-                        )
+                        ProvideCouiPreferenceIndication {
+                            UpdateScreen(
+                                onPlay = { videoId, episodeIndex, flag, preInit ->
+                                    // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                    if (guardConfig()) {
+                                        openPlayer(
+                                            videoId, episodeIndex, flag, preInit,
+                                            forceStart = true,
+                                        )
+                                    }
+                                },
+                                onBack = { navigator.pop() },
+                                onScheduleClick = { navigator.push(Route.UpdateSchedule) },
+                            )
+                        }
                     }
                 }
                 entry<Route.UpdateSchedule>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        com.ican.tvplay.collection.UpdateScheduleScreen(
-                            onBack = { navigator.pop() },
-                        )
+                        ProvideCouiPreferenceIndication {
+                            com.ican.tvplay.collection.UpdateScheduleScreen(
+                                onBack = { navigator.pop() },
+                            )
+                        }
                     }
                 }
             }
