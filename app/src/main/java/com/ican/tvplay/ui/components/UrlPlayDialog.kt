@@ -16,9 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.Spacing
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 
 /**
@@ -58,17 +55,17 @@ fun UrlPlayDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
         ) {
-            TextButton(
+            CouiActionButton(
                 text = "取消",
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(Spacing.dialogButtonGap))
-            TextButton(
+            CouiActionButton(
                 text = "解析播放",
                 onClick = { if (input.isNotBlank()) onConfirm(input) },
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

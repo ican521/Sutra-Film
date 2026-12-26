@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,28 +34,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.ui.components.AppIcons
-import com.ican.tvplay.ui.theme.DangerRed
-import com.ican.tvplay.ui.theme.DarkDialogRow
-import com.ican.tvplay.ui.theme.DarkDialogRowText
-import com.ican.tvplay.ui.theme.DarkOnSurface
-import com.ican.tvplay.ui.theme.DarkOnSurfaceMuted
-import com.ican.tvplay.ui.theme.DarkSurfaceVariant
+import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
+import com.itos.coui.dialog.CouiDialogDefaults
+import com.itos.coui.theme.CouiTheme
 
 /**
- * 投屏设备弹窗（照蜂米 `ui/dialog/CastDialog` + `DeviceDialog` 的交互）：
+ * 投屏设备弹窗（COUI BottomSheet）：
  * 底部呼出、标题「投屏到设备」、局域网 DLNA 设备列表、正在投放态与失败文案。
  *
- * 竖屏详情页跟随主题，全屏播放页强制深色档（与其它播放页弹窗一致）。
+ * 竖屏详情页跟随主题，全屏播放页强制 COUI 深色档（与其它播放页弹窗一致）。
  */
 @Composable
 fun CastSheet(
@@ -67,11 +59,6 @@ fun CastSheet(
     onCasted: (CastDevice) -> Unit,
 ) {
     val context = LocalContext.current
-    val scheme = MiuixTheme.colorScheme
-    val container = if (forceDark) DarkSurfaceVariant else scheme.surfaceContainer
-    val titleColor = if (forceDark) DarkOnSurface else scheme.onBackground
-    val rowFill = if (forceDark) DarkDialogRow else scheme.secondaryVariant
-    val rowText = if (forceDark) DarkDialogRowText else scheme.onSecondaryVariant
     val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.6f).dp }
 
     val devices by CastManager.devices.collectAsState()
@@ -102,143 +89,126 @@ fun CastSheet(
         else CastManager.start(context)
     }
 
-    OverlayDialog(
+    MiuixBottomSheetDialog(
         show = show,
-        title = null,
-        backgroundColor = container,
-        renderInRootScaffold = true,
-        largeScreen = false,
-        onDismissRequest = onDismiss,
-        outsideMargin = DpSize(Spacing.dialogContentMargin, 0.dp),
-        insideMargin = DpSize(0.dp, 0.dp),
+        title = "投屏到设备",
+        onDismiss = onDismiss,
+        forceDark = forceDark,
     ) {
+        val scheme = CouiTheme.colorScheme
+        val dark = CouiTheme.isDark
+        val rowFill = if (dark) scheme.card else scheme.background
+        val rowText = scheme.onSurface
+        val danger = CouiDialogDefaults.colors(dark).destructive
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxDialogHeight),
+                .heightIn(max = maxDialogHeight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
-            Text(
-                text = "投屏到设备",
-                style = MaterialTheme.typography.titleLarge,
-                color = titleColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
-            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(horizontal = Spacing.dialogContentMargin)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = Spacing.dialogContentMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-            ) {
-                val pendingDevice = pending
-                when {
-                    // 搜索被拒：给明确原因，不假装在搜
-                    denied -> CastHint(
-                        text = "没有局域网权限，搜不到投屏设备。可到系统设置里给本应用开启「附近的设备 / 本地网络」权限。",
-                        color = DangerRed,
+            val pendingDevice = pending
+            when {
+                // 搜索被拒：给明确原因，不假装在搜
+                denied -> CastHint(
+                    text = "没有局域网权限，搜不到投屏设备。可到系统设置里给本应用开启「附近的设备 / 本地网络」权限。",
+                    color = danger,
+                )
+                // 正在投放：与蜂米「正在投屏到 %1$s…」同位文案
+                pendingDevice != null -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(rowFill, SquircleShape(Spacing.corner))
+                        .padding(Spacing.dialogItemPadding),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.accent,
                     )
-                    // 正在投放：与蜂米「正在投屏到 %1$s…」同位文案
-                    pendingDevice != null -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(rowFill, SquircleShape(Spacing.corner))
-                            .padding(Spacing.dialogItemPadding),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = scheme.primary,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "正在投屏到 ${pendingDevice.name}…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = rowText,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    devices.isEmpty() && searching -> Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.dialogItemPadding),
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = scheme.primary,
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = "正在搜索局域网内的电视…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = rowText,
-                        )
-                    }
-                    devices.isEmpty() -> CastHint(
-                        text = "没有找到可投屏设备。确认电视已开机、与本机连着同一个 Wi-Fi。",
-                        color = if (forceDark) DarkOnSurfaceMuted else scheme.onSurfaceVariantSummary,
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "正在投屏到 ${pendingDevice.name}…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = rowText,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    else -> devices.forEach { device ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(
-                                    enabled = pendingDevice == null && video != null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { video?.let { CastManager.cast(it, device) { onCasted(device) } } }
-                                .background(rowFill, SquircleShape(Spacing.corner))
-                                .padding(Spacing.dialogItemPadding),
-                        ) {
-                            Icon(
-                                imageVector = AppIcons.Cast,
-                                contentDescription = null,
-                                tint = rowText,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = device.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = rowText,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
                 }
-
-                error?.let { CastHint(text = it, color = DangerRed) }
-
-                // 重新搜索（蜂米弹窗右上角 refresh 同义）：搜索中或投放中不重复触发
-                if (pending == null) {
+                devices.isEmpty() && searching -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Spacing.dialogItemPadding),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = scheme.accent,
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(
+                        text = "正在搜索局域网内的电视…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = rowText,
+                    )
+                }
+                devices.isEmpty() -> CastHint(
+                    text = "没有找到可投屏设备。确认电视已开机、与本机连着同一个 Wi-Fi。",
+                    color = scheme.onSurfaceVariant,
+                )
+                else -> devices.forEach { device ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(
+                                enabled = pendingDevice == null && video != null,
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                            ) { CastManager.refresh(context) }
+                            ) { video?.let { CastManager.cast(it, device) { onCasted(device) } } }
+                            .background(rowFill, SquircleShape(Spacing.corner))
                             .padding(Spacing.dialogItemPadding),
                     ) {
+                        Icon(
+                            imageVector = AppIcons.Cast,
+                            contentDescription = null,
+                            tint = rowText,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "重新搜索",
+                            text = device.name,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.primary,
+                            color = rowText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
+                }
+            }
+
+            error?.let { CastHint(text = it, color = danger) }
+
+            // 重新搜索（蜂米弹窗右上角 refresh 同义）：搜索中或投放中不重复触发
+            if (pending == null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { CastManager.refresh(context) }
+                        .padding(Spacing.dialogItemPadding),
+                ) {
+                    Text(
+                        text = "重新搜索",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.accent,
+                    )
                 }
             }
         }

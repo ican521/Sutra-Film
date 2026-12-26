@@ -114,9 +114,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.TextButton as MiuixTextButton
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -676,134 +674,56 @@ private fun MusicQueueDialog(
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
-    val internalVisible = remember { mutableStateOf(false) }
-    val offsetY = remember { Animatable(2000f) }
-    val scrimAlpha = remember { Animatable(0f) }
-    val density = LocalDensity.current
-    val navBarBottomPx = WindowInsets.navigationBars.getBottom(density).toFloat()
-    var panelHeightPx by remember { mutableIntStateOf(0) }
-    var entered by remember { mutableStateOf(false) }
-
-    LaunchedEffect(show) {
-        if (show) internalVisible.value = true
-    }
-
-    LaunchedEffect(show, panelHeightPx, navBarBottomPx) {
-        if (panelHeightPx <= 0) return@LaunchedEffect
-        val hiddenOffset = panelHeightPx.toFloat() + navBarBottomPx + 1f
-        val enterSpec = tween<Float>(QUEUE_DIALOG_ENTER_MS, easing = QUEUE_DIALOG_ENTER_EASING)
-        val exitSpec = tween<Float>(QUEUE_DIALOG_EXIT_MS, easing = QUEUE_DIALOG_EXIT_EASING)
-        if (show) {
-            if (!entered) {
-                offsetY.snapTo(hiddenOffset)
-                scrimAlpha.snapTo(0f)
-            }
-            entered = true
-            launch { offsetY.animateTo(0f, enterSpec) }
-            launch { scrimAlpha.animateTo(1f, enterSpec) }
-        } else if (entered) {
-            entered = false
-            launch {
-                offsetY.animateTo(hiddenOffset, exitSpec)
-                scrimAlpha.animateTo(0f, exitSpec)
-                internalVisible.value = false
+    MiuixBottomSheetDialog(
+        show = show,
+        title = "播放列表",
+        onDismiss = onDismiss,
+    ) {
+        val coui = com.itos.coui.theme.CouiTheme.colorScheme
+        val listState = rememberLazyListState()
+        LaunchedEffect(show) {
+            if (show && queueIndex in queue.indices) {
+                listState.scrollToItem(queueIndex)
             }
         }
-    }
-
-    if (!internalVisible.value) return
-
-    MiuixPopupUtils.DialogLayout(
-        visible = internalVisible,
-        enterTransition = EnterTransition.None,
-        exitTransition = ExitTransition.None,
-        enableWindowDim = false,
-        enableAutoLargeScreen = false,
-        renderInRootScaffold = true,
-    ) {
-        BackHandler(enabled = show, onBack = onDismiss)
-        Box(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(scrimAlpha.value)
-                    .background(PopupScrim)
-                    .pointerInput(show) { detectTapGestures(onTap = { if (show) onDismiss() }) },
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(horizontal = Spacing.dialogOutsideMargin)
-                    .fillMaxWidth()
-                    .widthIn(max = 420.dp)
-                    .onSizeChanged { panelHeightPx = it.height }
-                    .graphicsLayer { translationY = offsetY.value },
-            ) {
-                Column(
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+            contentPadding = PaddingValues(bottom = Spacing.dialogContentMargin),
+        ) {
+            itemsIndexed(queue) { index, name ->
+                val current = index == queueIndex
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(SquircleShape(Spacing.dialogDeviceCorner))
-                        .background(scheme.surfaceContainer)
-                        .pointerInput(Unit) { detectTapGestures { } },
+                        .tvCardEffect(
+                            onClick = { onSelect(index) },
+                            shape = RoundedCornerShape(12.dp),
+                            focusedScale = 1.02f,
+                            glow = false,
+                        )
+                        .padding(horizontal = Spacing.dialogContentMargin, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                Text(
-                    text = "播放列表",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Spacing.dialogContentMargin, vertical = 16.dp),
-                )
-                val listState = rememberLazyListState()
-                LaunchedEffect(Unit) {
-                    if (queueIndex in queue.indices) {
-                        listState.scrollToItem(queueIndex)
+                    Text(
+                        text = name.ifEmpty { "第 ${index + 1} 首" },
+                        fontSize = 16.sp,
+                        color = if (current) coui.accent else coui.onSurface,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (current) {
+                        Icon(
+                            painter = painterResource(R.drawable.player_ic_play),
+                            contentDescription = null,
+                            tint = coui.accent,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                }
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 420.dp),
-                    contentPadding = PaddingValues(bottom = Spacing.dialogContentMargin),
-                ) {
-                    itemsIndexed(queue) { index, name ->
-                        val current = index == queueIndex
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvCardEffect(
-                                    onClick = { onSelect(index) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    focusedScale = 1.02f,
-                                    glow = false,
-                                )
-                                .padding(horizontal = Spacing.dialogContentMargin, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = name.ifEmpty { "第 ${index + 1} 首" },
-                                fontSize = 16.sp,
-                                color = if (current) scheme.primary else scheme.onSurface,
-                                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (current) {
-                                Icon(
-                                    painter = painterResource(R.drawable.player_ic_play),
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
-                }
                 }
             }
         }
@@ -819,12 +739,13 @@ private fun MusicSettingsSheet(
     onCast: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     MiuixBottomSheetDialog(
         show = show,
         title = "设置",
         onDismiss = onDismiss,
     ) {
+        val colors = com.itos.coui.theme.CouiTheme.colorScheme
+        val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) colors.card else colors.background
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
@@ -833,7 +754,7 @@ private fun MusicSettingsSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Spacing.corner))
-                    .background(colors.surfaceContainerHigh)
+                    .background(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Row(
@@ -843,13 +764,13 @@ private fun MusicSettingsSheet(
                     Text(
                         text = "歌词大小",
                         fontSize = 15.sp,
-                        color = colors.onBackground,
+                        color = colors.onSurface,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "${(lyricScale * 100).roundToInt()}%",
                         fontSize = 14.sp,
-                        color = colors.primary,
+                        color = colors.accent,
                     )
                 }
                 Slider(
@@ -874,7 +795,7 @@ private fun MusicSettingsSheet(
                         focusedScale = 1.02f,
                         glow = false,
                     )
-                    .background(colors.surfaceContainerHigh)
+                    .background(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Row(
@@ -884,13 +805,13 @@ private fun MusicSettingsSheet(
                     Icon(
                         painter = painterResource(R.drawable.ic_detail_cast),
                         contentDescription = "投屏",
-                        tint = colors.onBackground,
+                        tint = colors.onSurface,
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
                         text = "投屏",
                         fontSize = 15.sp,
-                        color = colors.onBackground,
+                        color = colors.onSurface,
                     )
                 }
             }
@@ -905,7 +826,6 @@ private fun MusicTimerSheet(
     onDismiss: () -> Unit,
     onApply: (Long?) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     var remaining by remember(deadline) {
         mutableLongStateOf((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
     }
@@ -923,6 +843,8 @@ private fun MusicTimerSheet(
         title = "定时关闭",
         onDismiss = onDismiss,
     ) {
+        val colors = com.itos.coui.theme.CouiTheme.colorScheme
+        val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) colors.card else colors.background
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
@@ -931,7 +853,7 @@ private fun MusicTimerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(Spacing.corner))
-                    .background(colors.surfaceContainerHigh)
+                    .background(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Text(
@@ -941,7 +863,7 @@ private fun MusicTimerSheet(
                         "剩余 ${remaining / 60_000} 分 ${(remaining / 1000) % 60} 秒，到点自动暂停播放"
                     },
                     fontSize = 15.sp,
-                    color = colors.onBackground,
+                    color = colors.onSurface,
                 )
             }
             Row(
@@ -960,14 +882,14 @@ private fun MusicTimerSheet(
                                 focusedScale = 1.05f,
                                 glow = false,
                             )
-                            .background(if (selected) colors.primary else colors.surfaceContainerHigh),
+                            .background(if (selected) colors.accent else rowFill),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "$preset 分钟",
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) colors.onPrimary else colors.onBackground,
+                            color = if (selected) colors.onAccent else colors.onSurface,
                         )
                     }
                 }
@@ -985,19 +907,19 @@ private fun MusicTimerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.padding(top = Spacing.titleToValueGap),
             ) {
-                MiuixTextButton(
+                com.ican.tvplay.ui.components.CouiActionButton(
                     text = "取消定时",
                     onClick = { onApply(null) },
                     enabled = deadline > 0L,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(Spacing.dialogButtonGap))
-                MiuixTextButton(
+                com.ican.tvplay.ui.components.CouiActionButton(
                     text = "开启",
                     onClick = { onApply(minutes) },
                     enabled = valid,
                     modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    primary = true,
                 )
             }
         }

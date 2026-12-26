@@ -190,12 +190,9 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import com.ican.tvplay.data.BACKGROUND_OFF
@@ -236,6 +233,7 @@ import com.ican.tvplay.player.cast.CastVideo
 import com.ican.tvplay.ui.appContainer
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
+import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
@@ -5749,82 +5747,51 @@ private fun <T> OptionDialog(
     show: Boolean, title: String, options: List<T>, current: T?, label: (T) -> String,
     onSelect: (T) -> Unit,
     enabled: (T) -> Boolean = { true },
-    // true = 全屏呼出的功能弹窗：容器/未选中行固定深色档（不跟随主题），选中强调色仍取主题色；
+    // true = 全屏呼出的功能弹窗：固定 COUI 深色档（不跟随主题），选中强调色仍取主题色；
     // false = 竖屏详情页弹窗，跟随全局浅/深主题
     forceDark: Boolean = false,
     onDismiss: () -> Unit = {},
 ) {
-    val scheme = MiuixTheme.colorScheme
-    val dialogContainer = if (forceDark) DarkSurfaceVariant else scheme.surfaceContainer
-    val dialogTitleColor = if (forceDark) DarkOnSurface else scheme.onBackground
-    val rowFill = if (forceDark) DarkDialogRow else scheme.secondaryVariant
-    val rowText = if (forceDark) DarkDialogRowText else scheme.onSecondaryVariant
-    // 选项过多（倍速档位/音轨）时限高可滚动，避免超出屏幕被裁、末项露出半截边缘
     val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.65f).dp }
-    // 与设置页「站源设置」同款：miuix OverlayDialog 底部呼出（滑入滑出 + 遮罩由库处理）
-    OverlayDialog(
+    MiuixBottomSheetDialog(
         show = show,
-        // 标题自绘（与选集「更多」弹窗同款）：库默认 insideMargin=24dp 会在列表底部压出一条背景色
-        // 遮挡带且标题间距不可控；传 null + insideMargin 归零后全部边距由内容区自控
-        title = null,
-        backgroundColor = dialogContainer,
-        renderInRootScaffold = true,
-        largeScreen = false,
-        onDismissRequest = onDismiss,
-        outsideMargin = DpSize(Spacing.dialogContentMargin, 0.dp),
-        insideMargin = DpSize(0.dp, 0.dp),
+        title = title,
+        onDismiss = onDismiss,
+        forceDark = forceDark,
     ) {
+        val scheme = com.itos.coui.theme.CouiTheme.colorScheme
+        val dark = com.itos.coui.theme.CouiTheme.isDark
+        val rowFill = if (dark) scheme.card else scheme.background
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxDialogHeight),
+                .heightIn(max = maxDialogHeight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
-            // 标题距弹窗顶 = 标题距下方选项 = dialogTitleGap
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = dialogTitleColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
-            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    // 左右边距 = 全局弹窗内容边距（scroll 之前，滑动时选项不进入两侧边距区）
-                    .padding(horizontal = Spacing.dialogContentMargin)
-                    .verticalScroll(rememberScrollState())
-                    // 底部边距随内容滚动（scroll 之后）：长列表可一直滑到弹窗最底缘，
-                    // 静止时末项与弹窗底部的间距 = 全局弹窗内容边距（与左右一致）
-                    .padding(bottom = Spacing.dialogContentMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-            ) {
-                options.forEach { opt ->
-                    val selected = opt == current
-                    val itemEnabled = enabled(opt)
-                    val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            // 不可用项整行淡化（播放内核里 ISO 源时的 EXO），且不响应点击
-                            .alpha(if (itemEnabled) 1f else 0.35f)
-                            .clickable(
-                                enabled = itemEnabled,
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                            ) { onSelect(opt) }
-                            // 与线路/选集 chip 一致：选中 primary 主题色底 + onPrimary 自适应文字；未选中 secondaryVariant 灰底，无描边
-                            .background(
-                                if (selected) scheme.primary else rowFill, shape,
-                            )
-                            .padding(Spacing.dialogItemPadding),
-                    ) {
-                        Text(label(opt), style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onPrimary else rowText, modifier = Modifier.weight(1f))
-                        if (selected) Icon(AppIcons.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
-                    }
+            options.forEach { opt ->
+                val selected = opt == current
+                val itemEnabled = enabled(opt)
+                val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        // 不可用项整行淡化（播放内核里 ISO 源时的 EXO），且不响应点击
+                        .alpha(if (itemEnabled) 1f else 0.35f)
+                        .clickable(
+                            enabled = itemEnabled,
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                        ) { onSelect(opt) }
+                        // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
+                        .background(
+                            if (selected) scheme.accent else rowFill, shape,
+                        )
+                        .padding(Spacing.dialogItemPadding),
+                ) {
+                    Text(label(opt), style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onAccent else scheme.onSurface, modifier = Modifier.weight(1f))
+                    if (selected) Icon(AppIcons.Check, null, tint = scheme.onAccent, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -5836,56 +5803,27 @@ private fun SubtitleDialog(
     show: Boolean, tracks: List<Players.TrackOption>, textDisabled: Boolean,
     onSelect: (Players.TrackOption) -> Unit,
     onAddSubtitle: () -> Unit, onSettings: () -> Unit,
-    // true = 全屏呼出的字幕弹窗：容器/未选中行固定深色档；false = 竖屏详情页弹窗，跟随主题
+    // true = 全屏呼出的字幕弹窗：固定 COUI 深色档；false = 竖屏详情页弹窗，跟随主题
     forceDark: Boolean = false,
     onDismiss: () -> Unit = {},
 ) {
-    val scheme = MiuixTheme.colorScheme
-    val dialogContainer = if (forceDark) DarkSurfaceVariant else scheme.surfaceContainer
-    val dialogTitleColor = if (forceDark) DarkOnSurface else scheme.onBackground
-    // 与设置页「站源设置」同款：miuix OverlayDialog 底部呼出
-    // 标题自绘 + insideMargin 归零（同 OptionDialog）：消除库默认 24dp 内边距造成的底部背景遮挡条
-    OverlayDialog(
+    val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.65f).dp }
+    MiuixBottomSheetDialog(
         show = show,
-        title = null,
-        backgroundColor = dialogContainer,
-        renderInRootScaffold = true,
-        largeScreen = false,
-        onDismissRequest = onDismiss,
-        outsideMargin = DpSize(Spacing.dialogContentMargin, 0.dp),
-        insideMargin = DpSize(0.dp, 0.dp),
+        title = "字幕",
+        onDismiss = onDismiss,
+        forceDark = forceDark,
     ) {
-        val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.65f).dp }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = maxDialogHeight),
+                .heightIn(max = maxDialogHeight)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
-            // 标题距弹窗顶 = 标题距下方选项 = dialogTitleGap
-            Text(
-                text = "字幕",
-                style = MaterialTheme.typography.titleLarge,
-                color = dialogTitleColor,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
-            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-            // 行间距与 OptionDialog（倍速/缓冲等弹窗）统一为 dialogItemGap；
-            // 左右/底部边距 = 全局弹窗内容边距，底部边距在 scroll 之后随内容滚动（长列表可滑到弹窗最底缘）
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .padding(horizontal = Spacing.dialogContentMargin)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = Spacing.dialogContentMargin),
-                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-            ) {
-                tracks.forEach { t -> SubRow(t.name, !textDisabled && t.selected, forceDark) { onSelect(t) } }
-                SubRow("添加字幕", false, forceDark) { onAddSubtitle() }
-                SubRow("字幕设置", false, forceDark) { onSettings() }
-            }
+            tracks.forEach { t -> SubRow(t.name, !textDisabled && t.selected, com.itos.coui.theme.CouiTheme.isDark) { onSelect(t) } }
+            SubRow("添加字幕", false, com.itos.coui.theme.CouiTheme.isDark) { onAddSubtitle() }
+            SubRow("字幕设置", false, com.itos.coui.theme.CouiTheme.isDark) { onSettings() }
         }
     }
 }
@@ -6552,9 +6490,9 @@ private fun SubInfoRow(label: String, value: String) {
 
 @Composable
 private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false, onClick: () -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    val rowFill = if (forceDark) DarkDialogRow else scheme.secondaryVariant
-    val rowText = if (forceDark) DarkDialogRowText else scheme.onSecondaryVariant
+    val scheme = com.itos.coui.theme.CouiTheme.colorScheme
+    val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) scheme.card else scheme.background
+    val rowText = scheme.onSurface
     val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -6564,14 +6502,14 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
             ) { onClick() }
-            // 与线路/选集 chip 一致：选中 primary 主题色底 + onPrimary 自适应文字；未选中 secondaryVariant 灰底，无描边
+            // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
             .background(
-                if (selected) scheme.primary else rowFill, shape,
+                if (selected) scheme.accent else rowFill, shape,
             )
             .padding(Spacing.dialogItemPadding),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onPrimary else rowText, modifier = Modifier.weight(1f))
-        if (selected) Icon(AppIcons.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onAccent else rowText, modifier = Modifier.weight(1f))
+        if (selected) Icon(AppIcons.Check, null, tint = scheme.onAccent, modifier = Modifier.size(18.dp))
     }
 }
 

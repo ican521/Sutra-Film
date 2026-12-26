@@ -116,10 +116,8 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -137,7 +135,9 @@ import com.ican.tvplay.ui.HomeViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
+import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
+import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
@@ -1317,7 +1317,7 @@ fun HomeScreen(
                             bottom = contentPadding.calculateBottomPadding(),
                         ),
                         action = {
-                            TextButton(
+                            CouiActionButton(
                                 text = "重新加载",
                                 onClick = {
                                     // 重试必须真的重新请求：先作废该层缓存，再触发加载
@@ -1617,44 +1617,23 @@ private fun HomeQuickMenuDialog(
     onFilter: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(
+    MiuixBottomSheetDialog(
         show = show,
-        title = null,
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-        renderInRootScaffold = true,
-        outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
-        insideMargin = DpSize(0.dp, 0.dp),
-        largeScreen = false,
-        onDismissRequest = onDismiss,
+        title = "更多",
+        onDismiss = onDismiss,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "更多",
-                style = MaterialTheme.typography.titleLarge,
-                color = MiuixTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            QuickMenuRow("站源弹窗", "切换配置里的其它站点", onClick = onSite)
+            // 当前分类没有筛选维度时不隐藏而是置灰：位置固定，一眼能看出「这里能筛，但这个分类不支持」
+            QuickMenuRow(
+                title = "筛选",
+                desc = if (canFilter) "按年份 / 类型 / 地区筛选当前分类" else "当前分类不支持筛选",
+                enabled = canFilter,
+                onClick = onFilter,
             )
-            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-                modifier = Modifier.padding(
-                    start = Spacing.dialogContentMargin,
-                    end = Spacing.dialogContentMargin,
-                    bottom = Spacing.dialogContentMargin,
-                ),
-            ) {
-                QuickMenuRow("站源弹窗", "切换配置里的其它站点", onClick = onSite)
-                // 当前分类没有筛选维度时不隐藏而是置灰：位置固定，一眼能看出「这里能筛，但这个分类不支持」
-                QuickMenuRow(
-                    title = "筛选",
-                    desc = if (canFilter) "按年份 / 类型 / 地区筛选当前分类" else "当前分类不支持筛选",
-                    enabled = canFilter,
-                    onClick = onFilter,
-                )
-            }
         }
     }
 }
@@ -1720,36 +1699,18 @@ private fun FilterSheetDialog(
     onChange: (Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OverlayDialog(
+    MiuixBottomSheetDialog(
         show = show,
-        title = null,
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-        renderInRootScaffold = true,
-        outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
-        insideMargin = DpSize(0.dp, 0.dp),
-        largeScreen = false,
-        onDismissRequest = onDismiss,
+        title = "筛选 · ${category.name}",
+        onDismiss = onDismiss,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                text = "筛选 · ${category.name}",
-                style = MaterialTheme.typography.titleLarge,
-                color = MiuixTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
-            Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
-            Column(
-                verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-                modifier = Modifier
-                    .padding(bottom = Spacing.dialogContentMargin)
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp)
+                .verticalScroll(rememberScrollState()),
+        ) {
                 category.filters.forEach { filter ->
                     // 只有 chip 行通栏；维度标题仍保留正文缩进，和弹窗其它文字对齐
                     Text(
@@ -1805,7 +1766,6 @@ private fun FilterSheetDialog(
             }
         }
     }
-}
 
 /** 站源选择对话框：列出配置里全部可用站点（spider + HTTP），高亮当前站；
  *  每项右侧带 fongmi 同款两个开关：放大镜=是否参与搜索，循环箭头=播放失败是否自动换源。
@@ -1823,33 +1783,12 @@ fun SitePickerDialog(
     onToggleChangeable: (TvBoxSite) -> Unit = {},
     toggleVersion: Int = 0,
 ) {
-    OverlayDialog(
+    MiuixBottomSheetDialog(
         show = show,
-        // 标题自绘 + insideMargin 归零：与全屏播放页底部功能弹窗一致，
-        // 列表可一直显示/滚动到弹窗最底缘，不再被 miuix 默认 24dp 内边距留出空白带
-        title = null,
-        // 弹窗底色与设置页导入配置弹窗一致（miuix surfaceContainer：深 #242424 / 浅 #FFFFFF）
-        backgroundColor = MiuixTheme.colorScheme.surfaceContainer,
-        // 渲染到 AppRoot 根宿主：弹窗+遮罩层级高于底栏
-        renderInRootScaffold = true,
-        // 三边统一 16dp：底部 = max(16dp, 系统导航栏高度)，跨设备自适应
-        outsideMargin = DpSize(Spacing.dialogOutsideMargin, dialogBottomMargin()),
-        insideMargin = DpSize(0.dp, 0.dp),
-        // 强制「非大屏」：平板宽窗口下 miuix 会改为屏幕居中，与手机底部呼出不一致
-        largeScreen = false,
-        onDismissRequest = onDismiss,
+        title = "选择站源",
+        onDismiss = onDismiss,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // 标题距弹窗顶部 = 标题距下方列表 = dialogTitleGap
-            Text(
-                text = "选择站源",
-                style = MaterialTheme.typography.titleLarge,
-                color = MiuixTheme.colorScheme.onBackground,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = Spacing.dialogTitleGap),
-            )
             Text(
                 text = "左侧图标：参与跨站搜索；右侧图标：播放失败自动换源",
                 style = MaterialTheme.typography.bodySmall,

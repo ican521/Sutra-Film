@@ -566,3 +566,7 @@
 - 配色对齐 suqi8/coui（`D:\coui`，ColorOS 风格 COUI 2.3.0）：浅色页面根底 `#F0F1F2`、卡片 `#FFFFFF`、主文字 90% 黑、副文字 54% 黑、分割线 `#1F000000`；深色卡片 `0x1AFFFFFF`（10% 白）、surface 容器 `#1E1E1E`、抬升 `#333333`、主文字 90% 白、副文字 54% 白、分割线 `#33FFFFFF`；默认主题蓝改 COUI 蓝（浅 `#0080FF` / 深 `#1A8CFF`），`themeColor == 0` 走这套。
 - 深色页面根底固定纯黑 `#000000`（COUI 增强档）；曾加过 ColorOS 暗色风格（增强/适中/柔和）选项，用户要求删掉，不再保留。
 - miuix 色板映射：`surface`/`background` = 页面根底（浅 `#F0F1F2` / 深 `#000000`），`surfaceContainer` = 卡片（浅 `#FFFFFF` / 深 `#1A1A1A`，即 `#1AFFFFFF` 叠黑的合成色），`surfaceContainerHigh` 深 `#333333` / 浅 `#EBEBEB`。
+### COUI 按键与弹窗（2026-12-27）
+- 全 App 不再使用 miuix `TextButton` / `ButtonDefaults` / `OverlayDialog`：按钮统一走 `ui/components/MiuixDialogs.kt` 的 `CouiActionButton`（COUI `Button` 胶囊：取消 Secondary、主操作 Primary、危险操作 `CouiDialogDefaults.colors(dark).destructive` 红色），配色取 `CouiButtonDefaults`，不写死色值。
+- 弹窗统一走 COUI：`MiuixBottomSheetDialog` 内部用 COUI `BottomSheet`（`material = null`，不依赖宿主窗口源；`visible` 由 `show` 同步，关闭动作只回调宿主，保持不可取消弹窗不被遮罩点掉）；`MiuixConfirmDialog` / `MiuixUpdateDialog` 内部用 COUI `dialog.Dialog`（`visible` 保留退场窗口、按钮栏由 COUI 绘制、危险操作使用 destructive 红）。
+- 弹窗主题由 `CouiDialogTheme` 提供：色板取 `CouiPresets.Light/Dark`，强调色沿用 `MiuixTheme.colorScheme.primary`（默认即 COUI 蓝）；`forceDark = true` 固定深色档（播放页全屏 OptionDialog/SubtitleDialog/CastSheet）。原 miuix 弹窗调用点全部切到上述 COUI 封装，`Miuix*` 函数名暂保留以减小调用面改动。

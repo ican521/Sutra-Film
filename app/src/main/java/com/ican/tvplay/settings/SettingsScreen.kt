@@ -66,6 +66,7 @@ import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
+import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.SegmentedTabs
@@ -463,7 +464,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(vertical = 12.dp),
             )
             if (!storageReady) {
-                top.yukonga.miuix.kmp.basic.TextButton(
+                CouiActionButton(
                     text = "去授权",
                     onClick = { requestStorageAccess() },
                     modifier = Modifier.fillMaxWidth(),
@@ -508,7 +509,7 @@ fun SettingsScreen(
                 }
             }
         }
-        top.yukonga.miuix.kmp.basic.TextButton(
+        CouiActionButton(
             text = "从文件选择…",
             onClick = {
                 showRestoreList = false
@@ -711,17 +712,17 @@ private fun ConfigImportDialog(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
         ) {
-            top.yukonga.miuix.kmp.basic.TextButton(
+            CouiActionButton(
                 text = "取消",
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(Spacing.dialogButtonGap))
-            top.yukonga.miuix.kmp.basic.TextButton(
+            CouiActionButton(
                 text = "确认",
                 onClick = { onConfirm(url) },
                 modifier = Modifier.weight(1f),
-                colors = top.yukonga.miuix.kmp.basic.ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }

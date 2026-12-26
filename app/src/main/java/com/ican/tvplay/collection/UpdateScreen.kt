@@ -51,6 +51,7 @@ import com.ican.tvplay.data.EpisodeNumber
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.UpdatesViewModel
 import com.ican.tvplay.ui.appViewModel
+import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
@@ -61,12 +62,10 @@ import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -245,17 +244,17 @@ fun UpdatePopupDialog(
             modifier = Modifier.fillMaxWidth().padding(top = Spacing.dialogTitleGap),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            TextButton(
+            CouiActionButton(
                 text = "稍后",
                 onClick = onDismiss,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(Spacing.dialogButtonGap))
-            TextButton(
+            CouiActionButton(
                 text = "查看全部",
                 onClick = onOpenAll,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                primary = true,
             )
         }
     }
