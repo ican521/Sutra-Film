@@ -164,10 +164,11 @@ private class CouiPreferenceIndicationNode(
     }
 
     override fun ContentDrawScope.draw() {
+        // 注意：不能再用 drawRect 的 alpha 参数叠加——它会和颜色自身 alpha 再乘一次（0.10×0.10 只剩 1%）。
         val hover = hoverChannel.value
-        if (hover > 0f) drawRect(color = hoverColor, alpha = hoverColor.alpha * hover)
+        if (hover > 0f) drawRect(color = hoverColor.copy(alpha = hoverColor.alpha * hover))
         val press = pressChannel.value
-        if (press > 0f) drawRect(color = pressColor, alpha = pressColor.alpha * press)
+        if (press > 0f) drawRect(color = pressColor.copy(alpha = pressColor.alpha * press))
         // 蒙层先画、内容后画：开关与文字不被压暗
         drawContent()
     }
