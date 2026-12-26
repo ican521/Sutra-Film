@@ -18,11 +18,7 @@ import androidx.tv.material3.MaterialTheme as TvMaterialTheme
 import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
-import com.ican.tvplay.data.DarkStyle
 import com.ican.tvplay.data.ThemeMode
-import kotlin.math.cbrt
-import kotlin.math.pow
-import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
@@ -34,35 +30,13 @@ val LocalDarkTheme = compositionLocalOf { false }
 private val BrandPrimaryOnColor: Color =
     if (BrandPrimaryDefault.luminance() > 0.30f) Color.Black else Color.White
 
-/**
- * CIE L* 明度对应的中性灰（照搬 suqi8/coui PlatformDarkStyle.grayOfLightness）：
- * 增强 L*0 → #000000、适中 L*8 → #181818、柔和 L*20 → #303030。
- */
-fun grayOfLightness(lightness: Float): Color {
-    val fy = (lightness + 16f) / 116f
-    val y = if (lightness > (24389f / 27f) * (216f / 24389f)) fy * fy * fy else lightness / (24389f / 27f)
-    val c = if (y <= 0.0031308f) 12.92f * y else 1.055f * y.pow(1f / 2.4f) - 0.055f
-    val channel = (c.coerceIn(0f, 1f) * 255f).roundToInt()
-    return Color(red = channel / 255f, green = channel / 255f, blue = channel / 255f)
-}
-
-/** 深色模式页面根底色：按暗色风格取 L* 灰（增强 / 适中 / 柔和） */
-fun darkPageBackground(style: DarkStyle): Color = grayOfLightness(style.backgroundLightness)
-
-/** 深色卡片 #1AFFFFFF（10% 白）叠在页面底上合成的实心色，供需要不透明底的容器使用 */
-fun couiDarkCardOver(pageBackground: Color): Color {
-    val alpha = 0x1A / 255f
-    fun mix(base: Float) = base + (1f - base) * alpha
-    return Color(mix(pageBackground.red), mix(pageBackground.green), mix(pageBackground.blue))
-}
-
 @OptIn(ExperimentalTvMaterial3Api::class)
-private fun tvDarkColors(pageBg: Color) = darkColorScheme(
+private val TvDarkColors = darkColorScheme(
     primary = BrandPrimaryDark,
     onPrimary = Color.White,
     secondary = BrandTeal,
     tertiary = BrandViolet,
-    background = pageBg,
+    background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
     onSurface = DarkOnSurface,
@@ -90,7 +64,6 @@ private val TvLightColors = lightColorScheme(
 fun TvPlayTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     themeColor: Int = 0,
-    darkStyle: DarkStyle = DarkStyle.ENHANCED,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -99,12 +72,11 @@ fun TvPlayTheme(
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val pageBg = if (dark) darkPageBackground(darkStyle) else LightBackground
     val colors = when {
         // 主题色板：非 0 时按种子色派生，否则用品牌默认色
         themeColor != 0 ->
-            if (dark) seedDarkScheme(Color(themeColor), pageBg) else seedLightScheme(Color(themeColor))
-        else -> if (dark) tvDarkColors(pageBg) else TvLightColors
+            if (dark) seedDarkScheme(Color(themeColor)) else seedLightScheme(Color(themeColor))
+        else -> if (dark) TvDarkColors else TvLightColors
     }
 
     val view = LocalView.current
@@ -186,8 +158,8 @@ fun playerDarkMiuixColors(themeColor: Int): Colors {
 
 /**
  * miuix 主题色板：对齐 COUI（suqi8/coui）配色。
- * 页面根底 surface：浅色 #F0F1F2，深色按暗色风格取 L* 灰（增强 #000000 / 适中 #181818 / 柔和 #303030）；
- * 卡片/弹窗容器 surfaceContainer：浅色 #FFFFFF，深色为 #1AFFFFFF 叠在页面底上的合成色；
+ * 页面根底 surface/background：浅色 #F0F1F2，深色 #000000；
+ * 卡片/弹窗容器 surfaceContainer：浅色 #FFFFFF，深色为 COUI 卡片 #1AFFFFFF 叠在 #000000 上的合成色 #1A1A1A；
  * 文字/分割线取 COUI labelPrimary / labelSecondary / divider；windowDimming 固定 PopupScrim。
  * 主题色板非 0 时强调色系直接取色板原色（不做 tonal 派生），文字色按亮度自动取黑/白保证可读。
  */
@@ -195,10 +167,9 @@ fun playerDarkMiuixColors(themeColor: Int): Colors {
 fun appMiuixColors(
     themeColor: Int,
     isDark: Boolean,
-    darkStyle: DarkStyle = DarkStyle.ENHANCED,
 ): Colors {
-    val pageBg = if (isDark) darkPageBackground(darkStyle) else LightBackground
-    val cardBg = if (isDark) couiDarkCardOver(pageBg) else LightSurface
+    val pageBg = if (isDark) DarkBackground else LightBackground
+    val cardBg = if (isDark) Color(0xFF1A1A1A) else LightSurface
     val containerHigh = if (isDark) Color(0xFF333333) else Color(0xFFEBEBEB)
     val textPrimary = if (isDark) DarkOnSurface else LightOnSurface
     val divider = if (isDark) CouiDarkDivider else CouiLightDivider

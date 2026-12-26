@@ -125,11 +125,10 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
             val container = appContainer()
             val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
             val themeColor by container.settingsRepository.themeColor.collectAsStateWithLifecycle()
-            val darkStyle by container.settingsRepository.darkStyle.collectAsStateWithLifecycle()
-            TvPlayTheme(themeMode = themeMode, themeColor = themeColor, darkStyle = darkStyle) {
+            TvPlayTheme(themeMode = themeMode, themeColor = themeColor) {
                 val isDark = LocalDarkTheme.current
                 MiuixTheme(
-                    colors = appMiuixColors(themeColor, isDark, darkStyle),
+                    colors = appMiuixColors(themeColor, isDark),
                 ) {
                     CompositionLocalProvider(
                         LocalContentColor provides MiuixTheme.colorScheme.onBackground,

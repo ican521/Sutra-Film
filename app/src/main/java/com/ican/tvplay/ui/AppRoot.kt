@@ -108,7 +108,6 @@ fun AppRoot() {
     val currentVersion = BuildConfig.VERSION_NAME
     val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
     val themeColor by appViewModel.themeColor.collectAsStateWithLifecycle()
-    val darkStyle by appViewModel.darkStyle.collectAsStateWithLifecycle()
     // 底栏入口自定义：「历史按钮移到底栏」
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
     // 底栏入口自定义：「合并收藏与历史」（与上一项互斥；合并后底栏只留一个「我的」）
@@ -144,13 +143,12 @@ fun AppRoot() {
     TvPlayTheme(
         themeMode = themeMode,
         themeColor = themeColor,
-        darkStyle = darkStyle,
     ) {
-        // miuix 主题：色板对齐 COUI（页面根底浅 #F0F1F2 / 深按暗色风格取灰，卡片叠白，windowDimming 固定 PopupScrim）；
+        // miuix 主题：色板对齐 COUI（页面根底浅 #F0F1F2 / 深 #000000，卡片叠白，windowDimming 固定 PopupScrim）；
         // 强调色系（primary 家族）随主题色板种子色派生，换色即时生效。
         val isDark = LocalDarkTheme.current
         MiuixTheme(
-            colors = appMiuixColors(themeColor, isDark, darkStyle),
+            colors = appMiuixColors(themeColor, isDark),
         ) {
         // miuix-nav 导航（照搬 KernelSU MainActivity：NavDisplay + 圆角裁剪 + 边缘滑动返回）
         val navigator = rememberNavigator(Route.Main)

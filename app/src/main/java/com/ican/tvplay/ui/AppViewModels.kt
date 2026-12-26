@@ -69,8 +69,6 @@ class AppViewModel(container: AppContainer) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
     val themeColor: StateFlow<Int> = settings.themeColor
-    /** 暗色风格（增强 / 适中 / 柔和） */
-    val darkStyle: StateFlow<com.ican.tvplay.data.DarkStyle> = settings.darkStyle
     /** 「历史按钮移到底栏」（底栏入口自定义） */
     val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
     /** 「合并收藏与历史」：底栏只留一个「我的」入口（与上一项互斥） */
@@ -923,8 +921,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
 
     val themeMode: StateFlow<ThemeMode> = settings.themeMode
     val themeColor: StateFlow<Int> = settings.themeColor
-    /** 暗色风格（增强 / 适中 / 柔和） */
-    val darkStyle: StateFlow<com.ican.tvplay.data.DarkStyle> = settings.darkStyle
     val homeLayoutSize: StateFlow<com.ican.tvplay.data.HomeLayoutSize> = settings.homeLayoutSize
     /** 豆瓣片单顺序（首页五块片单 + 「豆瓣（内置）」站源顶部 Tab 共用） */
     val doubanShelfOrder: StateFlow<List<String>> = settings.doubanShelfOrder
@@ -978,7 +974,6 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
 
     fun setThemeMode(mode: ThemeMode) = settings.setThemeMode(mode)
     fun setThemeColor(color: Int) = settings.setThemeColor(color)
-    fun setDarkStyle(style: com.ican.tvplay.data.DarkStyle) = settings.setDarkStyle(style)
     fun setHomeLayoutSize(size: com.ican.tvplay.data.HomeLayoutSize) =
         settings.setHomeLayoutSize(size)
     fun setPosterColumnsLandscape(columns: Int?) = settings.setPosterColumnsLandscape(columns)

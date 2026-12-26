@@ -12,20 +12,6 @@ import kotlinx.serialization.json.Json
 /** 主题模式：跟随系统 / 浅色 / 深色 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/**
- * 暗色风格（对齐 suqi8/coui 的 ColorOS DarkStyle）：只决定深色模式页面底色的明暗。
- * 卡片/文字/分割线是叠在页面底色上的半透明白，会跟着变化。
- * @property backgroundLightness 深色页面底色的 CIE L*（0..100）
- */
-enum class DarkStyle(val backgroundLightness: Float) {
-    /** 增强：纯黑页面 */
-    ENHANCED(0f),
-    /** 适中：L* 8 → #181818 */
-    MEDIUM(8f),
-    /** 柔和：L* 20 → #303030 */
-    GENTLE(20f),
-}
-
 /** 首页网格布局大小：小（手机3列/平板~7列）/ 中（手机2列/平板~5列）/ 大（仅平板可选，~3列） */
 enum class HomeLayoutSize { SMALL, MEDIUM, LARGE }
 
@@ -78,19 +64,6 @@ class SettingsRepository(context: Context) {
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
         _themeMode.value = mode
-    }
-
-    /** 暗色风格（增强 / 适中 / 柔和），深色模式下生效 */
-    private val _darkStyle = MutableStateFlow(
-        runCatching {
-            DarkStyle.valueOf(prefs.getString(KEY_DARK_STYLE, null) ?: DarkStyle.ENHANCED.name)
-        }.getOrDefault(DarkStyle.ENHANCED),
-    )
-    val darkStyle: StateFlow<DarkStyle> = _darkStyle.asStateFlow()
-
-    fun setDarkStyle(style: DarkStyle) {
-        prefs.edit().putString(KEY_DARK_STYLE, style.name).apply()
-        _darkStyle.value = style
     }
 
     /** 主题色板种子色，0 表示默认（品牌蓝） */
@@ -859,9 +832,6 @@ class SettingsRepository(context: Context) {
             ThemeMode.valueOf(prefs.getString(KEY_THEME, null) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
-        _darkStyle.value = runCatching {
-            DarkStyle.valueOf(prefs.getString(KEY_DARK_STYLE, null) ?: DarkStyle.ENHANCED.name)
-        }.getOrDefault(DarkStyle.ENHANCED)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
         _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
         _doubanShelfOrder.value = DoubanChannels.parseOrder(prefs.getString(KEY_DOUBAN_SHELF_ORDER, null))
@@ -928,7 +898,6 @@ class SettingsRepository(context: Context) {
 
         const val KEY_THEME = "theme_mode"
         const val KEY_THEME_COLOR = "theme_color"
-        const val KEY_DARK_STYLE = "dark_style"
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"

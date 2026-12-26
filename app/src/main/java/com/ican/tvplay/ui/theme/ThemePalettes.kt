@@ -65,14 +65,14 @@ private fun Color.shift(satFactor: Float, valFactor: Float, hueOffset: Float = 0
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-/** 由种子色派生深色 tv ColorScheme（页面根底按暗色风格传入，surface 沿用深色容器基调） */
+/** 由种子色派生深色 tv ColorScheme（surface/background 沿用品牌深色基调） */
 @OptIn(ExperimentalTvMaterial3Api::class)
-fun seedDarkScheme(seed: Color, background: Color = DarkBackground) = darkColorScheme(
+fun seedDarkScheme(seed: Color) = darkColorScheme(
     primary = seed.shift(0.9f, 1.05f),
     onPrimary = Color.White,
     secondary = seed.shift(0.55f, 0.9f),
     tertiary = seed.shift(0.75f, 1f, hueOffset = 60f),
-    background = background,
+    background = DarkBackground,
     onBackground = DarkOnSurface,
     surface = DarkSurface,
     onSurface = DarkOnSurface,

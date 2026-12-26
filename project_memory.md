@@ -564,5 +564,5 @@
 - 明确不改（仅蒙层无缩放的其它位置，保持原样）：播放器字幕设置「重置」胶囊、首页站源小图标、片单「更多 ›」、普通 `TextButton`/`IconButton`、miuix 确认弹窗按钮。
 ### COUI 配色与暗色风格（2026-12-27）
 - 配色对齐 suqi8/coui（`D:\coui`，ColorOS 风格 COUI 2.3.0）：浅色页面根底 `#F0F1F2`、卡片 `#FFFFFF`、主文字 90% 黑、副文字 54% 黑、分割线 `#1F000000`；深色卡片 `0x1AFFFFFF`（10% 白）、surface 容器 `#1E1E1E`、抬升 `#333333`、主文字 90% 白、副文字 54% 白、分割线 `#33FFFFFF`；默认主题蓝改 COUI 蓝（浅 `#0080FF` / 深 `#1A8CFF`），`themeColor == 0` 走这套。
-- 暗色风格 `DarkStyle`（增强 L*0 `#000000` / 适中 L*8 `#181818` / 柔和 L*20 `#303030`）只提亮深色页面底色，卡片/文字/分割线是叠在上面的半透明白，跟着底色一起变。设置项在「设置 → 主题模式」下方，存 `SettingsRepository.KEY_DARK_STYLE`，默认增强；`TvPlayTheme` 与 `appMiuixColors` 都接收 `darkStyle`，`AppRoot` / `PlayerActivity` 读取后传入。
-- miuix 色板映射：`surface`/`background` = 页面根底（按暗色风格），`surfaceContainer` = 卡片（深色取 `#1AFFFFFF` 叠页面底的合成色，保证不透明容器也是 COUI 效果），`surfaceContainerHigh` 深 `#333333` / 浅 `#EBEBEB`。
+- 深色页面根底固定纯黑 `#000000`（COUI 增强档）；曾加过 ColorOS 暗色风格（增强/适中/柔和）选项，用户要求删掉，不再保留。
+- miuix 色板映射：`surface`/`background` = 页面根底（浅 `#F0F1F2` / 深 `#000000`），`surfaceContainer` = 卡片（浅 `#FFFFFF` / 深 `#1A1A1A`，即 `#1AFFFFFF` 叠黑的合成色），`surfaceContainerHigh` 深 `#333333` / 浅 `#EBEBEB`。
