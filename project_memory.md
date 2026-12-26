@@ -551,6 +551,10 @@
 - `pressEffect` 是按压反馈总开关：true（默认）启用 COUI 缩放，false 表示点击无按压缩放反馈。
 - 按 COUI 规则，有按压缩放的控件不再叠加按压蒙层：已移除 `MiuixIndication`、旧固定 `pressSinkAmount`/`pressColor` 参数和所有外层 `pressable + SinkFeedback`（收藏/历史海报、站源胶囊、首页菜单/历史圆钮），避免双重缩放。
 - 影响范围：全 App `tvCardEffect` 调用（首页/搜索/收藏历史/更新页/设置/播放器/音乐页等）；`pressEffect=false` 的选集、线路、清晰度、锁屏及更新弹窗卡片仍保持无按压缩放。
+### COUI 组件库接入（2026-12-26）
+- 依赖 `io.github.itseo` 的实际 groupId 是 **`io.github.itoseo:coui:17.0.2`**（Maven Central，源码 jar 与工程镜像在 `D:\coui-src-17.0.2`、`D:\COUI-Kit`）；`itseo` 少一个 `o` 会 404，写坐标时别手抖。
+- **minSdk 24 → 31、compileSdk 37 → 37.2 是 COUI 的硬门槛，不可回退**：低版本设备将无法安装；Compose 1.13 与 COUI 的 AAR metadata 要求 minCompileSdk 37.1，compileSdk 必须写成 `compileSdk { version = release(37) { minorApiLevel = 2 } }`，退回 `compileSdk = 37` 会直接编译失败。
+- 替换策略：整体从 MIUI X 换 COUI，分批推进（先设置类 5 页，再通用控件，最后首页/播放页/底栏并移除 miuix）。COUI 的 `layout/CouiPageComponents.kt` 提供设置页三件套 `Group`/`Item`/`Divider`，`Item` 的 `onClick` 会自动装 `couiButtonFeedback(list = true)`；下拉选择用 `menu/Menu.kt` + `CouiMenuAnchor`（Popup 实现，**无全屏黑遮罩**，只保留该行 COUI 按压态）。
 ### 设置类卡片行 COUI 按压蒙层（2026-12-26）
 - 新增 `ui/components/CouiPreferenceIndication.kt`：COUI 规则按压蒙层，替代 miuix 默认 `MiuixIndication`。**按压状态由原始指针驱动**（与 COUI `CouiListPressMask` 同构）：`PointerEventPass.Initial` 收到按下立即启动，长按期间保持不动、不被 `PressInteraction` 重派发打断；`Final` 里检测抬手 / 被滚动消费的位移 / 移出控件矩形，`onCancelPointerInput` 也收尾；`PressInteraction` 仅作键盘与无障碍点击兜底。**颜色沿用 miuix 原值**：基色 `MiuixTheme.colorScheme.onBackground`，按压叠 10%、hover 叠 6%（不用 COUI 的 12% 黑 / 20% 白，深色主题靠 onBackground 自动转亮色）；弹簧 `response = 0.3s`、bounce 0（临界阻尼，刚度 `(2π/0.3)²`），用解析解逐帧推进并保留重定向速度；短按/取消先在最低进度 70% 处推进再退场；蒙层画在内容下层，不压暗文字与开关。**不加按压缩放。**
 - 弹簧逐帧推进必须用临界阻尼的**正确**速度递推 `v(t) = e^{-ωt}(v0 − ω·c·dt)`（`c = v0 + ω·d0`）。写成 `v0 − ω·(d0 + c·dt)` 会引入额外的 `−ω·d0` 项，使弹簧变成欠阻尼谐振：按下后数值在 1.0 附近来回抖一秒多不吸附，长按看起来就是蒙层在闪（踩过，2026-12-26 修复）。

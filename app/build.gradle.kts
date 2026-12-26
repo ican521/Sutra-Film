@@ -69,11 +69,17 @@ val buildTime = LocalTime.now(buildZone)
 
 android {
     namespace = "com.ican.tvplay"
-    compileSdk = 37
+    // compileSdk 37.2：COUI 与 Compose 1.13 的 AAR metadata 要求 minCompileSdk 37.1（本机已装 android-37.2）
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.ican.tvplay"
-        minSdk = 24
+        // minSdk 31（Android 12）：COUI 组件库硬性要求，低版本设备不再支持
+        minSdk = 31
         targetSdk = 37
         versionCode = 2 + versionDelta
         versionName = buildDate
@@ -188,6 +194,9 @@ dependencies {
     implementation(libs.miuix.icons)
     implementation(libs.miuix.nav)
     implementation(libs.hiddenapibypass)
+
+    // COUI-Kit：ColorOS 17 风格组件（设置类页面的 Group/Item/Menu/Switch/Slider 与 Sheet）
+    implementation(libs.coui)
 
     // Coil 3：网络封面加载
     implementation(libs.coil.compose)
