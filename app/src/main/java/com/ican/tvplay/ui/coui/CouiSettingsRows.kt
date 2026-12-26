@@ -51,7 +51,6 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -260,13 +259,10 @@ fun CouiDropdownRow(
     selectedIndex: Int,
     summary: String? = null,
     enabled: Boolean = true,
-    applyDelayMs: Long = 0L,
     onSelectedIndexChange: (Int) -> Unit,
 ) {
     val anchor = rememberCouiMenuAnchor()
     var expanded by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
-    var pendingApply by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val actualEnabled = enabled && items.isNotEmpty()
     val current = items.getOrNull(selectedIndex) ?: items.firstOrNull().orEmpty()
     val menuItems = remember(items, selectedIndex) {
@@ -351,16 +347,7 @@ fun CouiDropdownRow(
                 items = menuItems,
                 onItemClick = { item ->
                     expanded = false
-                    pendingApply?.cancel()
-                    if (applyDelayMs > 0L) {
-                        // 等 COUI 菜单收起弹簧走完再应用选值（切换全局主题时避免整页重组抢帧导致收缩卡顿）
-                        pendingApply = scope.launch {
-                            delay(applyDelayMs)
-                            onSelectedIndexChange(item.value)
-                        }
-                    } else {
-                        onSelectedIndexChange(item.value)
-                    }
+                    onSelectedIndexChange(item.value)
                 },
                 anchor = anchor,
                 showSelectionCheckmark = true,

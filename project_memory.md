@@ -566,4 +566,3 @@
 - 配色对齐 suqi8/coui（`D:\coui`，ColorOS 风格 COUI 2.3.0）：浅色页面根底 `#F0F1F2`、卡片 `#FFFFFF`、主文字 90% 黑、副文字 54% 黑、分割线 `#1F000000`；深色卡片 `0x1AFFFFFF`（10% 白）、surface 容器 `#1E1E1E`、抬升 `#333333`、主文字 90% 白、副文字 54% 白、分割线 `#33FFFFFF`；默认主题蓝改 COUI 蓝（浅 `#0080FF` / 深 `#1A8CFF`），`themeColor == 0` 走这套。
 - 深色页面根底固定纯黑 `#000000`（COUI 增强档）；曾加过 ColorOS 暗色风格（增强/适中/柔和）选项，用户要求删掉，不再保留。
 - miuix 色板映射：`surface`/`background` = 页面根底（浅 `#F0F1F2` / 深 `#000000`），`surfaceContainer` = 卡片（浅 `#FFFFFF` / 深 `#1A1A1A`，即 `#1AFFFFFF` 叠黑的合成色），`surfaceContainerHigh` 深 `#333333` / 浅 `#EBEBEB`。
-- 下拉行 `CouiDropdownRow` 增加 `applyDelayMs`（默认 0，立即生效），仅「主题模式」传 250ms：先收起菜单（COUI 收起弹簧约 0.21–0.26s），延迟后再切换全局主题，避免收起动画期间整页重组掉帧；连续选择会取消上一次待生效任务。suqi8/coui 源码本身是当帧切主题，无延迟，此延迟为本项目针对 miuix 主题整树重组的适配。
