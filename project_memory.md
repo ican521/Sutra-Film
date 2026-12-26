@@ -550,3 +550,4 @@
 - `ui/components/VideoCard.kt` 的 `tvCardEffect` 显式开启 `couiPress = true`，替换原 MIUI X 固定缩到 0.96；`tvCardEffect` 默认行为不变，其他调用方不受影响。
 - 规则照 COUI `CouiPressMotion`：按卡片实测面积/宽高比动态算目标（20dp²～150dp² 映射 0.85～0.97，aspect>2 混入 aspectScale），按下临界阻尼 response 0.25s（长条 0.3s），松手 response 0.5s、bounce 0.6（长条 0.5）；按压蒙层浅色 12% 黑 / 深色 20% 白、response 0.3s。不含 COUI 跟手拖拽拉伸形变。
 - 影响范围：首页与跨站源搜索共用的 `VideoCard`；`CircleVideoCard`、`SearchWideVideoCard` 及其他 `tvCardEffect` 调用保持原样。
+- 按压蒙层在 `clipContent = false` 时不会被外层裁剪，必须按卡片 `shape` 的 outline 单独 `clipPath`（尺寸变化时缓存路径），否则按压时四角会露出直角。

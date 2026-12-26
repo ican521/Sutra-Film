@@ -22,11 +22,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -246,30 +249,42 @@ fun Modifier.tvCardEffect(
             onClick = onClick,
             onLongClick = onLongClick,
         )
-        .drawWithContent {
-            drawContent()
-
-            if (couiPress) {
-                if (pressEffect) {
-                    val maskProgress = couiMask.value
-                    if (maskProgress > 0f) {
-                        drawRect(
-                            color = if (isDark) Color(0x33FFFFFF) else Color(0x1F000000),
-                            alpha = maskProgress,
-                            size = size,
-                        )
-                    }
+        .drawWithCache {
+            // 视频卡 clipContent=false 时蒙层不会被外层 clip 裁掉；按压蒙层单独按卡片 shape 裁剪，
+            // 路径只在尺寸变化时构建，避免按压动画期间每帧重新生成 squircle 路径。
+            val maskClipPath = if (couiPress) {
+                Path().apply {
+                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
                 }
-            } else if (showHoldOverlay) {
-                drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
-            }
+            } else null
+            onDrawWithContent {
+                drawContent()
 
-            if (focused) {
-                val strokeWidth = 2.dp.toPx()
-                drawRect(
-                    color = accent.copy(alpha = 0.95f),
-                    style = Stroke(width = strokeWidth),
-                )
+                if (couiPress) {
+                    if (pressEffect) {
+                        val maskProgress = couiMask.value
+                        if (maskProgress > 0f) {
+                            val maskColor = if (isDark) Color(0x33FFFFFF) else Color(0x1F000000)
+                            if (maskClipPath != null) {
+                                clipPath(maskClipPath) {
+                                    drawRect(color = maskColor, alpha = maskProgress, size = size)
+                                }
+                            } else {
+                                drawRect(color = maskColor, alpha = maskProgress, size = size)
+                            }
+                        }
+                    }
+                } else if (showHoldOverlay) {
+                    drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
+                }
+
+                if (focused) {
+                    val strokeWidth = 2.dp.toPx()
+                    drawRect(
+                        color = accent.copy(alpha = 0.95f),
+                        style = Stroke(width = strokeWidth),
+                    )
+                }
             }
         }
 }
