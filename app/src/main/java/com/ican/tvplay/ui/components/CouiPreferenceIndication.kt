@@ -168,7 +168,9 @@ private class CouiPreferenceIndicationNode(
                 // 滑动列表抢走手势（位移被消费）、抬手、移出控件矩形，任一条件即收尾
                 val consumedMove = change.pressed && change.isConsumed && moved
                 val outside = !inBounds(change.position.x, change.position.y, bounds)
-                if (!change.pressed || consumedMove || outside) touch(false)
+                if (!change.pressed || consumedMove || outside) {
+                    touch(false)
+                }
             }
             else -> Unit
         }
@@ -292,7 +294,8 @@ private class CouiSpringChannel {
         val c = v0 + omega * d0
         val decay = exp(-omega * dt)
         val offset = (d0 + c * dt) * decay
-        val nextVelocity = (v0 - omega * (d0 + c * dt)) * decay
+        // 临界阻尼解析解：d(t) = (d0 + c·t)e^{-ωt}，v(t) = e^{-ωt}(v0 − ω c t)
+        val nextVelocity = (v0 - omega * c * dt) * decay
         state.floatValue = target + offset
         velocity = nextVelocity
         if (abs(offset) < VALUE_EPSILON && abs(nextVelocity) < VELOCITY_EPSILON) {
@@ -309,7 +312,7 @@ private class CouiSpringChannel {
     }
 
     private companion object {
-        const val VALUE_EPSILON = 0.0005f
-        const val VELOCITY_EPSILON = 0.01f
+        const val VALUE_EPSILON = 0.002f
+        const val VELOCITY_EPSILON = 0.02f
     }
 }
