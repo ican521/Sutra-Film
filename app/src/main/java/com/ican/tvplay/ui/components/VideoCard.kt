@@ -66,7 +66,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * 交互：全部走 [tvCardEffect] 的「按需图层」——
  * - COUI 动态按压：按整卡实际宽高动态计算缩放目标，按下临界阻尼（response 0.25s，长条 0.3s），
- *   松手弹性回弹（response 0.5s）；按压蒙层按 COUI 规则（浅色 12% 黑 / 深色 20% 白）。
+ *   松手弹性回弹（response 0.5s）；已有按压缩放不再叠加按压蒙层。
  *   动画只在按压/聚焦期间挂 graphicsLayer，静止时不常驻 RenderNode。
  * - 焦点放大/发光描边 + 遥控器点击。
 
@@ -120,8 +120,7 @@ fun VideoCard(
                 .aspectRatio(aspectRatio)
                 // 不铺投影：轮廓靠页面底色（#EDEDED）与纯白卡片的亮度反差撑出来，
                 // 按压下沉时也不会出现投影原位残留的一圈灰
-                // 按压蒙层固定浅色模式同款浅黑(#15161D)：深色模式不再出现浅白按压块，两套模式完全一致
-                // COUI 动态按压缩放 + COUI 按压蒙层；聚焦放大共用 tvCardEffect 的按需图层：
+                // COUI 动态按压缩放（不叠按压蒙层）；聚焦放大共用 tvCardEffect 的按需图层：
                 // 不再用 pressable(SinkFeedback)——它走 placeWithLayer，会给每张卡常驻一个 RenderNode
                 .tvCardEffect(
                     onClick = onClick,

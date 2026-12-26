@@ -22,14 +22,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -107,7 +104,7 @@ fun Modifier.tvCardEffect(
     pressSinkAmount: Float = 1f,
     /**
      * COUI 风格动态按压：true 时按卡片实际尺寸动态算按压缩放目标，按下临界阻尼、
-     * 松手弹性回弹，并改用 COUI 按压蒙层（浅色 12% 黑 / 深色 20% 白，response 0.3s）。
+     * 松手弹性回弹；按 COUI 规则，已有按压缩放的控件不再叠加按压蒙层。
      * 此时忽略 [pressSinkAmount] 与 [pressColor]；默认 false，旧调用方保持原 MIUI X 行为。
      */
     couiPress: Boolean = false,
@@ -165,19 +162,17 @@ fun Modifier.tvCardEffect(
         label = "tvCardPressSink",
     )
 
-    // COUI 动态按压：按卡片实际像素尺寸计算缩放目标、按压/回弹弹簧与按压蒙层进度
+    // COUI 动态按压：按卡片实际像素尺寸计算缩放目标与按压/回弹弹簧（不叠按压蒙层）
     var couiSize by remember { mutableStateOf(IntSize.Zero) }
     val latestCouiSize by rememberUpdatedState(couiSize)
     val couiScale = remember { Animatable(1f) }
-    val couiMask = remember { Animatable(0f) }
     val couiDensity = LocalDensity.current.density
     if (couiPress) {
-        LaunchedEffect(pressed, enabled, pressEffect) {
+        LaunchedEffect(pressed, enabled) {
             val target = couiPressTarget(latestCouiSize, couiDensity)
             val candy = target?.candy == true
             if (!enabled) {
                 couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
-                couiMask.animateTo(0f, couiSpringSpec(response = 0.3f))
                 return@LaunchedEffect
             }
             if (pressed) {
@@ -189,11 +184,9 @@ fun Modifier.tvCardEffect(
                         initialVelocity = 0f,
                     )
                 }
-                couiMask.animateTo(if (pressEffect) 1f else 0f, couiSpringSpec(response = 0.3f))
             } else {
                 // 松手带弹性回弹；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
                 couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
-                couiMask.animateTo(0f, couiSpringSpec(response = 0.3f))
             }
         }
     }
@@ -249,42 +242,19 @@ fun Modifier.tvCardEffect(
             onClick = onClick,
             onLongClick = onLongClick,
         )
-        .drawWithCache {
-            // 视频卡 clipContent=false 时蒙层不会被外层 clip 裁掉；按压蒙层单独按卡片 shape 裁剪，
-            // 路径只在尺寸变化时构建，避免按压动画期间每帧重新生成 squircle 路径。
-            val maskClipPath = if (couiPress) {
-                Path().apply {
-                    addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
-                }
-            } else null
-            onDrawWithContent {
-                drawContent()
+        .drawWithContent {
+            drawContent()
 
-                if (couiPress) {
-                    if (pressEffect) {
-                        val maskProgress = couiMask.value
-                        if (maskProgress > 0f) {
-                            val maskColor = if (isDark) Color(0x33FFFFFF) else Color(0x1F000000)
-                            if (maskClipPath != null) {
-                                clipPath(maskClipPath) {
-                                    drawRect(color = maskColor, alpha = maskProgress, size = size)
-                                }
-                            } else {
-                                drawRect(color = maskColor, alpha = maskProgress, size = size)
-                            }
-                        }
-                    }
-                } else if (showHoldOverlay) {
-                    drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
-                }
+            if (!couiPress && showHoldOverlay) {
+                drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
+            }
 
-                if (focused) {
-                    val strokeWidth = 2.dp.toPx()
-                    drawRect(
-                        color = accent.copy(alpha = 0.95f),
-                        style = Stroke(width = strokeWidth),
-                    )
-                }
+            if (focused) {
+                val strokeWidth = 2.dp.toPx()
+                drawRect(
+                    color = accent.copy(alpha = 0.95f),
+                    style = Stroke(width = strokeWidth),
+                )
             }
         }
 }

@@ -548,6 +548,6 @@
     - **播放列表弹窗**：`MusicQueueDialog` 必须常驻组合并把 `queueVisible` 作为 `show` 传入，不能再用 `if (queueVisible)` 条件挂载，否则退出动画来不及执行；进入/退出均由面板自绘 `translationY` 与遮罩 alpha 独立通道控制，DialogLayout 仅作浮层容器（`EnterTransition.None/ExitTransition.None`、关闭宿主默认 dim）；退出位移目标取「面板实测高度 + 导航栏底边距 + 1px」，不能按整屏高度滑出，也不能只算面板高度导致底部露一截；进/出均保留 250ms tween（进入 `CubicBezierEasing(0.3f, 0f, 0.1f, 1f)`，退出 `CubicBezierEasing(0.3f, 0f, 1f, 1f)`）；圆角与边距统一回项目 MIUI X 弹窗规则：`SquircleShape(Spacing.dialogDeviceCorner)` 动态 squircle 32–48dp，面板左右外边距 `Spacing.dialogOutsideMargin`(16dp)，标题与行左右内边距及列表底部留白均用 `Spacing.dialogContentMargin`(16dp)，标题「播放列表」水平居中。
 ### 视频卡片 COUI 动态按压（2026-12-26）
 - `ui/components/VideoCard.kt` 的 `tvCardEffect` 显式开启 `couiPress = true`，替换原 MIUI X 固定缩到 0.96；`tvCardEffect` 默认行为不变，其他调用方不受影响。
-- 规则照 COUI `CouiPressMotion`：按卡片实测面积/宽高比动态算目标（20dp²～150dp² 映射 0.85～0.97，aspect>2 混入 aspectScale），按下临界阻尼 response 0.25s（长条 0.3s），松手 response 0.5s、bounce 0.6（长条 0.5）；按压蒙层浅色 12% 黑 / 深色 20% 白、response 0.3s。不含 COUI 跟手拖拽拉伸形变。
+- 规则照 COUI `CouiPressMotion`：按卡片实测面积/宽高比动态算目标（20dp²～150dp² 映射 0.85～0.97，aspect>2 混入 aspectScale），按下临界阻尼 response 0.25s（长条 0.3s），松手 response 0.5s、bounce 0.6（长条 0.5）；不含 COUI 跟手拖拽拉伸形变。
 - 影响范围：首页与跨站源搜索共用的 `VideoCard`；`CircleVideoCard`、`SearchWideVideoCard` 及其他 `tvCardEffect` 调用保持原样。
-- 按压蒙层在 `clipContent = false` 时不会被外层裁剪，必须按卡片 `shape` 的 outline 单独 `clipPath`（尺寸变化时缓存路径），否则按压时四角会露出直角。
+- 按 COUI 规则，已有按压缩放的卡片不再叠加按压蒙层（`combinedClickable` 的 `indication = null`，不画额外蒙层，避免蒙层延迟/变慢与圆角问题）。
