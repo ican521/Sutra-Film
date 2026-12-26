@@ -1,5 +1,8 @@
 package com.ican.tvplay.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -11,9 +14,11 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -23,12 +28,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import top.yukonga.miuix.kmp.interfaces.HoldDownInteraction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixIndication
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * 全局统一黑色 elevation 阴影（单点收口）：卡片/胶囊/圆钮/底栏共用同一实现。
@@ -91,6 +102,12 @@ fun Modifier.tvCardEffect(
      * 动画参数与 SinkFeedback 默认值一致：spring(0.8f, 600f)、按下立即生效。
      */
     pressSinkAmount: Float = 1f,
+    /**
+     * COUI 风格动态按压：true 时按卡片实际尺寸动态算按压缩放目标，按下临界阻尼、
+     * 松手弹性回弹，并改用 COUI 按压蒙层（浅色 12% 黑 / 深色 20% 白，response 0.3s）。
+     * 此时忽略 [pressSinkAmount] 与 [pressColor]；默认 false，旧调用方保持原 MIUI X 行为。
+     */
+    couiPress: Boolean = false,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
@@ -145,6 +162,42 @@ fun Modifier.tvCardEffect(
         label = "tvCardPressSink",
     )
 
+    // COUI 动态按压：按卡片实际像素尺寸计算缩放目标、按压/回弹弹簧与按压蒙层进度
+    var couiSize by remember { mutableStateOf(IntSize.Zero) }
+    val latestCouiSize by rememberUpdatedState(couiSize)
+    val couiScale = remember { Animatable(1f) }
+    val couiMask = remember { Animatable(0f) }
+    val couiDensity = LocalDensity.current.density
+    if (couiPress) {
+        LaunchedEffect(pressed, enabled, pressEffect) {
+            val target = couiPressTarget(latestCouiSize, couiDensity)
+            val candy = target?.candy == true
+            if (!enabled) {
+                couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
+                couiMask.animateTo(0f, couiSpringSpec(response = 0.3f))
+                return@LaunchedEffect
+            }
+            if (pressed) {
+                if (target != null) {
+                    // COUI 按下从静止开始：速度归零，临界阻尼不超调
+                    couiScale.animateTo(
+                        targetValue = target.scale,
+                        animationSpec = couiSpringSpec(response = if (candy) 0.3f else 0.25f),
+                        initialVelocity = 0f,
+                    )
+                }
+                couiMask.animateTo(if (pressEffect) 1f else 0f, couiSpringSpec(response = 0.3f))
+            } else {
+                // 松手带弹性回弹；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
+                couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
+                couiMask.animateTo(0f, couiSpringSpec(response = 0.3f))
+            }
+        }
+    }
+    val couiScaleActive by remember(couiPress) {
+        derivedStateOf { couiPress && couiScale.value != 1f }
+    }
+
     val accent = MiuixTheme.colorScheme.primary
     val isDark = LocalDarkTheme.current
 
@@ -160,14 +213,16 @@ fun Modifier.tvCardEffect(
     // 未聚焦、也没有冻结、也没在按压下沉时缩放恒为 1f：此时完全不下发 graphicsLayer。
     // 滚动浏览时一屏十几二十张卡各挂一个 RenderNode，每帧都要把子内容记录进该图层，
     // 是纯开销（scale = 1 没有任何视觉作用）。动画期间才挂上，观感与原来一致。
-    val scaleActive = frozenAt != null || animatedScale != 1f || sinkScale != 1f
+    val scaleActive = frozenAt != null || animatedScale != 1f ||
+        (if (couiPress) couiScaleActive else sinkScale != 1f)
 
     return this
         .then(
             if (scaleActive) {
                 // 动画值在 graphicsLayer lambda 内（绘制阶段）读取：缩放动画期间不再每帧触发重组
                 Modifier.graphicsLayer {
-                    val currentScale = (frozenAt ?: animatedScale) * sinkScale
+                    val pressScale = if (couiPress) couiScale.value else sinkScale
+                    val currentScale = (frozenAt ?: animatedScale) * pressScale
                     scaleX = currentScale
                     scaleY = currentScale
                 }
@@ -183,9 +238,10 @@ fun Modifier.tvCardEffect(
             },
         )
         .then(if (clipContent) Modifier.clip(shape) else Modifier)
+        .then(if (couiPress) Modifier.onSizeChanged { couiSize = it } else Modifier)
         .combinedClickable(
             interactionSource = interactionSource,
-            indication = if (pressEffect) pressIndication else null,
+            indication = if (couiPress) null else if (pressEffect) pressIndication else null,
             enabled = enabled,
             onClick = onClick,
             onLongClick = onLongClick,
@@ -193,7 +249,18 @@ fun Modifier.tvCardEffect(
         .drawWithContent {
             drawContent()
 
-            if (showHoldOverlay) {
+            if (couiPress) {
+                if (pressEffect) {
+                    val maskProgress = couiMask.value
+                    if (maskProgress > 0f) {
+                        drawRect(
+                            color = if (isDark) Color(0x33FFFFFF) else Color(0x1F000000),
+                            alpha = maskProgress,
+                            size = size,
+                        )
+                    }
+                }
+            } else if (showHoldOverlay) {
                 drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
             }
 
@@ -205,4 +272,34 @@ fun Modifier.tvCardEffect(
                 )
             }
         }
+}
+
+/** COUI `CouiPressMotion.press(size)` 的动态缩放目标与是否长条（aspect > 2）。 */
+private data class CouiPressTarget(val scale: Float, val candy: Boolean)
+
+private val CouiAreaInterpolator = CubicBezierEasing(0f, 0f, 0f, 1f)
+
+private fun couiPressTarget(size: IntSize, density: Float): CouiPressTarget? {
+    if (size.width <= 0 || size.height <= 0 || density <= 0f) return null
+    val width = size.width.toFloat()
+    val height = size.height.toFloat()
+    val minArea = 20f * density * 20f * density
+    val maxArea = 150f * density * 150f * density
+    val areaProgress = ((width * height - minArea) / (maxArea - minArea)).coerceIn(0f, 1f)
+    val areaScale = 0.85f + 0.12f * CouiAreaInterpolator.transform(areaProgress)
+    val aspect = max(width, height) / min(width, height)
+    val candy = aspect > 2f
+    val aspectScale = 0.85f + 0.15f * CouiAreaInterpolator.transform(((aspect - 2f) / 13f).coerceIn(0f, 1f))
+    val target = (if (candy) (areaScale + aspectScale) * 0.5f else areaScale).coerceIn(0.4f, 1f)
+    return CouiPressTarget(target, candy)
+}
+
+/** COUI 弹簧换算：stiffness = (2π / response)^2，dampingRatio = 1 - bounce。 */
+private fun couiSpringSpec(response: Float, bounce: Float = 0f): AnimationSpec<Float> {
+    val omega = 2.0 * PI / response
+    return spring(
+        dampingRatio = (1f - bounce).coerceIn(0f, 1f),
+        stiffness = (omega * omega).toFloat(),
+        visibilityThreshold = 0.0001f,
+    )
 }

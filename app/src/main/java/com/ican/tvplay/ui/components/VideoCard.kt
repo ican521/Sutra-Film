@@ -44,7 +44,6 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.pow
 import coil3.compose.AsyncImage
 import com.ican.tvplay.data.model.Video
-import com.ican.tvplay.ui.theme.LightOnSurface
 import com.ican.tvplay.ui.theme.PosterCaptionText
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
@@ -66,10 +65,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * squircleSurface（内部 GraphicsLayer + SDF shader 遮罩）更贵，实测从 130fps 掉到 100fps。
  *
  * 交互：全部走 [tvCardEffect] 的「按需图层」——
- * - 按压下沉（整卡缩到 0.96，spring(0.8f, 600f)，立即下沉）：`pressSinkAmount`，
- *   与原 `pressable + SinkFeedback` 同参数、同观感，但静止时不挂图层
- *   （`pressable` 是 `placeWithLayer`，会给每张卡常驻一个 RenderNode）。
- * - 焦点放大/发光描边 + MiuixIndication 按压蒙层（无水波纹）+ 遥控器点击。
+ * - COUI 动态按压：按整卡实际宽高动态计算缩放目标，按下临界阻尼（response 0.25s，长条 0.3s），
+ *   松手弹性回弹（response 0.5s）；按压蒙层按 COUI 规则（浅色 12% 黑 / 深色 20% 白）。
+ *   动画只在按压/聚焦期间挂 graphicsLayer，静止时不常驻 RenderNode。
+ * - 焦点放大/发光描边 + 遥控器点击。
 
  *
  * @param width 固定宽度；传 null 不限宽（跨站源搜索结果网格内撑满单元格）
@@ -122,14 +121,13 @@ fun VideoCard(
                 // 不铺投影：轮廓靠页面底色（#EDEDED）与纯白卡片的亮度反差撑出来，
                 // 按压下沉时也不会出现投影原位残留的一圈灰
                 // 按压蒙层固定浅色模式同款浅黑(#15161D)：深色模式不再出现浅白按压块，两套模式完全一致
-                // 按压下沉（缩到 0.96）与聚焦放大共用 tvCardEffect 的按需图层：
+                // COUI 动态按压缩放 + COUI 按压蒙层；聚焦放大共用 tvCardEffect 的按需图层：
                 // 不再用 pressable(SinkFeedback)——它走 placeWithLayer，会给每张卡常驻一个 RenderNode
                 .tvCardEffect(
                     onClick = onClick,
                     shape = shape,
                     glow = false,
-                    pressColor = LightOnSurface,
-                    pressSinkAmount = 0.96f,
+                    couiPress = true,
                     // 外层 Card 的 squircleSurface 已按同一圆角裁剪内容，这层 clip 是重复裁剪。
                     // 而 SquircleShape 是 Outline.Generic（贝塞尔路径），HWUI 对路径裁剪没有快速
                     // 抗锯齿通道，只能 saveLayer + mask 合成：滚动时每张可见卡每帧重做一次整卡
