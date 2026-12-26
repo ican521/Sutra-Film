@@ -1,6 +1,7 @@
 package com.ican.tvplay.ui.coui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
@@ -62,6 +64,7 @@ fun CouiArrowRow(
     title: String,
     summary: String? = null,
     enabled: Boolean = true,
+    trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Item(
@@ -69,7 +72,12 @@ fun CouiArrowRow(
         summary = summary?.let { text ->
             { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
         },
-        trailing = { ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant) },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                trailing?.invoke()
+                ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
+            }
+        },
         onClick = onClick,
         enabled = enabled,
     )
@@ -218,6 +226,73 @@ fun CouiSliderRow(
     }
 }
 
+/**
+ * 排序行：右侧一对上/下箭头按钮。
+ * 用箭头而不是胶囊按钮：COUI 按钮最小高度 44dp，两个并排会把 48dp 行撑高、还会挤掉标题。
+ */
+@Composable
+fun CouiReorderRow(
+    title: String,
+    summary: String? = null,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+) {
+    Item(
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+        summary = summary?.let { text ->
+            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
+        },
+        trailing = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChevronButton(
+                    direction = ChevronDirection.Top,
+                    enabled = canMoveUp,
+                    onClick = onMoveUp,
+                )
+                ChevronButton(
+                    direction = ChevronDirection.Bottom,
+                    enabled = canMoveDown,
+                    onClick = onMoveDown,
+                )
+            }
+        },
+    )
+}
+
+/** 行尾文字操作（如「重置」）：用强调色小字，避免胶囊按钮撑高行。 */
+@Composable
+fun CouiTextActionRow(
+    title: String,
+    summary: String? = null,
+    actionText: String,
+    enabled: Boolean = true,
+    onAction: () -> Unit,
+) {
+    val actionColor = if (enabled) {
+        CouiTheme.colorScheme.accent
+    } else {
+        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Item(
+        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+        summary = summary?.let { text ->
+            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
+        },
+        trailing = {
+            Box(
+                modifier = Modifier
+                    .clickable(enabled = enabled, role = Role.Button, onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                CouiText(text = actionText, kind = CouiTextKind.ItemValue, color = actionColor)
+            }
+        },
+    )
+}
+
 /** 只读信息行：左侧标题、右侧一行值，不可点击。 */
 @Composable
 fun CouiInfoRow(title: String, value: String) {
@@ -233,7 +308,29 @@ fun CouiInfoRow(title: String, value: String) {
     )
 }
 
-private enum class ChevronDirection { End, Bottom }
+private enum class ChevronDirection { End, Bottom, Top }
+
+/** 行尾箭头按钮：32dp 触控区，禁用态降不透明度，不做按压缩放（与 COUI 小图标一致）。 */
+@Composable
+private fun ChevronButton(
+    direction: ChevronDirection,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val color = if (enabled) {
+        CouiTheme.colorScheme.accent
+    } else {
+        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+    }
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        ChevronIcon(direction = direction, color = color)
+    }
+}
 /** 自绘小箭头：COUI 行尾统一用细描边 V 形，不额外引入图标依赖。 */
 @Composable
 private fun ChevronIcon(
@@ -256,6 +353,11 @@ private fun ChevronIcon(
                     moveTo(w * 0.18f, h * 0.34f)
                     lineTo(w * 0.5f, h * 0.68f)
                     lineTo(w * 0.82f, h * 0.34f)
+                }
+                ChevronDirection.Top -> {
+                    moveTo(w * 0.18f, h * 0.66f)
+                    lineTo(w * 0.5f, h * 0.32f)
+                    lineTo(w * 0.82f, h * 0.66f)
                 }
             }
         }

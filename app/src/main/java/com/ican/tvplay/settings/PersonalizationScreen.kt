@@ -41,18 +41,19 @@ import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.defaultPosterColumns
+import com.ican.tvplay.ui.coui.CouiArrowRow
+import com.ican.tvplay.ui.coui.CouiDropdownRow
+import com.ican.tvplay.ui.coui.CouiReorderRow
+import com.ican.tvplay.ui.coui.CouiSettingsDivider
+import com.ican.tvplay.ui.coui.CouiSettingsGroup
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.CouiSwitchRow
+import com.ican.tvplay.ui.coui.CouiTextActionRow
+import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.components.MiuixBackButton
-import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.theme.Spacing
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.Text as MiuixText
-import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 模糊 / 液态玻璃依赖 miuix-blur 的 RuntimeShader（Android 13 起） */
@@ -117,24 +118,24 @@ fun PersonalizationScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
+        // 内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距）
+        CouiSettingsTheme {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .barBackdropLayer(),
             contentPadding = PaddingValues(
-                start = horizontal,
-                end = horizontal,
                 top = innerPadding.calculateTopPadding(),
                 bottom = Spacing.contentBottomInset,
             ),
-            verticalArrangement = Arrangement.spacedBy(Spacing.sectionSpacing),
+            verticalArrangement = Arrangement.Top,
         ) {
             // ① 主题色单列一张卡、置顶：改动频率最高的一项，先给位置
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    ArrowPreference(
+                CouiSettingsGroup {
+                    CouiArrowRow(
                         title = "主题色",
-                        endActions = {
+                        trailing = {
                             Box(
                                 modifier = Modifier
                                     .padding(end = Spacing.colorDotEndGap)
@@ -155,8 +156,8 @@ fun PersonalizationScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
+                CouiSettingsGroup {
+                    CouiSwitchRow(
                         title = "顶栏与底栏模糊",
                         summary = if (blurSupported) {
                             "顶栏和底栏背景做毛玻璃，内容滚动时透出模糊底色"
@@ -167,7 +168,8 @@ fun PersonalizationScreen(
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setBlurEnabled(it) },
                     )
-                    SwitchPreference(
+                    CouiSettingsDivider()
+                    CouiSwitchRow(
                         title = "液态玻璃",
                         summary = if (blurSupported) {
                             "只作用于底栏：胶囊折射背后内容、带边缘高光与色散。开启后底栏优先走玻璃，不再显示毛玻璃"
@@ -182,8 +184,8 @@ fun PersonalizationScreen(
             }
 
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    SwitchPreference(
+                CouiSettingsGroup {
+                    CouiSwitchRow(
                         title = "历史按钮移到底栏",
                         summary = if (mergeRecords) {
                             "与「合并收藏与历史」互斥，先关掉它才能打开"
@@ -194,7 +196,8 @@ fun PersonalizationScreen(
                         enabled = !mergeRecords,
                         onCheckedChange = { viewModel.setBottomBarHistory(it) },
                     )
-                    SwitchPreference(
+                    CouiSettingsDivider()
+                    CouiSwitchRow(
                         title = "合并收藏与历史",
                         summary = if (bottomBarHistory) {
                             "与「历史按钮移到底栏」互斥，先关掉它才能打开"
@@ -210,7 +213,7 @@ fun PersonalizationScreen(
 
             // ④ 首页/收藏/历史三处共用的卡片列数（从设置页搬过来，取值与默认档算法原样不动）
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                CouiSettingsGroup {
                     val conf = LocalConfiguration.current
                     val isLandscape = conf.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val widthLand = if (isLandscape) conf.screenWidthDp else conf.screenHeightDp
@@ -224,7 +227,7 @@ fun PersonalizationScreen(
                     val wideLandItems = columnOptions(defaultWideLand, wideColumnsLand)
                     val widePortItems = columnOptions(defaultWidePort, wideColumnsPort)
 
-                    OverlayDropdownPreference(
+                    CouiDropdownRow(
                         title = "普通卡片列数（横屏）",
                         items = posterLandItems,
                         selectedIndex = posterLandItems
@@ -235,7 +238,8 @@ fun PersonalizationScreen(
                             )
                         },
                     )
-                    OverlayDropdownPreference(
+                    CouiSettingsDivider()
+                    CouiDropdownRow(
                         title = "普通卡片列数（竖屏）",
                         items = posterPortItems,
                         selectedIndex = posterPortItems
@@ -246,7 +250,8 @@ fun PersonalizationScreen(
                             )
                         },
                     )
-                    OverlayDropdownPreference(
+                    CouiSettingsDivider()
+                    CouiDropdownRow(
                         title = "宽卡列数（横屏）",
                         items = wideLandItems,
                         selectedIndex = wideLandItems
@@ -257,7 +262,8 @@ fun PersonalizationScreen(
                             )
                         },
                     )
-                    OverlayDropdownPreference(
+                    CouiSettingsDivider()
+                    CouiDropdownRow(
                         title = "宽卡列数（竖屏）",
                         items = widePortItems,
                         selectedIndex = widePortItems
@@ -273,76 +279,53 @@ fun PersonalizationScreen(
 
             // ⑤ 豆瓣内容显示顺序：首页五块片单与「豆瓣（内置）」站源顶部 Tab 共用这一份顺序
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
+                CouiSettingsGroup {
                     doubanShelfOrder.forEachIndexed { index, key ->
-                        BasicComponent(
+                        CouiReorderRow(
                             title = "${index + 1}. ${DoubanChannels.titleOf(key)}",
                             summary = if (index == 0) {
                                 "首页片单与「豆瓣（内置）」站源顶部 Tab 同步按此顺序显示"
                             } else {
                                 null
                             },
-                            endActions = {
-                                TextButton(
-                                    text = "上移",
-                                    enabled = index > 0,
-                                    minWidth = 44.dp,
-                                    minHeight = 32.dp,
-                                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    onClick = {
-                                        val next = doubanShelfOrder.toMutableList()
-                                        next.removeAt(index)
-                                        next.add(index - 1, key)
-                                        viewModel.setDoubanShelfOrder(next)
-                                    },
-                                )
-                                // 两个按钮并排：沿用全局「并排按钮间距」，否则两个胶囊会贴在一起
-                                Spacer(Modifier.width(Spacing.dialogButtonGap))
-                                TextButton(
-                                    text = "下移",
-                                    enabled = index < doubanShelfOrder.size - 1,
-                                    minWidth = 44.dp,
-                                    minHeight = 32.dp,
-                                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                    onClick = {
-                                        val next = doubanShelfOrder.toMutableList()
-                                        next.removeAt(index)
-                                        next.add(index + 1, key)
-                                        viewModel.setDoubanShelfOrder(next)
-                                    },
-                                )
+                            canMoveUp = index > 0,
+                            canMoveDown = index < doubanShelfOrder.size - 1,
+                            onMoveUp = {
+                                val next = doubanShelfOrder.toMutableList()
+                                next.removeAt(index)
+                                next.add(index - 1, key)
+                                viewModel.setDoubanShelfOrder(next)
+                            },
+                            onMoveDown = {
+                                val next = doubanShelfOrder.toMutableList()
+                                next.removeAt(index)
+                                next.add(index + 1, key)
+                                viewModel.setDoubanShelfOrder(next)
                             },
                         )
+                        CouiSettingsDivider()
                     }
                     // 恢复默认顺序：动漫 → 电影 → 剧集 → 综艺 → 纪录片（DoubanChannels.DEFAULT_ORDER）
                     val isDefaultOrder = doubanShelfOrder == DoubanChannels.normalizeOrder(DoubanChannels.DEFAULT_ORDER)
-                    BasicComponent(
+                    CouiTextActionRow(
                         title = "恢复默认顺序",
                         summary = DoubanChannels.DEFAULT_ORDER.joinToString(" → ") { DoubanChannels.titleOf(it) },
-                        endActions = {
-                            TextButton(
-                                text = "重置",
-                                enabled = !isDefaultOrder,
-                                minWidth = 44.dp,
-                                minHeight = 32.dp,
-                                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                                onClick = {
-                                    viewModel.setDoubanShelfOrder(DoubanChannels.DEFAULT_ORDER)
-                                },
-                            )
+                        actionText = "重置",
+                        enabled = !isDefaultOrder,
+                        onAction = {
+                            viewModel.setDoubanShelfOrder(DoubanChannels.DEFAULT_ORDER)
                         },
                     )
                 }
             }
 
             item {
-                MiuixText(
-                    text = "模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。",
-                    modifier = Modifier.padding(horizontal = 2.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                )
+                CouiSettingsGroup(
+                    footer = "模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。",
+                ) {
+                }
             }
+        }
         }
     }
 }
