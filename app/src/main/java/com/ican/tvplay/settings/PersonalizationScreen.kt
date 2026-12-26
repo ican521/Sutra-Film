@@ -136,6 +136,7 @@ fun PersonalizationScreen(
                 CouiSettingsGroup {
                     CouiArrowRow(
                         title = "主题色",
+                        holdMaskOnNav = true,
                         trailing = {
                             Box(
                                 modifier = Modifier

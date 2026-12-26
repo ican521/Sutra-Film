@@ -229,6 +229,7 @@ fun SettingsScreen(
                 CouiArrowRow(
                     title = "个性化定制",
                     summary = "主题色、模糊与液态玻璃、底栏入口、卡片列数",
+                    holdMaskOnNav = true,
                     onClick = onPersonalizationClick,
                 )
                 CouiSettingsDivider()
@@ -295,6 +296,7 @@ fun SettingsScreen(
                 CouiArrowRow(
                     title = "播放设置",
                     summary = "渲染、后台播放、预加载与缓存",
+                    holdMaskOnNav = true,
                     onClick = onPlaybackSettingsClick,
                 )
             }

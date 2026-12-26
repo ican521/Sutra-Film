@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +45,9 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
 /** 设置类页面统一主题作用域：与全 App 的深色开关对齐，只用 COUI 原生预设配色。 */
 @Composable
@@ -82,29 +87,109 @@ fun CouiSettingsNote(text: String) {
     )
 }
 
-/** 纯跳转型行：标题 + 可选副标题 + 右侧箭头。 */
+/**
+ * 纯跳转型行：标题 + 可选副标题 + 右侧箭头。
+ *
+ * [holdMaskOnNav] 用于「点击后 push 到下一页」的行：抬手后蒙层不再立即退去，
+ * 而是保持到页面过渡动画（新页从右往左覆盖）结束、旧页退场后才自然淡掉。
+ * 弹窗 / Toast / 外链类行保持 false，沿用 COUI [Item] 原样。
+ */
 @Composable
 fun CouiArrowRow(
     title: String,
     summary: String? = null,
     enabled: Boolean = true,
+    holdMaskOnNav: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    Item(
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-        summary = summary?.let { text ->
-            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-        },
-        trailing = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                trailing?.invoke()
-                ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        onClick = onClick,
-        enabled = enabled,
+    if (!holdMaskOnNav) {
+        Item(
+            title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
+            summary = summary?.let { text ->
+                { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
+            },
+            trailing = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailing?.invoke()
+                    ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
+                }
+            },
+            onClick = onClick,
+            enabled = enabled,
+        )
+        return
+    }
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val navScope = LocalNavTransitionScope.current
+    var holdMask by remember { mutableStateOf(false) }
+    // 按压与跳转过渡共用同一份蒙层进度：点击后锁住，过渡动画跑完才释放
+    val maskProgress by animateFloatAsState(
+        targetValue = if (enabled && (pressed || holdMask)) 1f else 0f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f),
+        label = "couiNavRowMask",
     )
+    val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
+
+    LaunchedEffect(holdMask) {
+        if (!holdMask) return@LaunchedEffect
+        // 等导航启动（最多 600ms，未启动说明没真正跳页，直接释放）
+        val started = withTimeoutOrNull(600) {
+            snapshotFlow { navScope.isRunning }.first { it }
+        }
+        if (started == null) {
+            holdMask = false
+            return@LaunchedEffect
+        }
+        // 过渡动画结束（isRunning 回落到静止）后才释放，旧页此时已被盖住，淡出不可见
+        snapshotFlow { navScope.isRunning }.first { !it }
+        holdMask = false
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
+            .drawBehind {
+                if (maskProgress > 0f) {
+                    drawRect(pressTint.copy(alpha = pressTint.alpha * maskProgress))
+                }
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+            ) {
+                holdMask = true
+                onClick()
+            }
+            .padding(
+                horizontal = CouiPageDefaults.rowPadding,
+                vertical = CouiPageDefaults.contentPadding,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(CouiPageDefaults.summarySpacing),
+        ) {
+            CouiText(text = title, kind = CouiTextKind.ItemTitle)
+            summary?.let { text ->
+                CouiText(
+                    text = text,
+                    kind = CouiTextKind.ItemSummary,
+                    color = CouiTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            trailing?.invoke()
+            ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
+        }
+    }
 }
 
 /** 开关行：整行可点，开关本身只做展示（拖拽关闭，避免点击与拖拽互相抢事件）。 */
