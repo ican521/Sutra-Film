@@ -241,6 +241,9 @@ fun SettingsScreen(
                         ThemeMode.LIGHT -> 1
                         ThemeMode.DARK -> 2
                     },
+                    // 等菜单收缩动画（COUI 收起弹簧 response≈0.21–0.26s）结束再切全局主题，
+                    // 避免菜单还在收缩时整 App 同帧重组掉帧
+                    applyDelayMs = 250L,
                     onSelectedIndexChange = { index ->
                         viewModel.setThemeMode(
                             when (index) {
