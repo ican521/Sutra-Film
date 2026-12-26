@@ -1,6 +1,10 @@
 package com.ican.tvplay.ui.coui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -150,6 +154,13 @@ fun CouiDropdownRow(
     }
     val interaction = remember { MutableInteractionSource() }
     val dark = CouiTheme.isDark
+    // 菜单展开期间保持按压同款蒙层（不用 hoverLocked，悬停色更浅，抬手后会变淡一下）
+    val lockAlpha by animateFloatAsState(
+        targetValue = if (expanded && actualEnabled) 1f else 0f,
+        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
+        label = "couiDropdownRowLockMask",
+    )
+    val pressTint = Color(if (dark) 0x33FFFFFF else 0x1F000000)
 
     Box(modifier = Modifier.couiMenuAnchor(anchor)) {
         Row(
@@ -161,8 +172,12 @@ fun CouiDropdownRow(
                     interactionSource = interaction,
                     enabled = actualEnabled,
                     list = true,
-                    hoverLocked = expanded,
                 )
+                .drawBehind {
+                    if (lockAlpha > 0f) {
+                        drawRect(pressTint.copy(alpha = pressTint.alpha * lockAlpha))
+                    }
+                }
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
