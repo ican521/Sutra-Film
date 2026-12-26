@@ -14,8 +14,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -32,14 +38,18 @@ private const val HOVER_ALPHA = 0.06f
 /**
  * COUI 规则按压蒙层，替代 miuix 默认 [top.yukonga.miuix.kmp.utils.MiuixIndication] 用于设置类卡片行。
  *
- * 与 miuix 原实现的差异（对齐 COUI）：
- * - 颜色沿用 miuix 原值：都以 `MiuixTheme.colorScheme.onBackground` 为基色，按压叠 10%、hover 叠 6%，
- *   不做 COUI 的 12% 黑 / 20% 白分色（深色主题下由 onBackground 自动变亮色系）。
- * - 弹簧：`response = 0.3s`、bounce = 0（临界阻尼），即刚度 `(2π/0.3)²`；原 miuix 为进入 0.2s / 退出 0.35s bounce 0.05。
- * - 短按 / 取消（滚动抢走手势等）：先在最低进度 70% 处推进停一下再退场，原 miuix 直接按退出弹簧渐隐。
- * - 蒙层画在内容下层，不压暗标题、副标题与开关本身（原 miuix 画在内容之上）。
- * - 圆角不单独裁剪：设置类卡片行的宿主
- *   [top.yukonga.miuix.kmp.basic.Card] 已用 squircle mask 裁剪内容，蒙层随之被切角。
+ * 按压状态**由原始指针驱动**（与 COUI `CouiListPressMask` 同构），不再以 `PressInteraction` 为准：
+ * - `PointerEventPass.Initial` 收到按下立刻启动蒙层，长按期间保持不动，不会被交互事件重派发打断而闪烁；
+ * - `PointerEventPass.Final` 里检测抬手、被滚动手势消费的位移、移出控件矩形，任一条件即收尾；
+ * - `onCancelPointerInput`（手势被抢走）同样收尾；
+ * - `PressInteraction` 只作为键盘 / 无障碍点击的兜底（触摸时原始指针优先，交互事件翻动不影响蒙层）。
+ *
+ * 其余对齐 COUI：
+ * - 颜色沿用 miuix 原值：基色 `MiuixTheme.colorScheme.onBackground`，按压叠 10%、hover 叠 6%。
+ * - 弹簧 `response = 0.3s`、bounce = 0（临界阻尼，刚度 `(2π/0.3)²`），解析解逐帧推进，运行中改目标保留速度。
+ * - 短按 / 取消：先在最低进度 70% 处推进停一下再退场。
+ * - 蒙层画在内容下层，不压暗标题、副标题与开关本身。
+ * - 圆角不单独裁剪：宿主 [top.yukonga.miuix.kmp.basic.Card] 已用 squircle mask 裁剪内容，蒙层随之被切角。
  *
  * 只做按压 / 悬停蒙层，不改变尺寸（不做按压缩放）。
  */
@@ -83,15 +93,25 @@ private class CouiPreferenceIndicationNode(
     private val interactionSource: InteractionSource,
     private val pressColor: Color,
     private val hoverColor: Color,
-) : Modifier.Node(), DrawModifierNode {
+) : Modifier.Node(), DrawModifierNode, PointerInputModifierNode {
 
     private val pressChannel = CouiSpringChannel()
     private val hoverChannel = CouiSpringChannel()
 
-    private var pressed = false
+    /** 原始指针按住中（含长按），长按期间不因交互事件变化而重启动画 */
+    private var touched = false
+    private var activePointerId: PointerId? = null
+
+    /** 键盘 / 无障碍点击兜底用 */
+    private var semanticPressed = false
+    private var awaitingSemanticRelease = false
+
     private var hovered = false
 
-    /** 已抬手但按压进度还没走够最低进度：先继续推进，越过阈值后再退场。 */
+    /** 是否处于「按下 / 保持」态（原始指针或语义按压任一为真） */
+    private var active = false
+
+    /** 已抬手但按压进度还没到最低进度：先继续推进，越过阈值后再退场。 */
     private var pendingRelease = false
 
     private var frameJob: Job? = null
@@ -101,8 +121,8 @@ private class CouiPreferenceIndicationNode(
         coroutineScope.launch {
             interactionSource.interactions.collect { interaction ->
                 when (interaction) {
-                    is PressInteraction.Press -> updatePressed(true)
-                    is PressInteraction.Release, is PressInteraction.Cancel -> updatePressed(false)
+                    is PressInteraction.Press -> updateSemanticPressed(true)
+                    is PressInteraction.Release, is PressInteraction.Cancel -> updateSemanticPressed(false)
                     is HoverInteraction.Enter -> {
                         hovered = true
                         startFrames()
@@ -124,15 +144,79 @@ private class CouiPreferenceIndicationNode(
         hoverChannel.reset()
     }
 
-    private fun updatePressed(value: Boolean) {
-        if (pressed == value) return
-        pressed = value
-        pendingRelease = !value && pressChannel.value <= MIN_PRESS_PROGRESS
+    // ---- 原始指针（COUI CouiListPressMask 同构） ----
+
+    override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
+        when (pass) {
+            PointerEventPass.Initial -> {
+                if (!touched) {
+                    val down = pointerEvent.changes.firstOrNull { it.changedToDownIgnoreConsumed() }
+                    if (down != null) {
+                        activePointerId = down.id
+                        touch(true)
+                    }
+                }
+            }
+            PointerEventPass.Final -> {
+                if (!touched) return
+                val change = pointerEvent.changes.firstOrNull { it.id == activePointerId }
+                if (change == null) {
+                    touch(false)
+                    return
+                }
+                val moved = change.position != change.previousPosition
+                // 滑动列表抢走手势（位移被消费）、抬手、移出控件矩形，任一条件即收尾
+                val consumedMove = change.pressed && change.isConsumed && moved
+                val outside = !inBounds(change.position.x, change.position.y, bounds)
+                if (!change.pressed || consumedMove || outside) touch(false)
+            }
+            else -> Unit
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        touch(false)
+    }
+
+    override fun interceptOutOfBoundsChildEvents(): Boolean = false
+
+    override fun sharePointerInputWithSiblings(): Boolean = false
+
+    private fun inBounds(x: Float, y: Float, bounds: IntSize): Boolean =
+        x >= 0f && y >= 0f && x < bounds.width && y < bounds.height
+
+    private fun touch(value: Boolean) {
+        if (touched == value) return
+        touched = value
+        if (!value) activePointerId = null
+        // 抬手后等语义按压的 Release，别让残留的 Press 把蒙层又顶起来
+        awaitingSemanticRelease = !value
+        updateActive()
+    }
+
+    private fun updateSemanticPressed(value: Boolean) {
+        if (!value) awaitingSemanticRelease = false
+        semanticPressed = value && !awaitingSemanticRelease
+        updateActive()
+    }
+
+    private fun updateActive() {
+        val next = touched || (semanticPressed && !awaitingSemanticRelease)
+        if (active == next) return
+        active = next
+        if (next) {
+            pendingRelease = false
+        } else {
+            // 短按 / 取消：不足最低进度时先推进到阈值再退场
+            pendingRelease = pressChannel.value <= MIN_PRESS_PROGRESS
+        }
         startFrames()
     }
 
+    // ---- 弹簧逐帧推进 ----
+
     private fun pressTarget(): Float {
-        if (pressed) return 1f
+        if (active) return 1f
         if (pendingRelease) {
             if (pressChannel.value <= MIN_PRESS_PROGRESS) return 1f
             pendingRelease = false
@@ -150,7 +234,8 @@ private class CouiPreferenceIndicationNode(
                     val dt = if (lastFrameNanos == 0L) {
                         FIRST_FRAME_SECONDS
                     } else {
-                        ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(MIN_FRAME_SECONDS, MAX_FRAME_SECONDS)
+                        ((now - lastFrameNanos) / 1_000_000_000f)
+                            .coerceIn(MIN_FRAME_SECONDS, MAX_FRAME_SECONDS)
                     }
                     lastFrameNanos = now
                     val pressResting = pressChannel.step(pressTarget(), OMEGA, dt)

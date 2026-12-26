@@ -552,7 +552,8 @@
 - 按 COUI 规则，有按压缩放的控件不再叠加按压蒙层：已移除 `MiuixIndication`、旧固定 `pressSinkAmount`/`pressColor` 参数和所有外层 `pressable + SinkFeedback`（收藏/历史海报、站源胶囊、首页菜单/历史圆钮），避免双重缩放。
 - 影响范围：全 App `tvCardEffect` 调用（首页/搜索/收藏历史/更新页/设置/播放器/音乐页等）；`pressEffect=false` 的选集、线路、清晰度、锁屏及更新弹窗卡片仍保持无按压缩放。
 ### 设置类卡片行 COUI 按压蒙层（2026-12-26）
-- 新增 `ui/components/CouiPreferenceIndication.kt`：COUI 规则按压蒙层，替代 miuix 默认 `MiuixIndication`。**颜色沿用 miuix 原值**：基色 `MiuixTheme.colorScheme.onBackground`，按压叠 10%、hover 叠 6%（不用 COUI 的 12% 黑 / 20% 白，深色主题靠 onBackground 自动转亮色）；弹簧 `response = 0.3s`、bounce 0（临界阻尼，刚度 `(2π/0.3)²`），用解析解逐帧推进并保留重定向速度；短按/取消（滚动抢手势）先在最低进度 70% 处推进再退场；蒙层画在内容下层，不压暗文字与开关。**不加按压缩放。**
+- 新增 `ui/components/CouiPreferenceIndication.kt`：COUI 规则按压蒙层，替代 miuix 默认 `MiuixIndication`。**按压状态由原始指针驱动**（与 COUI `CouiListPressMask` 同构）：`PointerEventPass.Initial` 收到按下立即启动，长按期间保持不动、不被 `PressInteraction` 重派发打断；`Final` 里检测抬手 / 被滚动消费的位移 / 移出控件矩形，`onCancelPointerInput` 也收尾；`PressInteraction` 仅作键盘与无障碍点击兜底。**颜色沿用 miuix 原值**：基色 `MiuixTheme.colorScheme.onBackground`，按压叠 10%、hover 叠 6%（不用 COUI 的 12% 黑 / 20% 白，深色主题靠 onBackground 自动转亮色）；弹簧 `response = 0.3s`、bounce 0（临界阻尼，刚度 `(2π/0.3)²`），用解析解逐帧推进并保留重定向速度；短按/取消先在最低进度 70% 处推进再退场；蒙层画在内容下层，不压暗文字与开关。**不加按压缩放。**
+- 蒙层透明度只能设在颜色自身 alpha 上：`DrawScope.drawRect(color, alpha)` 的 `alpha` 会和颜色 alpha 再相乘，两处都设会导致实际只有 1%（踩过，颜色过淡）。
 - 注入方式：只在设置类页面根作用域用 `ProvideCouiPreferenceIndication { }` 局部替换 `LocalIndication`（AppRoot 的 settings / personalization / playbackSettings / updates / updateSchedule 五个 entry + 收藏页 `UpdatesEntry`），**不做全局替换**，不影响自带 ripple 的组件与 `tvCardEffect` 卡片。
 - 圆角不单独裁剪：宿主 miuix `Card` 已用 squircle mask 裁剪内容，蒙层随之切角；后续新增加食 `LocalIndication` 的卡片行应同样放在 Card 内，不要自己再叠裁剪层。
 - 明确不改（仅蒙层无缩放的其它位置，保持原样）：播放器字幕设置「重置」胶囊、首页站源小图标、片单「更多 ›」、普通 `TextButton`/`IconButton`、miuix 确认弹窗按钮。
