@@ -48,8 +48,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
-import top.yukonga.miuix.kmp.utils.pressable
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.player.core.PlaySpec
 import com.ican.tvplay.player.core.Players
@@ -352,19 +350,12 @@ private fun SiteSourceChip(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            // pressable 在外层：按压缩放跟随 Sink 动画（与右侧视频卡片同序）；
-            // 站源列表自带选中态，蒙层关闭（pressEffect=false），选中色即状态反馈
-            .pressable(
-                interactionSource = null,
-                indication = SinkFeedback(),
-                delay = null,
-            )
+            // COUI 动态按压缩放统一由 tvCardEffect 提供
             .tvCardEffect(
                 onClick = onClick,
                 shape = shape,
                 focusedScale = 1.05f,
                 glow = false,
-                pressEffect = false,
             )
             .background(bg, shape)
             .height(Spacing.chipHeight)

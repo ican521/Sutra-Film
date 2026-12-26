@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.components.tvCardEffect
-import com.ican.tvplay.ui.theme.LightOnSurface
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
 import top.yukonga.miuix.kmp.basic.Card
@@ -54,7 +53,6 @@ fun SearchWideVideoCard(
                 onClick = onClick,
                 shape = SquircleShape(corner),
                 glow = false,
-                pressColor = LightOnSurface,
             ),
         cornerRadius = corner,
         insideMargin = PaddingValues(0.dp),

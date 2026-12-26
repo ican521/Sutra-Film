@@ -546,8 +546,8 @@
     - **切歌过渡（2026-12-25）**：同一音乐视频内切上一首/下一首/自动下一首/列表选曲时，`PlayerScreen` 用 `musicSessionVideoId` 保持 `musicMode` 为真（`pendingMusicEntry` 在会话内不触发），页面不卸载、不出现整屏转圈；控件层（进度条、播放键、底栏胶囊、爱心、返回）常驻不动。**标题固定**（切歌不变，只做首次进入时的渐显）；**切歌时副标题、歌词与空占位一律无动画直接切换**（`trackKey != 首次 initialTrackKey` 时 `snapTo(1f)`）；**海报例外，保留覆盖效果**（原因：大图直接无动画切换会闪一下、过渡不自然；文字直接替换不会不自然）：`MusicCover` 双层（旧封面 `prevArtworkModel` 铺下层不动，新封面加载完成后 `incomingAlpha` 从 0 渐显 200ms 覆盖，盖满再撤旧层；封面未变不动）。首次进入/首次加载仍保留 200ms 渐显。底部胶囊按钮底色渐变 250→`MUSIC_CONTENT_FADE_MS`（200ms）。音乐页爱心按钮 `MusicFavoriteButton` 的 `beat`/`heartScale` 不能以 `collected` 作 remember 键（否则点击后父层回写 collected 会把回弹与粒子状态重置掉，导致无动效），改为 `remember {}` + `LaunchedEffect(resetKey)` 在换歌（`trackKey`）时重置。切歌解析开始不再清空 `lyricUrl`，改由解析完成后 `lyricLoadNonce++` 触发歌词重载，避免中途闪「暂无歌词」。
     - **动画时长**：小窗↔全屏缩放 `LAND_ZOOM_DURATION_MS` 150→200ms（横竖屏共用）；双击判定 `DOUBLE_TAP_TIMEOUT_MS` 仍为 150ms，仅订正过时注释。
     - **播放列表弹窗**：`MusicQueueDialog` 必须常驻组合并把 `queueVisible` 作为 `show` 传入，不能再用 `if (queueVisible)` 条件挂载，否则退出动画来不及执行；进入/退出均由面板自绘 `translationY` 与遮罩 alpha 独立通道控制，DialogLayout 仅作浮层容器（`EnterTransition.None/ExitTransition.None`、关闭宿主默认 dim）；退出位移目标取「面板实测高度 + 导航栏底边距 + 1px」，不能按整屏高度滑出，也不能只算面板高度导致底部露一截；进/出均保留 250ms tween（进入 `CubicBezierEasing(0.3f, 0f, 0.1f, 1f)`，退出 `CubicBezierEasing(0.3f, 0f, 1f, 1f)`）；圆角与边距统一回项目 MIUI X 弹窗规则：`SquircleShape(Spacing.dialogDeviceCorner)` 动态 squircle 32–48dp，面板左右外边距 `Spacing.dialogOutsideMargin`(16dp)，标题与行左右内边距及列表底部留白均用 `Spacing.dialogContentMargin`(16dp)，标题「播放列表」水平居中。
-### 视频卡片 COUI 动态按压（2026-12-26）
-- `ui/components/VideoCard.kt` 的 `tvCardEffect` 显式开启 `couiPress = true`，替换原 MIUI X 固定缩到 0.96；`tvCardEffect` 默认行为不变，其他调用方不受影响。
-- 规则照 COUI `CouiPressMotion`：按卡片实测面积/宽高比动态算目标（20dp²～150dp² 映射 0.85～0.97，aspect>2 混入 aspectScale），按下临界阻尼 response 0.25s（长条 0.3s），松手 response 0.5s、bounce 0.6（长条 0.5）；不含 COUI 跟手拖拽拉伸形变。
-- 影响范围：首页与跨站源搜索共用的 `VideoCard`；`CircleVideoCard`、`SearchWideVideoCard` 及其他 `tvCardEffect` 调用保持原样。
-- 按 COUI 规则，已有按压缩放的卡片不再叠加按压蒙层（`combinedClickable` 的 `indication = null`，不画额外蒙层，避免蒙层延迟/变慢与圆角问题）。
+### 全项目 COUI 动态按压（2026-12-26）
+- `ui/components/FocusEffects.kt` 的 `tvCardEffect` 默认统一为 COUI 动态按压缩放：按控件实测面积/宽高比动态算目标（20dp²～150dp² 映射 0.85～0.97，aspect>2 混入 aspectScale 并取平均），按下临界阻尼 response 0.25s（长条 0.3s），松手 response 0.5s、bounce 0.6（长条 0.5）；不含 COUI 跟手拖拽拉伸形变。
+- `pressEffect` 是按压反馈总开关：true（默认）启用 COUI 缩放，false 表示点击无按压缩放反馈。
+- 按 COUI 规则，有按压缩放的控件不再叠加按压蒙层：已移除 `MiuixIndication`、旧固定 `pressSinkAmount`/`pressColor` 参数和所有外层 `pressable + SinkFeedback`（收藏/历史海报、站源胶囊、首页菜单/历史圆钮），避免双重缩放。
+- 影响范围：全 App `tvCardEffect` 调用（首页/搜索/收藏历史/更新页/设置/播放器/音乐页等）；`pressEffect=false` 的选集、线路、清晰度、锁屏及更新弹窗卡片仍保持无按压缩放。

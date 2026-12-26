@@ -71,9 +71,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
-import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.pagerGestureOverride
-import top.yukonga.miuix.kmp.utils.pressable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -2026,23 +2024,17 @@ private fun HomeTopBar(
     ) {
         // 嫌弃 GIF 按钮：单击=功能菜单（站源 / 链接解析 / 筛选），长按=链接解析（保留旧快捷方式）；
         // 透明底循环播放；无圆底背景，GIF 缩到 40dp 居中，完整落在 48dp 圆形点击区内，不被圆形容器边缘裁切；
-        // 按压去掉黑色蒙层（pressEffect=false），仅保留 pressable+SinkFeedback 的缩放效果
+        // 按压使用 tvCardEffect 的 COUI 动态缩放，不再叠加 pressable/SinkFeedback
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(Spacing.circleButton)
-                .pressable(
-                    interactionSource = null,
-                    indication = SinkFeedback(),
-                    delay = null,
-                )
                 .tvCardEffect(
                     onClick = onMenuClick,
                     onLongClick = onUrlPlayClick,
                     shape = CircleShape,
                     focusedScale = 1.1f,
                     glow = false,
-                    pressEffect = false,
                 ),
         ) {
             AsyncImage(
@@ -2055,8 +2047,7 @@ private fun HomeTopBar(
 
         // 胶囊搜索框：自绘假胶囊（视觉照搬 KernelSU SearchBarFake：左 16dp 起 20dp 放大镜 + 8dp 间距占位字），
         // 点击进入搜索页；胶囊底不渐隐，仅内部占位文字与放大镜按 contentAlpha 渐隐。
-        // 不加 pressable(SinkFeedback) 按压缩放：搜索胶囊超宽（weight(1f) 占满顶栏），
-        // 0.94 缩放在平板横屏下左右两端位移过大，视觉突兀；按压反馈走 tvCardEffect 自带变色蒙层
+        // 搜索胶囊按压统一走 tvCardEffect 的 COUI 动态缩放（长条 aspect 会自动减小缩放量）
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2089,11 +2080,6 @@ private fun HomeTopBar(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(Spacing.circleButton)
-                    .pressable(
-                        interactionSource = null,
-                        indication = SinkFeedback(),
-                        delay = null,
-                    )
                     .tvCardEffect(onClick = onHistoryClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
                     .clip(CircleShape)
                     .background(MiuixTheme.colorScheme.surfaceContainerHigh),

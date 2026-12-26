@@ -12,7 +12,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -34,9 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.LocalDarkTheme
-import top.yukonga.miuix.kmp.interfaces.HoldDownInteraction
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.MiuixIndication
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -63,9 +60,8 @@ fun Modifier.blackElevationShadow(elevation: Dp, shape: Shape): Modifier =
  * 全局统一的卡片交互效果（手机触屏 + TV 遥控器同一套）：
  *
  * 1. 遥控器/键盘聚焦：弹簧放大 + 主题色发光描边；
- * 2. 触摸按压：MiuixIndication 纯色蒙层（与 KernelSU 同款实现，来自 miuix 库）——
- *    按压 alpha +0.10，folmeSpring(1.0, 0.2) 渐显、folmeSpring(0.95, 0.35) 渐隐，无水波纹；
- * 3. 蒙层颜色取主题文字色（onSurface），浅色模式下为深灰、深色模式下为浅白。
+ * 2. 触摸按压：COUI 动态按压缩放（按控件实际面积/宽高比算目标，按下临界阻尼、
+ *    松手弹性回弹）；按 COUI 规则有缩放反馈时不再叠加按压蒙层。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -78,69 +74,21 @@ fun Modifier.tvCardEffect(
     onLongClick: (() -> Unit)? = null,
     /** 冻结缩放：为 true 时定格在当前缩放值（不归 1、不产生跳变），供下拉弹窗等依赖实时窗口坐标锚点的场景，避免缩放期间锚点漂移 */
     freezeScale: Boolean = false,
-    /** 按住保持：为 true 时向 interactionSource 发射 HoldDownInteraction.HoldDown，MiuixIndication 保持按压蒙层（alpha 0.10），
-     *  为 false 时发射 Release 渐隐恢复——即 miuix BasicComponent holdDownState 的同款机制（KernelSU OverlayDropdownPreference 用法） */
-    holdDownState: Boolean = false,
-    /** 触摸按压蒙层开关：false 时点击仍生效但无任何按压/点击视觉反馈。
-     *  用于本身带选中态的互斥选择列表（站源/线路/选集等），选中色已是足够的状态反馈 */
+    /** 触摸按压反馈开关：true 时启用 COUI 动态按压缩放；false 时点击仍生效但无按压缩放反馈。
+     *  用于本身带选中态的互斥选择列表或明确不想要按压动效的控件 */
     pressEffect: Boolean = true,
-    /** 按压蒙层颜色覆盖：null 时取主题 onSurface（浅色深灰、深色浅白，随主题适配）。
-     *  视频卡片等海报类组件固定传浅黑色，保证深色模式按压特效与浅色模式完全一致 */
-    pressColor: Color? = null,
     /**
      * 内容裁剪开关：false 时不套 .clip(shape)。
      * 仅用于「外层容器已经按同一圆角裁剪且这层 clip 排在调用方修饰链之内」的卡片
-     * （调用方的 clip 在外侧，按压蒙层/描边都已被它裁掉）——
+     * （调用方的 clip 在外侧，聚焦描边都已被它裁掉）——
      * 此时这层 clip 是重复裁剪，而 squircle 这类自定义路径在 HWUI 上没有快速抗锯齿裁剪路径，
      * 逐卡裁剪是滚动时实打实的开销。默认 true，其余调用方行为不变 */
     clipContent: Boolean = true,
-    /**
-     * 按压下沉量：1f = 不缩放；小于 1f 时按下期间整块缩到该值、松手弹回。
-     * 用途是替代 miuix `pressable + SinkFeedback`——那套是 `placeWithLayer`，会给每个卡片
-     * 常驻一个 RenderNode（与聚焦缩放图层叠加，静止时也不释放）；
-     * 这里的缩放和聚焦放大共用同一个「按需图层」，静止时不挂图层。
-     * 动画参数与 SinkFeedback 默认值一致：spring(0.8f, 600f)、按下立即生效。
-     */
-    pressSinkAmount: Float = 1f,
-    /**
-     * COUI 风格动态按压：true 时按卡片实际尺寸动态算按压缩放目标，按下临界阻尼、
-     * 松手弹性回弹；按 COUI 规则，已有按压缩放的控件不再叠加按压蒙层。
-     * 此时忽略 [pressSinkAmount] 与 [pressColor]；默认 false，旧调用方保持原 MIUI X 行为。
-     */
-    couiPress: Boolean = false,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    // 按下态：按压下沉动画的目标值靠它切换
+    // 按下态：COUI 按压缩放在目标值靠它切换
     val pressed by interactionSource.collectIsPressedAsState()
-
-    // 照抄 miuix HoldDownObserver：把 holdDownState 镜像到 interactionSource（HoldDown/Release），
-    // 松开真实手指后由 HoldDown 接续保持按压色，状态归 false 后才释放渐隐
-    var heldDown by remember { mutableStateOf<HoldDownInteraction.HoldDown?>(null) }
-    LaunchedEffect(holdDownState, interactionSource) {
-        suspend fun release() {
-            heldDown?.let { current ->
-                interactionSource.emit(HoldDownInteraction.Release(current))
-                heldDown = null
-            }
-        }
-        if (holdDownState) {
-            release()
-            val interaction = HoldDownInteraction.HoldDown()
-            heldDown = interaction
-            interactionSource.emit(interaction)
-        } else {
-            release()
-        }
-    }
-    DisposableEffect(interactionSource) {
-        onDispose {
-            heldDown?.let { current ->
-                interactionSource.tryEmit(HoldDownInteraction.Release(current))
-            }
-            heldDown = null
-        }
-    }
 
     val animatedScale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
@@ -155,70 +103,50 @@ fun Modifier.tvCardEffect(
     LaunchedEffect(freezeScale) {
         frozenAt = if (freezeScale) animatedScale else null
     }
-    // 按压缩放（下沉）：参数与 miuix SinkFeedback 默认值一致（spring 0.8f/600f、按下立即生效）
-    val sinkScale by animateFloatAsState(
-        targetValue = if (pressed && pressSinkAmount != 1f) pressSinkAmount else 1f,
-        animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
-        label = "tvCardPressSink",
-    )
 
-    // COUI 动态按压：按卡片实际像素尺寸计算缩放目标与按压/回弹弹簧（不叠按压蒙层）
+    // COUI 动态按压：按控件实际像素尺寸计算缩放目标与按压/回弹弹簧（不叠按压蒙层）
     var couiSize by remember { mutableStateOf(IntSize.Zero) }
     val latestCouiSize by rememberUpdatedState(couiSize)
     val couiScale = remember { Animatable(1f) }
     val couiDensity = LocalDensity.current.density
-    if (couiPress) {
-        LaunchedEffect(pressed, enabled) {
-            val target = couiPressTarget(latestCouiSize, couiDensity)
-            val candy = target?.candy == true
-            if (!enabled) {
-                couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
-                return@LaunchedEffect
+    LaunchedEffect(pressed, enabled, pressEffect) {
+        val target = couiPressTarget(latestCouiSize, couiDensity)
+        val candy = target?.candy == true
+        if (!enabled || !pressEffect) {
+            couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
+            return@LaunchedEffect
+        }
+        if (pressed) {
+            if (target != null) {
+                // COUI 按下从静止开始：速度归零，临界阻尼不超调
+                couiScale.animateTo(
+                    targetValue = target.scale,
+                    animationSpec = couiSpringSpec(response = if (candy) 0.3f else 0.25f),
+                    initialVelocity = 0f,
+                )
             }
-            if (pressed) {
-                if (target != null) {
-                    // COUI 按下从静止开始：速度归零，临界阻尼不超调
-                    couiScale.animateTo(
-                        targetValue = target.scale,
-                        animationSpec = couiSpringSpec(response = if (candy) 0.3f else 0.25f),
-                        initialVelocity = 0f,
-                    )
-                }
-            } else {
-                // 松手带弹性回弹；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
-                couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
-            }
+        } else {
+            // 松手带弹性回弹；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
+            couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
         }
     }
-    val couiScaleActive by remember(couiPress) {
-        derivedStateOf { couiPress && couiScale.value != 1f }
+    val couiScaleActive by remember {
+        derivedStateOf { couiScale.value != 1f }
     }
 
     val accent = MiuixTheme.colorScheme.primary
-    val isDark = LocalDarkTheme.current
 
-    // KernelSU 同款按压特效：miuix 库 MiuixIndication，蒙层色默认取主题文字色（深浅色模式自动适配）；
-    // pressColor 显式指定时用指定色（视频卡片固定浅黑，深色模式与浅色表现一致）
-    val pressIndicationColor = pressColor ?: MiuixTheme.colorScheme.onSurface
-    val pressIndication = remember(pressIndicationColor) { MiuixIndication(color = pressIndicationColor) }
-    // 深色模式补强：弹窗展开期间暗遮罩（60% 黑）会把 MiuixIndication 的 10% 白蒙层压到不可见，
-    // 保持态再叠一层同色 20% 蒙层（仅深色），保证「弹窗存活期卡片持续按压变色」肉眼可见
-    val holdOverlayColor = pressIndicationColor
-    val showHoldOverlay = holdDownState && isDark
-
-    // 未聚焦、也没有冻结、也没在按压下沉时缩放恒为 1f：此时完全不下发 graphicsLayer。
+    // 未聚焦、也没有冻结、也没在按压缩放时缩放恒为 1f：此时完全不下发 graphicsLayer。
     // 滚动浏览时一屏十几二十张卡各挂一个 RenderNode，每帧都要把子内容记录进该图层，
     // 是纯开销（scale = 1 没有任何视觉作用）。动画期间才挂上，观感与原来一致。
-    val scaleActive = frozenAt != null || animatedScale != 1f ||
-        (if (couiPress) couiScaleActive else sinkScale != 1f)
+    val scaleActive = frozenAt != null || animatedScale != 1f || couiScaleActive
 
     return this
         .then(
             if (scaleActive) {
                 // 动画值在 graphicsLayer lambda 内（绘制阶段）读取：缩放动画期间不再每帧触发重组
                 Modifier.graphicsLayer {
-                    val pressScale = if (couiPress) couiScale.value else sinkScale
-                    val currentScale = (frozenAt ?: animatedScale) * pressScale
+                    val currentScale = (frozenAt ?: animatedScale) * couiScale.value
                     scaleX = currentScale
                     scaleY = currentScale
                 }
@@ -234,20 +162,16 @@ fun Modifier.tvCardEffect(
             },
         )
         .then(if (clipContent) Modifier.clip(shape) else Modifier)
-        .then(if (couiPress) Modifier.onSizeChanged { couiSize = it } else Modifier)
+        .onSizeChanged { couiSize = it }
         .combinedClickable(
             interactionSource = interactionSource,
-            indication = if (couiPress) null else if (pressEffect) pressIndication else null,
+            indication = null,
             enabled = enabled,
             onClick = onClick,
             onLongClick = onLongClick,
         )
         .drawWithContent {
             drawContent()
-
-            if (!couiPress && showHoldOverlay) {
-                drawRect(color = holdOverlayColor, alpha = 0.20f, size = size)
-            }
 
             if (focused) {
                 val strokeWidth = 2.dp.toPx()

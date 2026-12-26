@@ -3658,7 +3658,6 @@ private fun PreviewPlayerArea(
                         icon = AppIcons.Back,
                         desc = "返回",
                         pressEffect = true,
-                        pressColor = Color.White,
                         onClick = { onBack() },
                     )
                     Spacer(modifier = Modifier.weight(1f))
@@ -3669,7 +3668,6 @@ private fun PreviewPlayerArea(
                             icon = AppIcons.Cast,
                             desc = "投屏",
                             pressEffect = true,
-                            pressColor = Color.White,
                             onClick = cast,
                         )
                     }
@@ -5691,10 +5689,8 @@ private fun ControlChip(text: String, onClick: () -> Unit) {
 private fun PlainTopBtn(
     icon: ImageVector,
     desc: String,
-    // 按压反馈（miuix MiuixIndication 圆形蒙层）：默认关闭，投屏等按钮保持现状无反馈
+    // 按压反馈：tvCardEffect 的 COUI 动态缩放；默认关闭，投屏等按钮保持现状无反馈
     pressEffect: Boolean = false,
-    // 蒙层色覆盖：小窗按钮压在暗视频上，用白色 10% 叠出「浅灰」按压感
-    pressColor: Color? = null,
     onClick: () -> Unit,
 ) {
     Box(
@@ -5706,7 +5702,6 @@ private fun PlainTopBtn(
                 focusedScale = 1.10f,
                 glow = false,
                 pressEffect = pressEffect,
-                pressColor = pressColor,
             ),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, desc, tint = Color.White, modifier = Modifier.size(24.dp)) }

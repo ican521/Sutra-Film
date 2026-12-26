@@ -68,8 +68,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.utils.SinkFeedback
-import top.yukonga.miuix.kmp.utils.pressable
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.data.EpisodeNumber
@@ -83,7 +81,6 @@ import com.ican.tvplay.ui.components.MiuixConfirmDialog
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
-import com.ican.tvplay.ui.theme.LightOnSurface
 import com.ican.tvplay.ui.theme.PosterActionScrim
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
@@ -425,20 +422,13 @@ private fun FavoriteCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(5f / 7f)
-                // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
-                .pressable(
-                    interactionSource = null,
-                    indication = SinkFeedback(sinkAmount = 0.96f),
-                    delay = null,
-                )
+                // COUI 动态按压缩放统一由 tvCardEffect 提供
                 .tvCardEffect(
                     onClick = onClick,
                     shape = SquircleShape(corner),
                     focusedScale = 1.03f,
                     glow = false,
                     onLongClick = onLongClick,
-                    // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
-                    pressColor = LightOnSurface,
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
@@ -789,11 +779,9 @@ private fun HistoryCard(
     // shape / 渐变 Brush / 按压指示器 / 卡片配色 / 内边距 / 胶囊圆角 全部缓存：
     // 滚动时卡片会反复重组，每次新建实例都会让对应修饰符节点失效重配，属于纯开销
     // shape 用圆角矩形而不是 Squircle：Card 自身已按同一半径裁掉了海报，这层 clip 只用来
-    // 把按压蒙层裁出圆角；而 RoundedCornerShape 的 outline 走 HWUI 的 clipRRect 快路径，
+    // 把聚焦描边裁出圆角；而 RoundedCornerShape 的 outline 走 HWUI 的 clipRRect 快路径，
     // squircle 的自定义 Path 只能走 stencil，逐卡裁剪是滚动里的实打实开销
     val cardShape = remember(corner) { RoundedCornerShape(corner) }
-    // 按压缩放与视频卡对齐（0.96），全套卡片同一个手感
-    val sinkFeedback = remember { SinkFeedback(sinkAmount = 0.96f) }
     val badgeShape = remember { RoundedCornerShape(percent = 50) }
     val zeroMargin = remember { PaddingValues(0.dp) }
     // 卡片配色只能在组合里取（CardDefaults.defaultColors 是 @Composable），无法 remember
@@ -806,12 +794,7 @@ private fun HistoryCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(5f / 7f)
-                // pressable 在外层：按压蒙层跟随 Sink 缩放一起缩小（与 VideoCard 同序）
-                .pressable(
-                    interactionSource = null,
-                    indication = sinkFeedback,
-                    delay = null,
-                )
+                // COUI 动态按压缩放统一由 tvCardEffect 提供
                 .tvCardEffect(
                     onClick = onClick,
                     // shape 缓存：每次重组新建会让裁剪路径无法复用（滚动时反复构建 Squircle 路径）
@@ -819,9 +802,6 @@ private fun HistoryCard(
                     focusedScale = 1.03f,
                     glow = false,
                     onLongClick = onLongClick,
-                    // 按压蒙层固定浅色模式同款浅黑：收藏/历史卡片深色模式与浅色表现一致
-                    pressColor = LightOnSurface,
-                    // 保留裁剪（蒙层需要圆角），但换成了上面的圆角矩形快路径
                 ),
             cornerRadius = corner,
             insideMargin = zeroMargin,
