@@ -2,11 +2,13 @@ package com.ican.tvplay.ui.coui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Divider
 import com.itos.coui.layout.Group
@@ -121,9 +124,11 @@ fun CouiSwitchRow(
 }
 
 /**
- * 下拉选择行：右侧显示当前值 + 下箭头，点击弹出 COUI 菜单。
+ * 下拉选择行：右侧显示当前值 + 上下双箭头，点击弹出 COUI 菜单。
  *
- * COUI [Menu] 是 Popup 实现，没有全屏黑遮罩，只保留该行自身的按压态，正好对上原生的观感。
+ * COUI [Menu] 是 Popup 实现，没有全屏黑遮罩。行本身仿 COUI 自己的 `TextFieldSelector` 自建：
+ * `couiButtonFeedback(list = true, hoverLocked = expanded)`，点击时整行出浅蒙层，
+ * 菜单展开期间蒙层保持不消失（与 COUI 演示页一致），关闭后随弹簧退去。
  */
 @Composable
 fun CouiDropdownRow(
@@ -143,39 +148,69 @@ fun CouiDropdownRow(
             CouiMenuItem(value = index, text = text, selected = index == selectedIndex)
         }
     }
+    val interaction = remember { MutableInteractionSource() }
+    val dark = CouiTheme.isDark
 
     Box(modifier = Modifier.couiMenuAnchor(anchor)) {
-        Item(
-            title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-            summary = summary?.let { text ->
-                { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-            },
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CouiText(
-                        text = current,
-                        kind = CouiTextKind.ItemValue,
-                        color = if (actualEnabled) {
-                            CouiTheme.colorScheme.onSurfaceVariant
-                        } else {
-                            CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                        },
-                    )
-                    ChevronIcon(
-                        direction = ChevronDirection.Bottom,
-                        color = CouiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
-                }
-            },
-            onClick = {
-                if (actualEnabled) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
+                .couiButtonFeedback(
+                    dark = dark,
+                    interactionSource = interaction,
+                    enabled = actualEnabled,
+                    list = true,
+                    hoverLocked = expanded,
+                )
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = actualEnabled,
+                    role = Role.DropdownList,
+                ) {
                     // 走 anchor.open 才会把触点位置交给菜单，弹出位置跟着手指
                     anchor.open { expanded = true }
                 }
-            },
-            enabled = actualEnabled,
-        )
+                .padding(
+                    horizontal = CouiPageDefaults.rowPadding,
+                    vertical = CouiPageDefaults.contentPadding,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(CouiPageDefaults.summarySpacing),
+            ) {
+                CouiText(text = title, kind = CouiTextKind.ItemTitle)
+                summary?.let { text ->
+                    CouiText(
+                        text = text,
+                        kind = CouiTextKind.ItemSummary,
+                        color = CouiTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CouiText(
+                    text = current,
+                    kind = CouiTextKind.ItemValue,
+                    color = if (actualEnabled) {
+                        CouiTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
+                )
+                DoubleChevronIcon(
+                    color = if (actualEnabled) {
+                        CouiTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
         if (actualEnabled) {
             Menu(
                 expanded = expanded,
@@ -189,6 +224,31 @@ fun CouiDropdownRow(
                 showSelectionCheckmark = true,
             )
         }
+    }
+}
+
+/** 下拉行尾指示：上、下叠放的双箭头（COUI 库未提供该图标，按其演示页样式自绘）。 */
+@Composable
+private fun DoubleChevronIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.size(16.dp)) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.6.dp.toPx()
+        val up = Path().apply {
+            moveTo(w * 0.24f, h * 0.42f)
+            lineTo(w * 0.5f, h * 0.16f)
+            lineTo(w * 0.76f, h * 0.42f)
+        }
+        val down = Path().apply {
+            moveTo(w * 0.24f, h * 0.58f)
+            lineTo(w * 0.5f, h * 0.84f)
+            lineTo(w * 0.76f, h * 0.58f)
+        }
+        drawPath(path = up, color = color, style = Stroke(width = stroke))
+        drawPath(path = down, color = color, style = Stroke(width = stroke))
     }
 }
 
