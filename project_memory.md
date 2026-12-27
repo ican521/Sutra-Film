@@ -572,3 +572,6 @@
 - 全 App 不再使用 miuix `TextButton` / `ButtonDefaults` / `OverlayDialog`：按钮统一走 `ui/components/MiuixDialogs.kt` 的 `CouiActionButton`（COUI `Button` 胶囊：取消 Secondary、主操作 Primary、危险操作 `CouiDialogDefaults.colors(dark).destructive` 红色），配色取 `CouiButtonDefaults`，不写死色值。
 - 弹窗统一走 COUI：`MiuixBottomSheetDialog` 内部用 COUI `BottomSheet`（`material = null`，不依赖宿主窗口源；`visible` 由 `show` 同步，关闭动作只回调宿主，保持不可取消弹窗不被遮罩点掉）；`MiuixConfirmDialog` / `MiuixUpdateDialog` 内部用 COUI `dialog.Dialog`（`visible` 保留退场窗口、按钮栏由 COUI 绘制、危险操作使用 destructive 红）。
 - 弹窗主题由 `CouiDialogTheme` 提供：色板取 `CouiPresets.Light/Dark`，强调色沿用 `MiuixTheme.colorScheme.primary`（默认即 COUI 蓝）；`forceDark = true` 固定深色档（播放页全屏 OptionDialog/SubtitleDialog/CastSheet）。原 miuix 弹窗调用点全部切到上述 COUI 封装，`Miuix*` 函数名暂保留以减小调用面改动。
+### 底部弹窗动画对齐 COUI 正式版（2026-12-27）
+- `MiuixBottomSheetDialog` 不再调用 17.0.2 AAR 的 `com.itos.coui.sheet.BottomSheet`，改为项目内 `ui/components/CouiBottomSheet.kt`，按 `D:\coui`（suqi8/coui 正式版）`OverlayBottomSheet` / `BottomSheetContentLayout` 实现；**以后对齐 COUI 效果一律以 `D:\coui` 为准，不用 `D:\oppo的c17效果-17.0.2` 的实现**。
+- 关键行为不可回退：`show` 每次变化取消上一段动画，`animateProgress` 保留 `slideVelocity` 反向连续打断（入场中可点遮罩/返回/切换 show 直接收回）；去掉 17.0.2 `motion.entered` 门禁，面板显示即响应外部点击与内容滚动；入场 response `0.25~0.45s`、退场 `0.18~0.37s`、拖拽回弹 `0.4s`、bounce 0，圆角 45dp weight 3.0 顶圆底直、底延伸 60dp、最大宽 540dp、`material = null`。

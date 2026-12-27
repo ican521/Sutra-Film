@@ -39,7 +39,6 @@ import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
 import com.itos.coui.dialog.Dialog as CouiDialog
-import com.itos.coui.sheet.BottomSheet
 import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiPresets
@@ -178,24 +177,12 @@ fun MiuixBottomSheetDialog(
     forceDark: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val visible = remember { mutableStateOf(show) }
-    LaunchedEffect(show) { visible.value = show }
     CouiDialogTheme(forceDark = forceDark) {
-        BottomSheet(
-            visible = visible,
-            onDismissRequest = onDismiss,
+        CouiBottomSheet(
+            show = show,
+            onDismiss = onDismiss,
             dark = CouiTheme.isDark,
-            material = null,
-            showDragHandle = false,
-            draggable = true,
-            dismissOnClickOutside = true,
-            scrollableContent = false,
-            nestedScrollEnabled = true,
-            titleContent = if (title.isNotBlank()) {
-                { CouiText(text = title, kind = CouiTextKind.SheetTitle) }
-            } else {
-                null
-            },
+            title = title,
         ) {
             Column(
                 modifier = Modifier
