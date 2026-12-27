@@ -419,8 +419,10 @@ internal fun CouiBottomSheet(
                                 radiusPx = PANEL_CORNER_RADIUS.toPx().coerceIn(0f, size.minDimension.coerceAtLeast(0f) / 2f),
                                 weight = PANEL_CORNER_WEIGHT,
                             )
-                            onDrawBehind { drawPath(path, colors.surface) }
-                            onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+                            onDrawWithContent {
+                                drawPath(path, colors.surface)
+                                clipPath(path) { this@onDrawWithContent.drawContent() }
+                            }
                         },
                 ) {
                     Column(
