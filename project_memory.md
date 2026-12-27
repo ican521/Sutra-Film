@@ -562,6 +562,7 @@
 - 蒙层透明度只能设在颜色自身 alpha 上：`DrawScope.drawRect(color, alpha)` 的 `alpha` 会和颜色 alpha 再相乘，两处都设会导致实际只有 1%（踩过，颜色过淡）。
 - 注入方式：只在设置类页面根作用域用 `ProvideCouiPreferenceIndication { }` 局部替换 `LocalIndication`（AppRoot 的 settings / personalization / playbackSettings / updates / updateSchedule 五个 entry + 收藏页 `UpdatesEntry`），**不做全局替换**，不影响自带 ripple 的组件与 `tvCardEffect` 卡片。
 - 圆角不单独裁剪：宿主 miuix `Card` 已用 squircle mask 裁剪内容，蒙层随之切角；后续新增加食 `LocalIndication` 的卡片行应同样放在 Card 内，不要自己再叠裁剪层。
+- **下拉选择行 CouiDropdownRow 按压改原始指针驱动（2026-12-27）**：对齐 COUI 2.3.0 OverlayDropdownPreference（BasicComponent + couiTouchFeedback，按下即进按压态、不等 clickable 的 PressInteraction）；pointerInput 观察按下/抬手、被滚动消费的位移、移出控件矩形，pressed || expanded 共用蒙层进度，展开期间保持、关闭后退去；蒙层颜色与无回弹弹簧参数不变。
 - 明确不改（仅蒙层无缩放的其它位置，保持原样）：播放器字幕设置「重置」胶囊、首页站源小图标、片单「更多 ›」、普通 `TextButton`/`IconButton`、miuix 确认弹窗按钮。
 ### COUI 配色与暗色风格（2026-12-27）
 - 配色对齐 suqi8/coui（`D:\coui`，ColorOS 风格 COUI 2.3.0）：浅色页面根底 `#F0F1F2`、卡片 `#FFFFFF`、主文字 90% 黑、副文字 54% 黑、分割线 `#1F000000`；深色卡片 `0x1AFFFFFF`（10% 白）、surface 容器 `#1E1E1E`、抬升 `#333333`、主文字 90% 白、副文字 54% 白、分割线 `#33FFFFFF`；默认主题蓝改 COUI 蓝（浅 `#0080FF` / 深 `#1A8CFF`），`themeColor == 0` 走这套。

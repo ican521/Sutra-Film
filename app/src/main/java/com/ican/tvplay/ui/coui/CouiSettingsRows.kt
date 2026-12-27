@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -271,7 +270,29 @@ fun CouiDropdownRow(
         }
     }
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    // 按压态由原始指针驱动（对齐 COUI 2.3.0 OverlayDropdownPreference：BasicComponent 的
+    // couiTouchFeedback 在按下即进入按压态，不等 clickable 的 PressInteraction）；
+    // 抬手、被滚动消费的位移、移出控件矩形时退出。
+    var pressed by remember { mutableStateOf(false) }
+    val pressObserver = Modifier.pointerInput(actualEnabled) {
+        if (!actualEnabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            pressed = true
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    val consumedMove = change.pressed && change.isConsumed && change.position != change.previousPosition
+                    val outside = change.position.x < 0f || change.position.y < 0f ||
+                        change.position.x > size.width || change.position.y > size.height
+                    if (!change.pressed || consumedMove || outside) break
+                } while (true)
+            } finally {
+                pressed = false
+            }
+        }
+    }
     val dark = CouiTheme.isDark
     // 按压与展开共用同一个蒙层进度：抬手瞬间 pressed → expanded 接续为真，进度不回退，
     // 不会出现「按压蒙层退去、展开蒙层补上」交叉时的闪一下。颜色取 COUI 列表按压同款。
@@ -287,6 +308,7 @@ fun CouiDropdownRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
+                .then(pressObserver)
                 .drawBehind {
                     if (maskProgress > 0f) {
                         drawRect(pressTint.copy(alpha = pressTint.alpha * maskProgress))
