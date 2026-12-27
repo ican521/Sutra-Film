@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.ican.tvplay.MainActivity
 import com.ican.tvplay.data.BACKGROUND_OFF
+import com.ican.tvplay.player.PlayerActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -165,7 +166,9 @@ class PlaybackService : Service() {
                 val key = "${ctx?.video?.id}|${ctx?.episodeIndex}|${st.playing}"
                 if (key != lastKey) {
                     lastKey = key
-                    notify(buildNotification())
+                    val notification = buildNotification()
+                    mediaSession?.setSessionActivity(openAppPendingIntent())
+                    notify(notification)
                 }
             }
         }
@@ -221,14 +224,28 @@ class PlaybackService : Service() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, notification)
     }
 
-    private fun openAppPendingIntent(): PendingIntent = PendingIntent.getActivity(
-        this,
-        0,
-        Intent(this, MainActivity::class.java)
-            .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra(EXTRA_OPEN_PLAYER, true),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
+    private fun openAppPendingIntent(): PendingIntent {
+        val ctx = Players.playbackContext
+        val intent = if (ctx != null && Players.isAlive()) {
+            // 后台续播时直接回到已存活的播放页：已有 PlayerActivity 前置到前台，
+            // 不绕主页再新建播放页，避免音乐/视频上下文被重新解析成从零开播。
+            Intent(this, PlayerActivity::class.java)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                .putExtra(PlayerActivity.EXTRA_VIDEO_ID, ctx.video.id)
+                .putExtra(PlayerActivity.EXTRA_EPISODE_INDEX, ctx.episodeIndex)
+                .putExtra(PlayerActivity.EXTRA_FLAG, ctx.lineFlag)
+        } else {
+            Intent(this, MainActivity::class.java)
+                .setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(EXTRA_OPEN_PLAYER, true)
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     private fun actionPendingIntent(action: String): PendingIntent = PendingIntent.getService(
         this,
