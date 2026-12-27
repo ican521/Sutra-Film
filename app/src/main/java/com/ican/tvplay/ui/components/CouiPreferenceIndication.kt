@@ -27,13 +27,15 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.ican.tvplay.ui.theme.LocalDarkTheme
 
-/** miuix `MiuixIndication.PRESS_ALPHA_DELTA`：按压叠在 onBackground 上的透明度 */
-private const val PRESS_ALPHA = 0.10f
+/** COUI 正式版 `COUIIndication.kt` 的 couiColorPress：浅 12% 黑 / 深 20% 白。 */
+private val PressLight = Color(0x1F000000)
+private val PressDark = Color(0x33FFFFFF)
 
-/** miuix `MiuixIndication.HOVER_ALPHA_DELTA`：hover 叠在 onBackground 上的透明度 */
-private const val HOVER_ALPHA = 0.06f
+/** COUI 正式版 `COUIIndication.kt` 的 couiColorHover：浅 8% 黑 / 深 15% 白。 */
+private val HoverLight = Color(0x14000000)
+private val HoverDark = Color(0x26FFFFFF)
 
 /**
  * COUI 规则按压蒙层，替代 miuix 默认 [top.yukonga.miuix.kmp.utils.MiuixIndication] 用于设置类卡片行。
@@ -45,8 +47,9 @@ private const val HOVER_ALPHA = 0.06f
  * - `PressInteraction` 只作为键盘 / 无障碍点击的兜底（触摸时原始指针优先，交互事件翻动不影响蒙层）。
  *
  * 其余对齐 COUI：
- * - 颜色沿用 miuix 原值：基色 `MiuixTheme.colorScheme.onBackground`，按压叠 10%、hover 叠 6%。
- * - 弹簧 `response = 0.3s`、bounce = 0（临界阻尼，刚度 `(2π/0.3)²`），解析解逐帧推进，运行中改目标保留速度。
+ * - 颜色取 COUI 正式版 `COUIIndication.kt`：press `#1F000000` / `#33FFFFFF`，
+ *   hover `#14000000` / `#26FFFFFF`（浅 / 深）。
+ * - 弹簧 `response = 0.3s`、bounce = 0（临界阻尼，刚度 `(2π/0.3)² ≈ 438.65`），解析解逐帧推进，运行中改目标保留速度。
  * - 短按 / 取消：先在最低进度 70% 处推进停一下再退场。
  * - 蒙层画在内容下层，不压暗标题、副标题与开关本身。
  * - 圆角不单独裁剪：宿主 [top.yukonga.miuix.kmp.basic.Card] 已用 squircle mask 裁剪内容，蒙层随之被切角。
@@ -78,12 +81,12 @@ class CouiPreferenceIndication(
  */
 @Composable
 fun ProvideCouiPreferenceIndication(content: @Composable () -> Unit) {
-    // 取色沿用 miuix 原版：onBackground 叠 PRESS_ALPHA_DELTA(0.10) / hover(0.06)
-    val onBackground = MiuixTheme.colorScheme.onBackground
-    val indication = remember(onBackground) {
+    // 颜色对齐 COUI 正式版 couiColorPress / couiColorHover（不再取 miuix onBackground + 10%/6%）
+    val dark = LocalDarkTheme.current
+    val indication = remember(dark) {
         CouiPreferenceIndication(
-            pressColor = onBackground.copy(alpha = PRESS_ALPHA),
-            hoverColor = onBackground.copy(alpha = HOVER_ALPHA),
+            pressColor = if (dark) PressDark else PressLight,
+            hoverColor = if (dark) HoverDark else HoverLight,
         )
     }
     CompositionLocalProvider(LocalIndication provides indication, content = content)

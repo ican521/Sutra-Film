@@ -132,7 +132,7 @@ fun CouiArrowRow(
     val scope = rememberCoroutineScope()
     val mask = remember { Animatable(0f) }
     val maskSpring = remember {
-        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f)
+        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.65f)
     }
     var holdMask by remember { mutableStateOf(false) }
     val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
@@ -298,7 +298,7 @@ fun CouiDropdownRow(
     // 不会出现「按压蒙层退去、展开蒙层补上」交叉时的闪一下。颜色取 COUI 列表按压同款。
     val maskProgress by animateFloatAsState(
         targetValue = if (actualEnabled && (pressed || expanded)) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.5f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.65f),
         label = "couiDropdownRowMask",
     )
     val pressTint = Color(if (dark) 0x33FFFFFF else 0x1F000000)
