@@ -214,12 +214,14 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "接口配置",
                 summary = configUrl.ifEmpty { "未设置" },
+                holdMaskOnDialog = true,
                 onClick = { showConfigDialog = true },
             )
             CouiSettingsDivider()
             CouiArrowRow(
                 title = "首页站源",
                 summary = siteName,
+                holdMaskOnDialog = true,
                 onClick = { showSiteDialog = true },
             )
         }
@@ -337,6 +339,7 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "恢复数据",
                 summary = "从本机备份列表选择，或从文件导入",
+                holdMaskOnDialog = true,
                 onClick = {
                     if (!restoreBusy) {
                         restoreList = com.ican.tvplay.data.BackupManager.listLocalBackups()
@@ -348,6 +351,7 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "收藏同步",
                 summary = "局域网设备间同步收藏（双向/上传/下载）",
+                holdMaskOnDialog = true,
                 onClick = { showSyncDialog = true },
             )
         }
