@@ -551,6 +551,7 @@
 - `pressEffect` 是按压反馈总开关：true（默认）启用 COUI 缩放，false 表示点击无按压缩放反馈。
 - 按 COUI 规则，有按压缩放的控件不再叠加按压蒙层：已移除 `MiuixIndication`、旧固定 `pressSinkAmount`/`pressColor` 参数和所有外层 `pressable + SinkFeedback`（收藏/历史海报、站源胶囊、首页菜单/历史圆钮），避免双重缩放。
 - 影响范围：全 App `tvCardEffect` 调用（首页/搜索/收藏历史/更新页/设置/播放器/音乐页等）；`pressEffect=false` 的选集、线路、清晰度、锁屏及更新弹窗卡片仍保持无按压缩放。
+- **按压状态改由原始指针驱动（2026-12-27）**：`PointerEventPass.Initial` 收到按下立即启动缩放（不等 `PressInteraction`），`Final` 检测抬手/被滚动消费的位移/移出控件、取消手势时回弹；按下 `initialVelocity = 0f`，松手保留当前速度延续动量。**缩放目标公式与弹簧参数（按下 0.25s/长条 0.3s、松手 0.5s + bounce 0.6/0.5）严格保持 COUI 原值不变**，只改驱动方式。
 ### COUI 组件库接入（2026-12-26）
 - 依赖 `io.github.itseo` 的实际 groupId 是 **`io.github.itoseo:coui:17.0.2`**（Maven Central，源码 jar 与工程镜像在 `D:\coui-src-17.0.2`、`D:\COUI-Kit`）；`itseo` 少一个 `o` 会 404，写坐标时别手抖。
 - **minSdk 24 → 31、compileSdk 37 → 37.2 是 COUI 的硬门槛，不可回退**：低版本设备将无法安装；Compose 1.13 与 COUI 的 AAR metadata 要求 minCompileSdk 37.1，compileSdk 必须写成 `compileSdk { version = release(37) { minorApiLevel = 2 } }`，退回 `compileSdk = 37` 会直接编译失败。

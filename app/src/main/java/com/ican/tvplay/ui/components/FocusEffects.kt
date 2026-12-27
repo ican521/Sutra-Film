@@ -10,13 +10,13 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
@@ -87,8 +90,6 @@ fun Modifier.tvCardEffect(
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    // 按下态：COUI 按压缩放在目标值靠它切换
-    val pressed by interactionSource.collectIsPressedAsState()
 
     val animatedScale by animateFloatAsState(
         targetValue = if (focused) focusedScale else 1f,
@@ -108,26 +109,71 @@ fun Modifier.tvCardEffect(
     var couiSize by remember { mutableStateOf(IntSize.Zero) }
     val latestCouiSize by rememberUpdatedState(couiSize)
     val couiScale = remember { Animatable(1f) }
+    val pressScope = rememberCoroutineScope()
     val couiDensity = LocalDensity.current.density
-    LaunchedEffect(pressed, enabled, pressEffect) {
-        val target = couiPressTarget(latestCouiSize, couiDensity)
-        val candy = target?.candy == true
+    LaunchedEffect(enabled, pressEffect) {
         if (!enabled || !pressEffect) {
+            val target = couiPressTarget(latestCouiSize, couiDensity)
+            val candy = target?.candy == true
             couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
-            return@LaunchedEffect
         }
-        if (pressed) {
-            if (target != null) {
+    }
+    // 原始指针驱动（对齐 COUI couiPressMotion）：Initial 收到按下立刻启动缩放，不等 PressInteraction；
+    // Final 检测抬手、滑动被列表消费、移出控件即回弹。缩放目标与弹簧参数保持 COUI 原值。
+    val pressObserver = Modifier.pointerInput(enabled, pressEffect) {
+        if (!enabled || !pressEffect) return@pointerInput
+        var pressed = false
+        var cancelled = false
+
+        fun startPress() {
+            val target = couiPressTarget(latestCouiSize, couiDensity) ?: return
+            pressed = true
+            pressScope.launch {
                 // COUI 按下从静止开始：速度归零，临界阻尼不超调
                 couiScale.animateTo(
                     targetValue = target.scale,
-                    animationSpec = couiSpringSpec(response = if (candy) 0.3f else 0.25f),
+                    animationSpec = couiSpringSpec(response = if (target.candy) 0.3f else 0.25f),
                     initialVelocity = 0f,
                 )
             }
-        } else {
-            // 松手带弹性回弹；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
-            couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
+        }
+
+        fun startRelease() {
+            if (!pressed) return
+            pressed = false
+            val target = couiPressTarget(latestCouiSize, couiDensity)
+            val candy = target?.candy == true
+            pressScope.launch {
+                // 松手带弹性回弹（保留当前速度延续动量）；长条（宽高比 > 2）用 0.5s / bounce 0.5，其余 0.5s / bounce 0.6
+                couiScale.animateTo(1f, couiSpringSpec(response = 0.5f, bounce = if (candy) 0.5f else 0.6f))
+            }
+        }
+
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val hasPointers = event.changes.any { it.pressed }
+                    val nowPressed = !cancelled && hasPointers
+                    if (nowPressed && !pressed) startPress()
+                    if (!nowPressed && pressed) startRelease()
+                    if (!hasPointers) cancelled = false
+                    if (pressed) {
+                        val finalEvent = awaitPointerEvent(PointerEventPass.Final)
+                        val change = finalEvent.changes.firstOrNull { it.pressed } ?: continue
+                        val moved = change.position != change.previousPosition
+                        val consumedMove = change.isConsumed && moved
+                        val outside = change.position.x < 0f || change.position.y < 0f ||
+                            change.position.x > size.width || change.position.y > size.height
+                        if (consumedMove || outside) {
+                            startRelease()
+                            cancelled = true
+                        }
+                    }
+                }
+            }
+        } finally {
+            startRelease()
         }
     }
     val couiScaleActive by remember {
@@ -142,6 +188,7 @@ fun Modifier.tvCardEffect(
     val scaleActive = frozenAt != null || animatedScale != 1f || couiScaleActive
 
     return this
+        .then(pressObserver)
         .then(
             if (scaleActive) {
                 // 动画值在 graphicsLayer lambda 内（绘制阶段）读取：缩放动画期间不再每帧触发重组
