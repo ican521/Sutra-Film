@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +53,10 @@ import com.itos.coui.text.CouiTextKind
 import com.itos.coui.text.Text as CouiText
 import com.itos.coui.theme.CouiTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -95,13 +101,90 @@ fun CouiSettingsNote(text: String) {
 }
 
 /**
+ * 底部弹窗行的按压保持控制器：对应 COUI 正式版 `EditTextPreference` 的 `isHoldDown` +
+ * `holdDownState`。点击时同步 [hold]（与按压合并成同一个 active 状态），弹窗 `onHidden`
+ * 完全收回后 [release]；共享同一个状态对象，避免父子重组时序导致 hold 晚一拍。
+ */
+@Stable
+class CouiRowMaskHold {
+    internal var held by mutableStateOf(false)
+        private set
+
+    fun hold() {
+        held = true
+    }
+
+    fun release() {
+        held = false
+    }
+}
+
+@Composable
+fun rememberCouiRowMaskHold(): CouiRowMaskHold = remember { CouiRowMaskHold() }
+
+/**
+ * 对齐 COUI 正式版 `COUIIndication` 的 `StateLayerAnimator`：
+ * 同一时刻只有一个按压/保持状态，目标切换时保留当前速度连续重定向；
+ * 退场先走 `fadeOut(0.7)`，不足 70% 的短按不会提前反向，避免闪退/回弹。
+ */
+@Stable
+private class CouiRowPressState {
+    private val progress = Animatable(0f)
+    private var sampledVelocity = 0f
+    private var target = 0f
+    private var job: Job? = null
+
+    val value: Float get() = progress.value
+
+    fun update(active: Boolean, scope: CoroutineScope) {
+        job?.cancel()
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (active) animateTo(1f) else fadeOut(0.7f)
+        }
+    }
+
+    private suspend fun animateTo(targetValue: Float) {
+        val start = sampledVelocity
+        target = targetValue
+        if (progress.value == targetValue && start == 0f) return
+        progress.animateTo(targetValue, PressSpring, start) { sampledVelocity = velocity }
+        sampledVelocity = 0f
+    }
+
+    private suspend fun fadeOut(minProgress: Float) {
+        if (target == 1f && progress.value < minProgress) {
+            try {
+                progress.animateTo(1f, PressSpring, sampledVelocity) {
+                    sampledVelocity = velocity
+                    if (value >= minProgress) throw PressMinReached()
+                }
+            } catch (_: PressMinReached) {
+                // 已越过最低可见进度，带着当前速度回转退场
+            }
+        }
+        animateTo(0f)
+    }
+
+    fun dispose() {
+        job?.cancel()
+        job = null
+    }
+
+    private class PressMinReached : CancellationException("row press reached min progress")
+
+    private companion object {
+        val PressSpring = spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.65f)
+    }
+}
+
+/**
  * 纯跳转型行：标题 + 可选副标题 + 右侧箭头。
  *
  * [holdMaskOnNav] 用于「点击后 push 到下一页」的行：抬手后蒙层不再立即退去，
  * 而是保持到页面过渡动画（新页从右往左覆盖）结束、旧页退场后才自然淡掉。
- * [holdMaskWhile] 非空时用于「点击后弹出底部弹窗」的行：由调用方状态控制，
- * 弹窗打开期间为 true，收到底部弹窗 [onHidden]（退场结束、完全收回）回调后置 false，
- * 蒙层此时才淡出；若点击因忙碌没真正弹窗（状态始终为 false），抬手后立即淡出。
+ * [maskHold] 非空时用于「点击后弹出底部弹窗」的行：点击时调用 [CouiRowMaskHold.hold]
+ * 保持蒙层，弹窗 [onHidden] 完全收回后调用 [CouiRowMaskHold.release] 才淡出；
+ * 若点击因忙碌没真正弹窗（hold 一直未置位），则按 COUI 短按规则退场。
  * 未开启这两个开关时保持 COUI [Item] 原样。
  */
 @Composable
@@ -110,11 +193,11 @@ fun CouiArrowRow(
     summary: String? = null,
     enabled: Boolean = true,
     holdMaskOnNav: Boolean = false,
-    holdMaskWhile: Boolean? = null,
+    maskHold: CouiRowMaskHold? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    if (!holdMaskOnNav && holdMaskWhile == null) {
+    if (!holdMaskOnNav && maskHold == null) {
         Item(
             title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
             summary = summary?.let { text ->
@@ -135,19 +218,21 @@ fun CouiArrowRow(
     val interaction = remember { MutableInteractionSource() }
     val navScope = LocalNavTransitionScope.current
     val scope = rememberCoroutineScope()
-    val mask = remember { Animatable(0f) }
-    val maskSpring = remember {
-        spring<Float>(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.65f)
-    }
+    val pressState = remember { CouiRowPressState() }
     var holdMask by remember { mutableStateOf(false) }
+    val heldBySheet = maskHold?.held == true
     val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
 
-    // 指针按下即起蒙层：Initial 阶段直接驱动 Animatable，不等 InteractionSource 回收再重组（COUI 列表按压同拍）
+    DisposableEffect(pressState) {
+        onDispose { pressState.dispose() }
+    }
+
+    // 指针按下即起蒙层：Initial 阶段直接驱动同一状态机，不等 InteractionSource 回收再重组（COUI 列表按压同拍）
     val pressObserver = Modifier.pointerInput(enabled) {
         if (!enabled) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            scope.launch { mask.animateTo(1f, maskSpring) }
+            pressState.update(true, scope)
             try {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
@@ -160,13 +245,13 @@ fun CouiArrowRow(
                     }
                 } while (true)
             } finally {
-                // 抬手后若已进入跳转锁定（onClick 已置位）则保持；否则正常退去
-                if (!holdMask) scope.launch { mask.animateTo(0f, maskSpring) }
+                // 抬手后若 hold 已置位则保持同一 active 状态；否则走 COUI 最低进度退场
+                pressState.update(holdMask, scope)
             }
         }
     }
 
-    LaunchedEffect(holdMask, holdMaskWhile) {
+    LaunchedEffect(holdMask, heldBySheet) {
         if (!holdMask) return@LaunchedEffect
         if (holdMaskOnNav) {
             // 等导航启动（最多 600ms，未启动说明没真正跳页，直接释放）
@@ -175,19 +260,19 @@ fun CouiArrowRow(
             }
             if (started == null) {
                 holdMask = false
-                scope.launch { mask.animateTo(0f, maskSpring) }
+                pressState.update(false, scope)
                 return@LaunchedEffect
             }
             // 过渡动画结束（isRunning 回落到静止）后才释放，旧页此时已被盖住，淡出不可见
             snapshotFlow { navScope.isRunning }.first { !it }
             holdMask = false
-            scope.launch { mask.animateTo(0f, maskSpring) }
+            pressState.update(false, scope)
             return@LaunchedEffect
         }
-        // 底部弹窗行：调用方保持 true 期间蒙层不动；置 false（弹窗完全收回或未真正弹窗）才淡出
-        if (holdMaskWhile == true) return@LaunchedEffect
+        // 底部弹窗行：hold 共享状态为 true 期间蒙层保持；未真正弹窗或弹窗完全收回后才退场
+        if (heldBySheet) return@LaunchedEffect
         holdMask = false
-        scope.launch { mask.animateTo(0f, maskSpring) }
+        pressState.update(false, scope)
     }
 
     Row(
@@ -196,7 +281,7 @@ fun CouiArrowRow(
             .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
             .then(pressObserver)
             .drawBehind {
-                val progress = mask.value
+                val progress = pressState.value
                 if (progress > 0f) {
                     drawRect(pressTint.copy(alpha = pressTint.alpha * progress))
                 }
@@ -208,6 +293,7 @@ fun CouiArrowRow(
                 role = Role.Button,
             ) {
                 holdMask = true
+                pressState.update(true, scope)
                 onClick()
             }
             .padding(
