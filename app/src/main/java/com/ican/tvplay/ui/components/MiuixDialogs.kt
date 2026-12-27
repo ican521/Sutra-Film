@@ -175,6 +175,7 @@ fun MiuixBottomSheetDialog(
     title: String,
     onDismiss: () -> Unit,
     forceDark: Boolean = false,
+    onHidden: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     CouiDialogTheme(forceDark = forceDark) {
@@ -183,6 +184,7 @@ fun MiuixBottomSheetDialog(
             onDismiss = onDismiss,
             dark = CouiTheme.isDark,
             title = title,
+            onHidden = onHidden,
         ) {
             Column(
                 modifier = Modifier

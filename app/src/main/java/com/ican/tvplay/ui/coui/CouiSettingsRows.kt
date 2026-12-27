@@ -1,7 +1,5 @@
 package com.ican.tvplay.ui.coui
 
-import android.view.ViewTreeObserver
-
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,7 +35,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.itos.coui.layout.CouiPageDefaults
@@ -103,9 +99,10 @@ fun CouiSettingsNote(text: String) {
  *
  * [holdMaskOnNav] 用于「点击后 push 到下一页」的行：抬手后蒙层不再立即退去，
  * 而是保持到页面过渡动画（新页从右往左覆盖）结束、旧页退场后才自然淡掉。
- * [holdMaskOnDialog] 用于「点击后弹出底部弹窗」的行：蒙层保持到弹窗完全收回
- * （Dialog 退场结束、宿主窗口重新获得焦点）后再淡出。
- * 弹窗 / Toast / 外链类行未开启这两个开关时保持 COUI [Item] 原样。
+ * [holdMaskWhile] 非空时用于「点击后弹出底部弹窗」的行：由调用方状态控制，
+ * 弹窗打开期间为 true，收到底部弹窗 [onHidden]（退场结束、完全收回）回调后置 false，
+ * 蒙层此时才淡出；若点击因忙碌没真正弹窗（状态始终为 false），抬手后立即淡出。
+ * 未开启这两个开关时保持 COUI [Item] 原样。
  */
 @Composable
 fun CouiArrowRow(
@@ -113,11 +110,11 @@ fun CouiArrowRow(
     summary: String? = null,
     enabled: Boolean = true,
     holdMaskOnNav: Boolean = false,
-    holdMaskOnDialog: Boolean = false,
+    holdMaskWhile: Boolean? = null,
     trailing: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    if (!holdMaskOnNav && !holdMaskOnDialog) {
+    if (!holdMaskOnNav && holdMaskWhile == null) {
         Item(
             title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
             summary = summary?.let { text ->
@@ -144,20 +141,6 @@ fun CouiArrowRow(
     }
     var holdMask by remember { mutableStateOf(false) }
     val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
-    val view = LocalView.current
-    val windowHasFocus = remember { mutableStateOf(view.hasWindowFocus()) }
-    DisposableEffect(view) {
-        val listener = ViewTreeObserver.OnWindowFocusChangeListener { focused ->
-            windowHasFocus.value = focused
-        }
-        view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-        windowHasFocus.value = view.hasWindowFocus()
-        onDispose {
-            if (view.viewTreeObserver.isAlive) {
-                view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)
-            }
-        }
-    }
 
     // 指针按下即起蒙层：Initial 阶段直接驱动 Animatable，不等 InteractionSource 回收再重组（COUI 列表按压同拍）
     val pressObserver = Modifier.pointerInput(enabled) {
@@ -183,35 +166,26 @@ fun CouiArrowRow(
         }
     }
 
-    LaunchedEffect(holdMask) {
+    LaunchedEffect(holdMask, holdMaskWhile) {
         if (!holdMask) return@LaunchedEffect
-        if (holdMaskOnDialog) {
-            // 等底部弹窗打开（宿主窗口失焦）；600ms 内未失焦说明没真正弹出，直接释放
-            val lostFocus = withTimeoutOrNull(600) {
-                snapshotFlow { windowHasFocus.value }.first { !it }
+        if (holdMaskOnNav) {
+            // 等导航启动（最多 600ms，未启动说明没真正跳页，直接释放）
+            val started = withTimeoutOrNull(600) {
+                snapshotFlow { navScope.isRunning }.first { it }
             }
-            if (lostFocus == null) {
+            if (started == null) {
                 holdMask = false
                 scope.launch { mask.animateTo(0f, maskSpring) }
                 return@LaunchedEffect
             }
-            // 等弹窗完全收回（Dialog 销毁后宿主窗口重新获得焦点）再淡出
-            snapshotFlow { windowHasFocus.value }.first { it }
+            // 过渡动画结束（isRunning 回落到静止）后才释放，旧页此时已被盖住，淡出不可见
+            snapshotFlow { navScope.isRunning }.first { !it }
             holdMask = false
             scope.launch { mask.animateTo(0f, maskSpring) }
             return@LaunchedEffect
         }
-        // 等导航启动（最多 600ms，未启动说明没真正跳页，直接释放）
-        val started = withTimeoutOrNull(600) {
-            snapshotFlow { navScope.isRunning }.first { it }
-        }
-        if (started == null) {
-            holdMask = false
-            scope.launch { mask.animateTo(0f, maskSpring) }
-            return@LaunchedEffect
-        }
-        // 过渡动画结束（isRunning 回落到静止）后才释放，旧页此时已被盖住，淡出不可见
-        snapshotFlow { navScope.isRunning }.first { !it }
+        // 底部弹窗行：调用方保持 true 期间蒙层不动；置 false（弹窗完全收回或未真正弹窗）才淡出
+        if (holdMaskWhile == true) return@LaunchedEffect
         holdMask = false
         scope.launch { mask.animateTo(0f, maskSpring) }
     }

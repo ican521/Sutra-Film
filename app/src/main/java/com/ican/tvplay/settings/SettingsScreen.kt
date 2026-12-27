@@ -117,6 +117,11 @@ fun SettingsScreen(
     var showSiteDialog by remember { mutableStateOf(false) }
     // 收藏同步弹窗（从收藏页迁移：局域网设备列表 + 双向/上传/下载模式）
     var showSyncDialog by remember { mutableStateOf(false) }
+    // 4 个底部弹窗行的按压蒙层保持状态：弹窗完全收回（onHidden）后才置回 false
+    var holdConfigMask by remember { mutableStateOf(false) }
+    var holdSiteMask by remember { mutableStateOf(false) }
+    var holdRestoreMask by remember { mutableStateOf(false) }
+    var holdSyncMask by remember { mutableStateOf(false) }
     // 恢复数据前先暂存来源（本地文件 / SAF uri）+ 解析出的摘要，二次确认后再执行
     var pendingRestoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var pendingRestoreFile by remember { mutableStateOf<java.io.File?>(null) }
@@ -214,15 +219,21 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "接口配置",
                 summary = configUrl.ifEmpty { "未设置" },
-                holdMaskOnDialog = true,
-                onClick = { showConfigDialog = true },
+                holdMaskWhile = holdConfigMask,
+                onClick = {
+                    holdConfigMask = true
+                    showConfigDialog = true
+                },
             )
             CouiSettingsDivider()
             CouiArrowRow(
                 title = "首页站源",
                 summary = siteName,
-                holdMaskOnDialog = true,
-                onClick = { showSiteDialog = true },
+                holdMaskWhile = holdSiteMask,
+                onClick = {
+                    holdSiteMask = true
+                    showSiteDialog = true
+                },
             )
         }
         }
@@ -339,9 +350,10 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "恢复数据",
                 summary = "从本机备份列表选择，或从文件导入",
-                holdMaskOnDialog = true,
+                holdMaskWhile = holdRestoreMask,
                 onClick = {
                     if (!restoreBusy) {
+                        holdRestoreMask = true
                         restoreList = com.ican.tvplay.data.BackupManager.listLocalBackups()
                         showRestoreList = true
                     }
@@ -351,8 +363,11 @@ fun SettingsScreen(
             CouiArrowRow(
                 title = "收藏同步",
                 summary = "局域网设备间同步收藏（双向/上传/下载）",
-                holdMaskOnDialog = true,
-                onClick = { showSyncDialog = true },
+                holdMaskWhile = holdSyncMask,
+                onClick = {
+                    holdSyncMask = true
+                    showSyncDialog = true
+                },
             )
         }
         }
@@ -392,6 +407,7 @@ fun SettingsScreen(
         // 正在使用的那条不出现在历史里（它已经在输入框），切走之后会重新出现
         history = configUrlHistory.filter { it != configUrl.trim() },
         onDeleteHistory = { viewModel.removeConfigUrlHistory(it) },
+        onHidden = { holdConfigMask = false },
         onConfirm = {
             // 对标 fongmi：确认即加载，加载框挡住期间给出成功 / 失败结果，不再只弹「已保存」
             showConfigDialog = false
@@ -434,6 +450,7 @@ fun SettingsScreen(
             showSiteDialog = false
         },
         onDismiss = { showSiteDialog = false },
+        onHidden = { holdSiteMask = false },
         isSearchable = { viewModel.isSiteSearchable(it) },
         isChangeable = { viewModel.isSiteChangeable(it) },
         onToggleSearchable = { viewModel.toggleSiteSearchable(it) },
@@ -445,6 +462,7 @@ fun SettingsScreen(
     FavoriteSyncDialog(
         show = showSyncDialog,
         onDismiss = { showSyncDialog = false },
+        onHidden = { holdSyncMask = false },
     )
 
     // 本地备份列表：先选文件，再走同一个摘要确认弹窗
@@ -458,6 +476,7 @@ fun SettingsScreen(
         show = showRestoreList,
         title = "选择备份",
         onDismiss = { showRestoreList = false },
+        onHidden = { holdRestoreMask = false },
     ) {
         val storageReady = com.ican.tvplay.data.BackupManager.storageReady()
         if (restoreList.isEmpty()) {
@@ -645,6 +664,7 @@ private fun ConfigImportDialog(
     onDeleteHistory: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
+    onHidden: () -> Unit = {},
 ) {
     var url by remember { mutableStateOf(initialUrl) }
     // 每次打开都用「当前接口配置」重置输入框：弹窗的 compose 不会被销毁，
@@ -656,6 +676,7 @@ private fun ConfigImportDialog(
         show = show,
         title = "导入配置",
         onDismiss = onDismiss,
+        onHidden = onHidden,
     ) {
         top.yukonga.miuix.kmp.basic.TextField(
             value = url,
@@ -742,6 +763,7 @@ private fun ConfigImportDialog(
 private fun FavoriteSyncDialog(
     show: Boolean,
     onDismiss: () -> Unit,
+    onHidden: () -> Unit = {},
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val devices by viewModel.devices.collectAsStateWithLifecycle()
@@ -763,6 +785,7 @@ private fun FavoriteSyncDialog(
         show = show,
         title = "选择设备",
         onDismiss = onDismiss,
+        onHidden = onHidden,
     ) {
             // 操作行：模式分段按钮（左）| 重新扫描（右）
             Row(

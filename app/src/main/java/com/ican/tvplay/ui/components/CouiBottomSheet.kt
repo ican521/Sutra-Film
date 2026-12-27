@@ -105,6 +105,7 @@ internal fun CouiBottomSheet(
     modifier: Modifier = Modifier,
     draggable: Boolean = true,
     dismissOnClickOutside: Boolean = true,
+    onHidden: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val panel = remember { BottomSheetPanelState() }
@@ -127,6 +128,7 @@ internal fun CouiBottomSheet(
     val currentGeometry = rememberUpdatedState(geometry)
     val currentShow = rememberUpdatedState(show)
     val currentOnDismiss = rememberUpdatedState(onDismiss)
+    val currentOnHidden = rememberUpdatedState(onHidden)
 
     LaunchedEffect(show) {
         if (show) {
@@ -135,6 +137,7 @@ internal fun CouiBottomSheet(
             panel.animateHide(currentGeometry.value)
             panel.visible.value = false
             panel.heightPx.intValue = 0
+            currentOnHidden.value()
         }
     }
 

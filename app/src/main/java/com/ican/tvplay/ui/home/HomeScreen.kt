@@ -1777,6 +1777,7 @@ fun SitePickerDialog(
     currentKey: String,
     onSelect: (TvBoxSite) -> Unit,
     onDismiss: () -> Unit,
+    onHidden: () -> Unit = {},
     isSearchable: (TvBoxSite) -> Boolean = { true },
     isChangeable: (TvBoxSite) -> Boolean = { true },
     onToggleSearchable: (TvBoxSite) -> Unit = {},
@@ -1787,6 +1788,7 @@ fun SitePickerDialog(
         show = show,
         title = "选择站源",
         onDismiss = onDismiss,
+        onHidden = onHidden,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(

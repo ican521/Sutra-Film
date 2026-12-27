@@ -564,7 +564,7 @@
 - 注入方式：只在设置类页面根作用域用 `ProvideCouiPreferenceIndication { }` 局部替换 `LocalIndication`（AppRoot 的 settings / personalization / playbackSettings / updates / updateSchedule 五个 entry + 收藏页 `UpdatesEntry`），**不做全局替换**，不影响自带 ripple 的组件与 `tvCardEffect` 卡片。
 - 圆角不单独裁剪：宿主 miuix `Card` 已用 squircle mask 裁剪内容，蒙层随之切角；后续新增加食 `LocalIndication` 的卡片行应同样放在 Card 内，不要自己再叠裁剪层。
 - **下拉选择行 CouiDropdownRow 按压改原始指针驱动（2026-12-27）**：对齐 COUI 2.3.0 OverlayDropdownPreference（BasicComponent + couiTouchFeedback，按下即进按压态、不等 clickable 的 PressInteraction）；pointerInput 观察按下/抬手、被滚动消费的位移、移出控件矩形，pressed || expanded 共用蒙层进度，展开期间保持、关闭后退去；蒙层颜色取 COUI 列表按压色（`0x33FFFFFF` / `0x1F000000`），弹簧刚度 `438.65f`（`CouiArrowRow` 与 `CouiDropdownRow` 均同此值）。行尾箭头为 COUI 正式版 `ArrowUpDown` 1:1 路径（14×24dp、1.4dp 圆头描边、上下两段贝塞尔），不再用 16dp 自绘双箭头。
-- **CouiArrowRow 底部弹窗行蒙层保持（2026-12-27）**：点击后弹出底部弹窗的设置行（接口配置/首页站源/恢复数据/收藏同步）必须设 `holdMaskOnDialog = true`；按压蒙层保持到 Dialog 退场结束、宿主窗口重新获得焦点后再淡出（点击后等宿主窗口失焦、再等恢复焦点，600ms 未失焦兜底释放）。纯跳转行继续用 `holdMaskOnNav` 保持到导航过渡结束；普通行保持 COUI Item 原样。
+- **CouiArrowRow 底部弹窗行蒙层保持（2026-12-27）**：点击后弹出底部弹窗的设置行（接口配置/首页站源/恢复数据/收藏同步）用 `holdMaskWhile` 外部状态控制；`CouiBottomSheet` / `MiuixBottomSheetDialog` 提供 `onHidden`（退场弹簧结束、面板完全收回后才回调），宿主收到回调把对应 hold 置 false，蒙层才淡出。**禁止再用宿主窗口焦点判断释放**（Dialog 独立窗口焦点变化和蒙层动画有竞态，会出现“变深→变浅→变深”）。若点击因忙碌未真正弹窗（hold 始终 false），蒙层离开点击后立即淡出。纯跳转行继续用 `holdMaskOnNav` 保持到导航过渡结束；普通行保持 COUI Item 原样。
 - 明确不改（仅蒙层无缩放的其它位置，保持原样）：播放器字幕设置「重置」胶囊、首页站源小图标、片单「更多 ›」、普通 `TextButton`/`IconButton`、miuix 确认弹窗按钮。
 ### COUI 配色与暗色风格（2026-12-27）
 - 配色对齐 suqi8/coui（`D:\coui`，ColorOS 风格 COUI 2.3.0）：浅色页面根底 `#F0F1F2`、卡片 `#FFFFFF`、主文字 90% 黑、副文字 54% 黑、分割线 `#1F000000`；深色卡片 `0x1AFFFFFF`（10% 白）、surface 容器 `#1E1E1E`、抬升 `#333333`、主文字 90% 白、副文字 54% 白、分割线 `#33FFFFFF`；默认主题蓝改 COUI 蓝（浅 `#0080FF` / 深 `#1A8CFF`），`themeColor == 0` 走这套。
