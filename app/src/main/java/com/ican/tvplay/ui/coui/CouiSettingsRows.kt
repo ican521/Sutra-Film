@@ -31,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -352,7 +353,7 @@ fun CouiDropdownRow(
                         CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
                     },
                 )
-                DoubleChevronIcon(
+                CouiArrowUpDownIcon(
                     color = if (actualEnabled) {
                         CouiTheme.colorScheme.onSurfaceVariant
                     } else {
@@ -378,28 +379,32 @@ fun CouiDropdownRow(
     }
 }
 
-/** 下拉行尾指示：上、下叠放的双箭头（COUI 库未提供该图标，按其演示页样式自绘）。 */
+/**
+ * 下拉行尾指示：COUI 正式版 `COUIIcons.Basic.ArrowUpDown` 1:1 路径
+ * （14x24dp 视口，两条 1.4dp 圆头描边上下箭头，对应 ColorOS coui_pop_up_next_normal.xml）。
+ */
 @Composable
-private fun DoubleChevronIcon(
+private fun CouiArrowUpDownIcon(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier.size(16.dp)) {
-        val w = size.width
-        val h = size.height
-        val stroke = 1.6.dp.toPx()
+    Canvas(modifier = modifier.size(width = 14.dp, height = 24.dp)) {
+        val s = size.width / 14f
+        val stroke = Stroke(width = 1.4f * s, cap = StrokeCap.Round)
         val up = Path().apply {
-            moveTo(w * 0.24f, h * 0.42f)
-            lineTo(w * 0.5f, h * 0.16f)
-            lineTo(w * 0.76f, h * 0.42f)
+            moveTo(4.199f * s, 10f * s)
+            lineTo(8.328f * s, 5.413f * s)
+            cubicTo(8.526f * s, 5.192f * s, 8.872f * s, 5.192f * s, 9.071f * s, 5.413f * s)
+            lineTo(13.199f * s, 10f * s)
         }
         val down = Path().apply {
-            moveTo(w * 0.24f, h * 0.58f)
-            lineTo(w * 0.5f, h * 0.84f)
-            lineTo(w * 0.76f, h * 0.58f)
+            moveTo(13.199f * s, 14f * s)
+            lineTo(9.071f * s, 18.587f * s)
+            cubicTo(8.872f * s, 18.808f * s, 8.526f * s, 18.808f * s, 8.328f * s, 18.587f * s)
+            lineTo(4.199f * s, 14f * s)
         }
-        drawPath(path = up, color = color, style = Stroke(width = stroke))
-        drawPath(path = down, color = color, style = Stroke(width = stroke))
+        drawPath(path = up, color = color, style = stroke)
+        drawPath(path = down, color = color, style = stroke)
     }
 }
 
