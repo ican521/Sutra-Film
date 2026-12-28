@@ -136,21 +136,31 @@ fun MultiSourceSearchResults(
             }
     }
 
+    // 站源胶囊按压回弹时会短暂超出列表可视宽度；左侧列表四周留出溢出余量，
+    // 避免 LazyColumn 边界把胶囊左右圆角裁掉。胶囊可视位置/宽度和右侧网格位置保持不变。
+    val siteListBleed = 6.dp
+
     // ========== 主体：左站源列表 + 右卡片网格（左右边距与顶栏同一基准）==========
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .padding(horizontal = pageHorizontalPadding()),
+            .padding(start = pageHorizontalPadding() - siteListBleed, end = pageHorizontalPadding()),
     ) {
             // 左侧站源列表（纵向；与右侧网格第一行卡片顶部齐平）
+            // 左右通过 contentPadding 留出边距，列表本身不充当裁剪容器
             // imePadding：窗口禁用系统避让后，键盘弹出时列表底部仍可滚动到键盘上方
             LazyColumn(
                 modifier = Modifier
-                    .width(siteListWidth)
+                    .width(siteListWidth + siteListBleed * 2)
                     .fillMaxHeight()
                     .imePadding(),
                 verticalArrangement = Arrangement.spacedBy(Spacing.siteListItemGap),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(top = topPadding, bottom = Spacing.contentBottomInset),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = siteListBleed,
+                    end = siteListBleed,
+                    top = topPadding,
+                    bottom = Spacing.contentBottomInset,
+                ),
             ) {
                 // 「全部」合并视图入口（仅在有搜索词时显示；未搜索时本页不出现）
                 if (searchedQuery.isNotBlank()) {
@@ -181,8 +191,8 @@ fun MultiSourceSearchResults(
                 }
             }
 
-            // 站源列表与卡片网格之间的间距
-            Spacer(modifier = Modifier.width(Spacing.searchGridGap))
+            // 站源列表与卡片网格之间的间距（扣除列表两侧溢出余量，网格起点保持不变）
+            Spacer(modifier = Modifier.width(Spacing.searchGridGap - siteListBleed))
 
             // 右侧卡片网格：竖版海报（手机强制 2 列，大屏自适应）／长条横卡（按剩余宽度自适应列数）
             BoxWithConstraints(
