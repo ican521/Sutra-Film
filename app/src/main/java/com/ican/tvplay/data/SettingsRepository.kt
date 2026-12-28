@@ -113,8 +113,12 @@ class SettingsRepository(context: Context) {
     val blurEnabled: StateFlow<Boolean> = _blurEnabled.asStateFlow()
 
     fun setBlurEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_BLUR_ENABLED, enabled).apply()
+        prefs.edit().apply {
+            putBoolean(KEY_BLUR_ENABLED, enabled)
+            if (enabled) putBoolean(KEY_GLASS_ENABLED, false)
+        }.apply()
         _blurEnabled.value = enabled
+        if (enabled) _glassEnabled.value = false
     }
 
     /** 个性化：顶栏毛玻璃（独立开关；首次升级沿用旧「模糊」开关的状态） */
@@ -153,8 +157,12 @@ class SettingsRepository(context: Context) {
     }
 
     fun setGlassEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_GLASS_ENABLED, enabled).apply()
+        prefs.edit().apply {
+            putBoolean(KEY_GLASS_ENABLED, enabled)
+            if (enabled) putBoolean(KEY_BLUR_ENABLED, false)
+        }.apply()
         _glassEnabled.value = enabled
+        if (enabled) _blurEnabled.value = false
     }
 
     /** 检查更新开关（默认开；关掉后 App 完全不请求更新信息） */

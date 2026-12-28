@@ -173,9 +173,9 @@ fun PersonalizationScreen(
                     )
                     CouiSettingsDivider()
                     CouiSwitchRow(
-                        title = "底栏模糊",
+                        title = "底栏毛玻璃",
                         summary = if (blurSupported) {
-                            "只作用于底栏背景；开启液态玻璃时底栏优先走玻璃"
+                            "只作用于底栏背景，内容滚动时透出模糊底色（与液态玻璃互斥）"
                         } else {
                             "当前系统版本不支持（需要 Android 13 及以上）"
                         },
@@ -187,7 +187,7 @@ fun PersonalizationScreen(
                     CouiSwitchRow(
                         title = "液态玻璃",
                         summary = if (blurSupported) {
-                            "只作用于底栏：胶囊折射背后内容、带边缘高光与色散。开启后底栏优先走玻璃，不再显示毛玻璃"
+                            "只作用于底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
                         } else {
                             "当前系统版本不支持（需要 Android 13 及以上）"
                         },

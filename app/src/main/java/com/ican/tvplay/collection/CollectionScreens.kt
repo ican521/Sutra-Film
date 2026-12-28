@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -85,9 +87,12 @@ import com.ican.tvplay.ui.components.videoGridColumns
 import com.ican.tvplay.ui.coui.CouiArrowRow
 import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.CouiTopBarGlow
+import com.ican.tvplay.ui.coui.CouiTopBarGlowExtraHeight
 import com.ican.tvplay.ui.coui.glowScrollOffsetPx
 import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.theme.CenteredTopBarTitleStyle
+import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.PosterActionScrim
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
@@ -104,26 +109,67 @@ fun FavoritesScreen(
     onUpdatesClick: () -> Unit = {},
     onBack: () -> Unit = {},
 ) {
-    // 固定居中大标题顶栏（不透明 surface 底色）
+    // 与设置页同源：固定居中标题顶栏 + COUI 渐进模糊（滚动前不绘制，滚动后从顶栏顶部渐显并带 24dp 溢出带）
     val barColor = barContainerColor()
+    val isDark = LocalDarkTheme.current
+    val gridState = rememberLazyGridState()
+    val couiBackdrop = rememberCouiPageBackdrop(LocalBarBlurEnabled.current, barColor)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val glowHeight = statusBarTop + Spacing.centeredTopBarHeight + CouiTopBarGlowExtraHeight
+    val glowScrollOffsetPx = gridState.glowScrollOffsetPx()
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .barBlurBackground(barColor)
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .height(Spacing.centeredTopBarHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "我的收藏",
-                        style = CenteredTopBarTitleStyle,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
+            CouiSettingsTheme {
+                if (couiBackdrop != null) {
+                    Layout(
+                        content = {
+                            CouiTopBarGlow(
+                                backdrop = couiBackdrop,
+                                scrollOffsetPx = glowScrollOffsetPx,
+                                isDark = isDark,
+                                baseColor = barColor,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(WindowInsets.statusBars.asPaddingValues())
+                                    .height(Spacing.centeredTopBarHeight),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "我的收藏",
+                                    style = CenteredTopBarTitleStyle,
+                                    color = MiuixTheme.colorScheme.onBackground,
+                                )
+                            }
+                        },
+                    ) { measurables, constraints ->
+                        val glowPlaceable = measurables.first().measure(
+                            Constraints.fixed(constraints.maxWidth, glowHeight.roundToPx()),
+                        )
+                        val barPlaceable = measurables.last().measure(constraints)
+                        layout(barPlaceable.width, barPlaceable.height) {
+                            glowPlaceable.placeRelative(0, 0)
+                            barPlaceable.placeRelative(0, 0)
+                        }
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(barColor)
+                            .padding(WindowInsets.statusBars.asPaddingValues())
+                            .height(Spacing.centeredTopBarHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "我的收藏",
+                            style = CenteredTopBarTitleStyle,
+                            color = MiuixTheme.colorScheme.onBackground,
+                        )
+                    }
                 }
             }
         },
@@ -131,11 +177,16 @@ fun FavoritesScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = Modifier.barBackdropLayer()) {
+        Box(
+            modifier = Modifier.then(
+                if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier,
+            ),
+        ) {
             FavoritesContent(
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,
                 onUpdatesClick = onUpdatesClick,
+                gridState = gridState,
             )
         }
     }
@@ -225,6 +276,7 @@ private fun FavoritesContent(
     topPadding: Dp,
     onPlay: (videoId: String, episodeIndex: Int, flag: String, preInitialized: Boolean) -> Unit,
     onUpdatesClick: () -> Unit,
+    gridState: LazyGridState? = null,
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val updatesViewModel = appViewModel { com.ican.tvplay.ui.UpdatesViewModel(this) }
@@ -246,6 +298,8 @@ private fun FavoritesContent(
     // 同时把海报重载代数 +1 让全部海报绕开缓存重新走加载链（图床风控假图靠 PosterImage 重试恢复）
     var refreshing by remember { mutableStateOf(false) }
     var posterEpoch by remember { mutableIntStateOf(0) }
+    val internalGridState = rememberLazyGridState()
+    val effectiveGridState = gridState ?: internalGridState
 
     // 编辑模式下按返回 = 取消编辑（不退出页面）；清空弹窗打开时返回由弹窗自行消费
     BackHandler(enabled = editMode && !showConfirm) { editMode = false }
@@ -302,6 +356,7 @@ private fun FavoritesContent(
                     refreshTexts = listOf("下拉刷新", "松开刷新", "正在修复封面", "刷新完成"),
                 ) {
                 LazyVerticalGrid(
+                    state = effectiveGridState,
                     columns = videoGridColumns(
                         homeLayoutSize,
                         com.ican.tvplay.ui.components.posterColumnsForCurrentOrientation(
