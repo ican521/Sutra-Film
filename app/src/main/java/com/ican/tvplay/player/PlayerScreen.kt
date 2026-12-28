@@ -3665,21 +3665,23 @@ private fun PreviewPlayerArea(
                         pressCircleSize = 40.dp,
                     )
                     Spacer(modifier = Modifier.weight(1f))
-                    // 投屏（fongmi view_control_vod 顶栏右侧 cast）：图标用蜂米 ic_control_cast，
-                    // 与返回键同为 48dp 纯图标、无底色；常驻显示，没有可投内容时点了不动作
+                    // 投屏（fongmi view_control_vod 顶栏右侧 cast）：与返回/播放/全屏共用同一按压圆底组件，
+                    // 图标缩到 20dp 与其它图标的视觉体量平衡；常驻显示，没有可投内容时点了不动作
                     onCast?.let { cast ->
-                        PlainTopBtn(
+                        PlayerOverlayIconButton(
                             icon = AppIcons.Cast,
                             desc = "投屏",
-                            pressEffect = true,
                             onClick = cast,
+                            boxSize = 48.dp,
+                            iconSize = 20.dp,
+                            pressCircleSize = 40.dp,
                         )
                     }
                 }
 
-                // 中部不再有上集/播放暂停/下集：播放暂停缩为 32dp 钮移到片头左侧，
+                // 中部不再有上集/播放暂停/下集：播放暂停缩为 40dp 钮移到片头左侧，
                 // 片尾右侧改为进全屏的展开钮（见底部进度条行）
-                // 底部：进度条（fongmi: PlayerSeekView 左右 16dp padding，容器 paddingBottom 8dp）
+                // 底部：进度条（左右 8dp 让图标中心与顶栏对齐，容器 paddingBottom 4dp）
                 // 不挂底部渐变阴影：进度条行直接叠加在视频画面上
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -3690,7 +3692,7 @@ private fun PreviewPlayerArea(
                         // 底部 4dp 抵消按钮从 32dp 增到 40dp 的高度差，图标与进度条垂直中心保持原位
                         .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 ) {
-                    // 片头左侧：播放/暂停（32dp 圆钮 + 20dp 图标，与标题行收藏钮同级热区）
+                    // 片头左侧：播放/暂停（40dp 热区 + 24dp 图标，与顶栏图标中心对齐）
                     MiniSmallBtn(
                         icon = if (playerState.playing) AppIcons.Pause else AppIcons.Play,
                         desc = if (playerState.playing) "暂停" else "播放",
