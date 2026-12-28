@@ -4,11 +4,11 @@ import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -68,6 +69,21 @@ import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.GridView
 import io.github.suqi8.coui.kmp.icon.extended.ListView
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlin.math.PI
+
+// COUI SearchBar 原版弹簧：搜索栏状态切换 response 0.5 / bounce 0.25；
+// 右侧外置按钮回到常态 response 0.4 / bounce 0.3，从 0.5 倍放大回 1 倍
+private val SearchBarStateChangeSpring = spring<Float>(
+    dampingRatio = 0.75f,
+    stiffness = (4f * PI.toFloat()).let { it * it },
+    visibilityThreshold = 0.001f,
+)
+private val SearchOuterButtonToNormalSpring = spring<Float>(
+    dampingRatio = 0.7f,
+    stiffness = (5f * PI.toFloat()).let { it * it },
+    visibilityThreshold = 0.001f,
+)
+private const val SearchOuterButtonInitScale = 0.5f
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -96,6 +112,11 @@ fun SearchHomeScreen(
     var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
+    // COUI SearchBar 外置按钮动画：先让搜索栏按弹簧让出右侧槽位，槽位完全展开后再让按钮从 0.5 倍放大到 1 倍
+    val switchSlot = remember { Animatable(if (startEditing) 0f else 1f) }
+    val switchScale = remember { Animatable(1f) }
+    var switchVisible by remember { mutableStateOf(!startEditing) }
+    var switchAnimInitialized by remember { mutableStateOf(false) }
 
     // 输入时点击搜索栏以外区域（含历史/推荐词）收起输入法：清焦点（InputField 收起态不自接管外部点击）
     val focusManager = LocalFocusManager.current
@@ -105,6 +126,23 @@ fun SearchHomeScreen(
         if (initialQuery.isNotBlank()) {
             editing = false
             if (!multiVm.hasResultsFor(initialQuery)) multiVm.searchAll(initialQuery)
+        }
+    }
+
+    LaunchedEffect(editing) {
+        if (!switchAnimInitialized) {
+            switchAnimInitialized = true
+            return@LaunchedEffect
+        }
+        if (editing) {
+            switchVisible = false
+            switchSlot.animateTo(0f, SearchBarStateChangeSpring)
+        } else {
+            switchVisible = false
+            switchSlot.animateTo(1f, SearchBarStateChangeSpring)
+            switchScale.snapTo(SearchOuterButtonInitScale)
+            switchVisible = true
+            switchScale.animateTo(1f, SearchOuterButtonToNormalSpring)
         }
     }
 
@@ -185,40 +223,38 @@ fun SearchHomeScreen(
                     )
 
                     // 右上角：结果卡片样式切换钮（竖版海报网格 ↔ 长条横卡），值持久化到设置
-                    // 切换编辑态时只做横向展开/收起，不加淡入淡出：alpha 层会让 COUI 材质按钮离屏绘制变黑
-                    AnimatedVisibility(
-                        visible = !editing,
-                        enter = expandHorizontally(
-                            animationSpec = tween(200),
-                            expandFrom = Alignment.End,
-                            clip = false,
+                    // 抄 COUI SearchBar 外置按钮：搜索栏先按状态弹簧让出槽位，槽位完全展开后按钮再从 0.5 倍放大出现；
+                    // 动画只改实际尺寸不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑
+                    Box(
+                        modifier = Modifier.width(
+                            (Spacing.topBarItemGap + Spacing.circleButton) *
+                                switchSlot.value.coerceIn(0f, 1f),
                         ),
-                        exit = shrinkHorizontally(
-                            animationSpec = tween(200),
-                            shrinkTowards = Alignment.End,
-                            clip = false,
-                        ),
+                        contentAlignment = Alignment.CenterEnd,
                     ) {
-                        val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
-                        val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
-                        CouiSettingsTheme {
-                            val switchMaterial = LocalCOUIMaterialEffectEnabled.current
-                            CouiIconButton(
-                                onClick = { multiVm.toggleCardStyle() },
-                                modifier = Modifier
-                                    .padding(start = Spacing.topBarItemGap)
-                                    .size(Spacing.circleButton),
-                                material = switchMaterial,
-                                backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
-                                cornerRadius = Spacing.circleButton / 2f,
-                            ) {
-                                Icon(
-                                    // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「宽卡」图标
-                                    imageVector = if (wide) COUIIcons.GridView else COUIIcons.ListView,
-                                    contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
-                                    tint = COUITheme.colorScheme.labelPrimary,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                        if (switchVisible) {
+                            val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
+                            val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
+                            val buttonSize = Spacing.circleButton * switchScale.value
+                            CouiSettingsTheme {
+                                val switchMaterial = LocalCOUIMaterialEffectEnabled.current
+                                CouiIconButton(
+                                    onClick = { multiVm.toggleCardStyle() },
+                                    modifier = Modifier.size(buttonSize),
+                                    material = switchMaterial,
+                                    backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
+                                    cornerRadius = buttonSize / 2f,
+                                    minWidth = buttonSize,
+                                    minHeight = buttonSize,
+                                ) {
+                                    Icon(
+                                        // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「宽卡」图标
+                                        imageVector = if (wide) COUIIcons.GridView else COUIIcons.ListView,
+                                        contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
+                                        tint = COUITheme.colorScheme.labelPrimary,
+                                        modifier = Modifier.size(20.dp * switchScale.value),
+                                    )
+                                }
                             }
                         }
                     }
