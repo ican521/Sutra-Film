@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -56,18 +58,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TabRow
-import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.TabRowWithContour
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.data.EpisodeNumber
@@ -76,12 +77,17 @@ import com.ican.tvplay.data.local.HistoryEntity
 import com.ican.tvplay.ui.CollectionViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.EmptyState
-import com.ican.tvplay.ui.components.MiuixBackButton
-import com.ican.tvplay.ui.components.MiuixConfirmDialog
+import com.ican.tvplay.ui.components.CouiConfirmDialog
+import com.ican.tvplay.ui.components.LocalBarBlurEnabled
 import com.ican.tvplay.ui.components.pageHorizontalPadding
-import com.ican.tvplay.ui.components.ProvideCouiPreferenceIndication
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
+import com.ican.tvplay.ui.coui.CouiArrowRow
+import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.glowScrollOffsetPx
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
+import com.ican.tvplay.ui.theme.CenteredTopBarTitleStyle
 import com.ican.tvplay.ui.theme.PosterActionScrim
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
@@ -115,7 +121,7 @@ fun FavoritesScreen(
                 ) {
                     Text(
                         text = "我的收藏",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = CenteredTopBarTitleStyle,
                         color = MiuixTheme.colorScheme.onBackground,
                     )
                 }
@@ -137,7 +143,7 @@ fun FavoritesScreen(
 
 /**
  * 合并页「我的」（「合并收藏与历史」开关打开时顶替单独的收藏页 / 历史页）：
- * 顶栏原来那行居中大标题换成 miuix 官方 [TabRow]（收藏 / 历史），两个 Tab 的列表内容直接复用
+ * 顶栏原来那行居中大标题换成 COUI [TabRowWithContour] 胶囊分段标签栏（收藏 / 历史），两个 Tab 的列表内容直接复用
  * [FavoritesContent] / [HistoryContent]（两者本来就是按「Tab 内复用」写的，顶部留白传内边距即可）。
  *
  * 用不跨越页序的 HorizontalPager 承载：切 Tab 不重建列表、不丢滚动位置，左右滑动也能切。
@@ -160,7 +166,7 @@ fun RecordsScreen(
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            // 顶栏高度 = TabRow 42dp + 上下各 16dp 留白（共 74dp）：切换按钮下沿距栏底 16dp
+            // 顶栏高度 = COUI 胶囊标签栏 40dp + 上下各 16dp 留白（共 72dp）
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -168,20 +174,17 @@ fun RecordsScreen(
                     .padding(WindowInsets.statusBars.asPaddingValues())
                     .padding(top = 16.dp, bottom = 16.dp),
             ) {
-                TabRow(
-                    tabs = tabs,
-                    selectedTabIndex = selected,
-                    onTabSelected = { index ->
-                        selected = index
-                        scope.launch { pagerState.animateScrollToPage(index) }
-                    },
-                    // 整条行底必须透明：miuix 默认用 surface 铺满一整条，会把顶栏毛玻璃盖成一块纯色，
-                    // 表现就是「两个 Tab 中间那 16dp 缝隙是黑的」。选中态的底仍由 surfaceContainer 提供
-                    colors = TabRowDefaults.tabRowColors(backgroundColor = Color.Transparent),
-                    // 两个切换按钮之间留 16dp（miuix 默认 9dp），与上下留白同一档
-                    itemSpacing = 16.dp,
-                    modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
-                )
+                CouiSettingsTheme {
+                    TabRowWithContour(
+                        tabs = tabs,
+                        selectedTabIndex = selected,
+                        onTabSelected = { index ->
+                            selected = index
+                            scope.launch { pagerState.animateScrollToPage(index) }
+                        },
+                        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal),
+                    )
+                }
             }
         },
         contentWindowInsets = WindowInsets.systemBars
@@ -363,8 +366,8 @@ private fun FavoritesContent(
             }
         }
 
-    // 清空全部确认弹窗（KernelSU 同款 miuix WindowDialog）
-    MiuixConfirmDialog(
+    // 清空全部确认弹窗（COUI OverlayDialog）
+    CouiConfirmDialog(
         show = showConfirm,
         title = "删除全部收藏",
         content = "确定要清空所有收藏吗？此操作不可恢复。",
@@ -387,20 +390,22 @@ private fun FavoritesContent(
  * 收藏页顶部的「追番更新」入口：只汇总「攒着未看」的总数，
  * 点击进入追番更新页。没有任何更新时也保留入口（说明文字改为引导语）。
  *
- * 用 miuix ArrowPreference，与设置页入口同构：标题 / 副标题沿用 ArrowPreference
- * 默认字号；有更新时右侧显示数字角标（覆盖默认箭头），无更新时显示默认箭头。
+ * 使用 COUI 2.3.0 原生 ArrowPreference + Card，与已迁移的设置页入口同款。
  */
 @Composable
 private fun UpdatesEntry(
     count: Int,
     onClick: () -> Unit,
 ) {
-    // 「追番更新」入口与设置页入口同款：按压蒙层走 COUI 规则（其它卡片不受影响）
-    ProvideCouiPreferenceIndication {
-        Card(modifier = Modifier.fillMaxWidth()) {
-            ArrowPreference(
+    CouiSettingsTheme {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            CouiArrowRow(
                 title = "追番更新",
                 summary = if (count == 0) "收藏的剧集有更新时会在这里提醒" else "攒着 $count 部未看",
+                holdMaskOnNav = true,
                 onClick = onClick,
             )
         }
@@ -541,32 +546,43 @@ fun HistoryScreen(
     /** 是否显示顶栏返回钮：作为底栏 Tab 页时传 false（系统返回键由根级 BackHandler 回首页 Tab） */
     showBack: Boolean = true,
 ) {
-    // 固定居中大标题顶栏（不透明 surface 底色）
+    // 带返回键的二级页：COUI 固定小标题 + 渐进模糊；底栏 Tab 页保留原居中顶栏
     val barColor = barContainerColor()
+    val couiBackdrop = rememberCouiPageBackdrop(showBack && LocalBarBlurEnabled.current, barColor)
+    val historyGridState = rememberLazyGridState(
+        cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(
+            aheadFraction = 1f,
+            behindFraction = 0.5f,
+        ),
+    )
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .barBlurBackground(barColor)
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .height(Spacing.centeredTopBarHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (showBack) {
-                        Box(modifier = Modifier.align(Alignment.CenterStart).padding(start = pageHorizontalPadding())) {
-                            // 返回箭头不画圆形底色，尺寸/图标与其他页返回键一致（48dp 按钮 + 20dp 图标）
-                            MiuixBackButton(onClick = onBack, showBackground = false)
-                        }
+            if (showBack) {
+                CouiSecondaryTopBar(
+                    title = "播放历史",
+                    onBack = onBack,
+                    backdrop = couiBackdrop,
+                    scrollOffsetPx = historyGridState.glowScrollOffsetPx(),
+                    barColor = barColor,
+                )
+            } else {
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .barBlurBackground(barColor)
+                            .padding(WindowInsets.statusBars.asPaddingValues())
+                            .height(Spacing.centeredTopBarHeight),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "播放历史",
+                            style = CenteredTopBarTitleStyle,
+                            color = MiuixTheme.colorScheme.onBackground,
+                        )
                     }
-                    Text(
-                        text = "播放历史",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
                 }
             }
         },
@@ -574,10 +590,18 @@ fun HistoryScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = Modifier.barBackdropLayer()) {
+        Box(
+            modifier = when {
+                showBack && couiBackdrop != null -> Modifier.layerBackdrop(couiBackdrop)
+                showBack -> Modifier
+                else -> Modifier.barBackdropLayer()
+            },
+        ) {
             HistoryContent(
+                // 二级页与底栏 Tab 均紧贴上方栏底边（二级页统一 0dp 顶距）
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,
+                gridStateOverride = if (showBack) historyGridState else null,
             )
         }
     }
@@ -592,6 +616,7 @@ fun HistoryScreen(
 private fun HistoryContent(
     topPadding: Dp,
     onPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit,
+    gridStateOverride: LazyGridState? = null,
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val histories by viewModel.histories.collectAsStateWithLifecycle()
@@ -605,12 +630,13 @@ private fun HistoryContent(
     // 预取窗口：默认只向前预取视口 10%~50%、向后 0 像素，快滑时每张卡都是「滚到眼前才开始组合」，
     // 组合峰值直接压在帧预算上。开大窗口后卡片在滚动途中/空闲期就被提前组合与预测量，
     // 滑到眼前只剩贴图（官方 LazyLayoutCacheWindow；Meta 与 Google 联合实测可降约 8% 大卡顿）
-    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(
+    val defaultGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState(
         cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(
             aheadFraction = 1f,
             behindFraction = 0.5f,
         ),
     )
+    val gridState = gridStateOverride ?: defaultGridState
 
     // 编辑模式：长按卡片进入（卡片显示叉号）；编辑模式内再长按 → 清空全部确认弹窗；返回键退出
     var editMode by remember { mutableStateOf(false) }
@@ -738,8 +764,8 @@ private fun HistoryContent(
             }
         }
 
-    // 清空全部确认弹窗（与收藏页同款，KernelSU miuix WindowDialog）
-    MiuixConfirmDialog(
+    // 清空全部确认弹窗（与收藏页同款 COUI OverlayDialog）
+    CouiConfirmDialog(
         show = showConfirm,
         title = "删除全部播放历史",
         content = "确定要清空所有播放记录吗？此操作不可恢复。",
