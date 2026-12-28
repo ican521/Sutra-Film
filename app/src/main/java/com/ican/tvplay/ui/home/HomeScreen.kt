@@ -147,6 +147,7 @@ import com.ican.tvplay.ui.components.topLevelContentPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiTopBarGlow
+import com.ican.tvplay.ui.coui.CouiTopBarGlowExtraHeight
 import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
@@ -1420,33 +1421,12 @@ fun HomeScreen(
         val collapsiblePx = searchRowMaxCollapsePx + gapPx * 2 + tabRowPx
         val collapsibleDp = with(density) { collapsiblePx.toDp() }
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 裁剪必须排在 Modifier.layout 之外（先于它）：clipToBounds 只按「自身尺寸」裁，
-                // 而 Modifier.layout 只改「上报给父级的高度」、不改子节点尺寸 ——
-                // 若把裁剪放在 layout 内侧，裁到的是定高的玻璃层（等于没裁），
-                // 玻璃会一直保持展开态高度，表现为「顶栏不收缩、留一大块空白」
-                .clipToBounds()
-                .layout { measurable, constraints ->
-                    // 玻璃层按展开态高度测量：尺寸恒定，模糊图层不会被反复重建
-                    val placeable = measurable.measure(
-                        Constraints(
-                            maxWidth = constraints.maxWidth,
-                            maxHeight = bandHeightPx,
-                        ),
-                    )
-                    // 可见高度 = 展开态高度 - 折叠量：只在 measure 阶段读 state
-                    val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
-                        .coerceIn(0, placeable.height)
-                    layout(constraints.maxWidth, visible) { placeable.place(0, 0) }
-                },
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(bandHeightDp),
-            ) {
+        val glowExtraPx = with(density) { CouiTopBarGlowExtraHeight.toPx() }.roundToInt()
+        // 渐变模糊层独立于前景裁剪：高度 = 当前可见顶栏 + 24dp 溢出带，
+        // 不再被顶栏自身的 clipToBounds 裁在底边；前景搜索行/Tab 仍按可见高度裁剪
+        Layout(
+            modifier = Modifier.fillMaxWidth(),
+            content = {
                 if (couiBackdrop != null) {
                     // 与设置页/收藏页同源：滚动前不绘制，开始滚动后从顶部渐显
                     CouiTopBarGlow(
@@ -1454,20 +1434,36 @@ fun HomeScreen(
                         scrollOffsetPx = { searchRowCollapsePx },
                         isDark = isDark,
                         baseColor = barColor,
-                        modifier = Modifier.matchParentSize(),
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(barColor),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(bandHeightDp),
+                        // 裁剪必须排在 Modifier.layout 之外（先于它）：clipToBounds 只按「自身尺寸」裁，
+                        // 而 Modifier.layout 只改「上报给父级的高度」、不改子节点尺寸
+                        .clipToBounds()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(
+                                Constraints(
+                                    maxWidth = constraints.maxWidth,
+                                    maxHeight = bandHeightPx,
+                                ),
+                            )
+                            // 可见高度 = 展开态高度 - 折叠量：只在 measure 阶段读 state
+                            val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
+                                .coerceIn(0, placeable.height)
+                            layout(constraints.maxWidth, visible) { placeable.place(0, 0) }
+                        },
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(bandHeightDp)
+                            .then(
+                                if (couiBackdrop == null) Modifier.background(barColor) else Modifier,
+                            ),
+                    ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))
 
@@ -1555,7 +1551,26 @@ fun HomeScreen(
                         }
                     }
                 }
+                }
+            },
+        ) { measurables, constraints ->
+            val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
+                .coerceIn(0, bandHeightPx)
+            val glowPlaceable = if (couiBackdrop != null) {
+                measurables.first().measure(
+                    Constraints.fixed(constraints.maxWidth, visible + glowExtraPx),
+                )
+            } else {
+                null
             }
+            val barPlaceable = measurables.last().measure(
+                Constraints(maxWidth = constraints.maxWidth),
+            )
+            layout(constraints.maxWidth, visible) {
+                glowPlaceable?.placeRelative(0, 0)
+                barPlaceable.placeRelative(0, 0)
+            }
+        }
         }
         }
     }
