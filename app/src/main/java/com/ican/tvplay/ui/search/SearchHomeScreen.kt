@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,7 +41,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -70,7 +70,6 @@ import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.GridView
 import io.github.suqi8.coui.kmp.icon.extended.ListView
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 
@@ -87,7 +86,7 @@ private val SearchOuterButtonToNormalSpring = spring<Float>(
     visibilityThreshold = 0.001f,
 )
 private const val SearchOuterButtonInitScale = 0.5f
-private const val SearchOuterButtonRevealSlotProgress = 0.8f
+private val SearchOuterButtonEnterOffset = 24.dp
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -116,7 +115,7 @@ fun SearchHomeScreen(
     var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
-    // COUI SearchBar 外置按钮动画：搜索栏按弹簧让出右侧槽位，槽位让出约 80% 时按钮提前从 0.5 倍放大出现
+    // COUI SearchBar 外置按钮动画：搜索栏开始收缩的同时，右侧按钮从右侧滑入并从 0.5 倍放大出现
     val switchSlot = remember { Animatable(if (startEditing) 0f else 1f) }
     val switchScale = remember { Animatable(1f) }
     var switchVisible by remember { mutableStateOf(!startEditing) }
@@ -143,11 +142,9 @@ fun SearchHomeScreen(
             switchSlot.animateTo(0f, SearchBarStateChangeSpring)
         } else {
             switchVisible = false
-            val slotJob = launch { switchSlot.animateTo(1f, SearchBarStateChangeSpring) }
-            snapshotFlow { switchSlot.value }
-                .first { it >= SearchOuterButtonRevealSlotProgress }
             switchScale.snapTo(SearchOuterButtonInitScale)
             switchVisible = true
+            val slotJob = launch { switchSlot.animateTo(1f, SearchBarStateChangeSpring) }
             switchScale.animateTo(1f, SearchOuterButtonToNormalSpring)
             slotJob.join()
         }
@@ -243,11 +240,15 @@ fun SearchHomeScreen(
                             val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
                             val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
                             val buttonSize = Spacing.circleButton * switchScale.value
+                            val enterProgress = ((switchScale.value - SearchOuterButtonInitScale) /
+                                (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
                             CouiSettingsTheme {
                                 val switchMaterial = LocalCOUIMaterialEffectEnabled.current
                                 CouiIconButton(
                                     onClick = { multiVm.toggleCardStyle() },
-                                    modifier = Modifier.size(buttonSize),
+                                    modifier = Modifier
+                                        .offset(x = SearchOuterButtonEnterOffset * (1f - enterProgress))
+                                        .size(buttonSize),
                                     material = switchMaterial,
                                     backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
                                     cornerRadius = buttonSize / 2f,
