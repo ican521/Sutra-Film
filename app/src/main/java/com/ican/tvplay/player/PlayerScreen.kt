@@ -47,6 +47,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
@@ -233,13 +234,14 @@ import com.ican.tvplay.player.cast.CastVideo
 import com.ican.tvplay.ui.appContainer
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
-import com.ican.tvplay.ui.components.dialogBottomMargin
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.ChevronBackward
 import com.ican.tvplay.ui.theme.BrandPink
 import com.ican.tvplay.ui.theme.DarkDialogRow
 import com.ican.tvplay.ui.theme.DarkDialogRowText
@@ -3654,13 +3656,14 @@ private fun PreviewPlayerArea(
                         .fillMaxWidth()
                         .padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 ) {
-                    CouiSettingsTheme {
-                        CouiBackButton(
-                            onClick = { onBack() },
-                            modifier = Modifier.size(Spacing.circleButton),
-                            tint = Color.White,
-                        )
-                    }
+                    PlayerOverlayIconButton(
+                        icon = COUIIcons.ChevronBackward,
+                        desc = "返回",
+                        onClick = { onBack() },
+                        boxSize = 48.dp,
+                        iconSize = 32.dp,
+                        pressCircleSize = 40.dp,
+                    )
                     Spacer(modifier = Modifier.weight(1f))
                     // 投屏（fongmi view_control_vod 顶栏右侧 cast）：图标用蜂米 ic_control_cast，
                     // 与返回键同为 48dp 纯图标、无底色；常驻显示，没有可投内容时点了不动作
@@ -3683,7 +3686,9 @@ private fun PreviewPlayerArea(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
+                        // 图标中心与顶栏返回/投屏对齐：40dp 按钮 + 8dp 边距 = 中心距边 28dp；
+                        // 底部 4dp 抵消按钮从 32dp 增到 40dp 的高度差，图标与进度条垂直中心保持原位
+                        .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 ) {
                     // 片头左侧：播放/暂停（32dp 圆钮 + 20dp 图标，与标题行收藏钮同级热区）
                     MiniSmallBtn(
@@ -5723,17 +5728,58 @@ private fun MiniLargeBtn(icon: ImageVector, desc: String, onClick: () -> Unit, i
     }
 }
 
-/** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：32dp 热区 + 20dp 白图标，无背景底色，
- *  热区与标题行收藏钮（32dp）同级，压在画面上只留纯图标 */
+/** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：40dp 热区 + 24dp 白图标，
+ *  图标中心与顶栏返回/投屏左右对齐；按压时显示 40dp 圆形半透明深色底 */
 @Composable
 private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+    PlayerOverlayIconButton(
+        icon = icon,
+        desc = desc,
+        onClick = onClick,
+        boxSize = 40.dp,
+        iconSize = 24.dp,
+        pressCircleSize = 40.dp,
+    )
+}
+
+/** 播放页叠在视频上的纯图标按钮：无普通态底色，按压时显示指定直径的圆形半透明深色底 */
+@Composable
+private fun PlayerOverlayIconButton(
+    icon: ImageVector,
+    desc: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    boxSize: Dp,
+    iconSize: Dp,
+    pressCircleSize: Dp,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressFill by animateColorAsState(
+        targetValue = if (pressed) Color(0x4D000000) else Color.Transparent,
+        animationSpec = tween(90),
+        label = "playerOverlayPressFill",
+    )
     Box(
-        modifier = Modifier
-            .size(32.dp)
-            .tvCardEffect(onClick = onClick, shape = CircleShape, focusedScale = 1.10f, glow = false, pressEffect = false),
+        modifier = modifier
+            .size(boxSize)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, desc, tint = Color.White, modifier = Modifier.size(20.dp))
+        Box(
+            modifier = Modifier
+                .size(pressCircleSize)
+                .clip(CircleShape)
+                .background(pressFill, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, desc, tint = Color.White, modifier = Modifier.size(iconSize))
+        }
     }
 }
 
