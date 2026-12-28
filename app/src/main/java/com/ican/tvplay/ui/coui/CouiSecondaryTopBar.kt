@@ -138,12 +138,14 @@ fun CouiBackButton(
     modifier: Modifier = Modifier,
     tint: Color = COUITheme.colorScheme.labelPrimary,
     material: Boolean = false,
+    backgroundColor: Color = Color.Unspecified,
     cornerRadius: Dp = IconButtonDefaults.CornerRadius,
 ) {
     IconButton(
         onClick = onClick,
         modifier = modifier,
         material = material,
+        backgroundColor = backgroundColor,
         cornerRadius = cornerRadius,
     ) {
         CouiIcon(

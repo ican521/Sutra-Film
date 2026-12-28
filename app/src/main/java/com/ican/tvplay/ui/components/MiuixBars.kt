@@ -67,6 +67,7 @@ fun MiuixSearchInput(
                     modifier = Modifier.fillMaxSize(),
                     label = label,
                     enabled = false,
+                    material = false,
                     colors = fakeInputColors,
                 )
             }
