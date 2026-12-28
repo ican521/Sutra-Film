@@ -463,6 +463,17 @@ fun HomeScreen(
             (Spacing.categoryTabVertical * 2 + TabRowHeight).toPx()
     }.roundToInt().toFloat()
     var searchRowCollapsePx by remember { mutableFloatStateOf(0f) }
+    // 下拉刷新过界进度：顶栏完全展开后继续下拉/松手回弹期间保持渐进模糊，回到顶部静止后再淡出
+    val pullProgress = remember { mutableFloatStateOf(0f) }
+    val topBarGlowTarget by remember {
+        derivedStateOf { searchRowCollapsePx > 0f || pullProgress.floatValue > 0f }
+    }
+    // 只把 State 交给 graphicsLayer 读取，避免淡出动画每帧重组整页
+    val topBarGlowAlphaState = animateFloatAsState(
+        targetValue = if (topBarGlowTarget) 1f else 0f,
+        animationSpec = tween(durationMillis = if (topBarGlowTarget) 120 else 300),
+        label = "homeTopBarGlowAlpha",
+    )
     // 折叠量的「非 State 快照」：滑动时 searchRowCollapsePx 每帧都在变，只有必须在组合阶段
     // 一次性取初值的地方（新建 LazyGridState 的初始滚动位置）才读它。
     // 若在页面组合里直接读该 state，折叠量一变整页内容 lambda 就重组 —— LazyGrid 的 item 内容 lambda
@@ -1121,6 +1132,7 @@ fun HomeScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = with(density) { topBarHeightPx.toDp() }),
+                    onPullProgress = { pullProgress.floatValue = it },
                     refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
                 ) {
                     LazyVerticalGrid(
@@ -1375,6 +1387,7 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = with(density) { topBarHeightPx.toDp() }),
+                onPullProgress = { pullProgress.floatValue = it },
                 refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -1437,6 +1450,7 @@ fun HomeScreen(
                         isDark = isDark,
                         baseColor = barColor,
                         modifier = Modifier.fillMaxSize(),
+                        alphaOverride = { topBarGlowAlphaState.value },
                     )
                 }
                 Box(

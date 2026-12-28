@@ -72,15 +72,24 @@ fun CouiTopBarGlow(
     isDark: Boolean,
     baseColor: Color,
     modifier: Modifier = Modifier,
+    /** 可选外部显隐进度（0..1）：用于下拉过界等需要延迟淡出的场景；null 时沿用滚动偏移比例 */
+    alphaOverride: (() -> Float)? = null,
 ) {
     val thresholdPx = with(LocalDensity.current) { 30.dp.toPx() }
     val currentOffset = rememberUpdatedState(scrollOffsetPx)
-    val active by remember { derivedStateOf { currentOffset.value() > 0f } }
+    val currentAlphaOverride = rememberUpdatedState(alphaOverride)
+    val active by remember {
+        derivedStateOf {
+            val override = currentAlphaOverride.value
+            if (override != null) override() > 0.001f else currentOffset.value() > 0f
+        }
+    }
     Box(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = (scrollOffsetPx() / thresholdPx).coerceIn(0f, 1f)
+                val override = currentAlphaOverride.value
+                alpha = (override?.invoke() ?: (scrollOffsetPx() / thresholdPx)).coerceIn(0f, 1f)
             },
     ) {
         if (active) {
