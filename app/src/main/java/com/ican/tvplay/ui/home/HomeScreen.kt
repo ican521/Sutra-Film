@@ -146,6 +146,8 @@ import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topLevelContentPadding
 import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import com.ican.tvplay.ui.theme.SelectionFillAlpha
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
@@ -1998,20 +2000,22 @@ private fun HomeTopBar(
 
         // 历史按钮：圆形底不渐隐，仅图标按 contentAlpha 渐隐；移到底栏开关开启时不渲染
         if (showHistory) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(Spacing.circleButton)
-                    .tvCardEffect(onClick = onHistoryClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
-                    .clip(CircleShape)
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-            ) {
-                Icon(
-                    imageVector = AppIcons.History,
-                    contentDescription = "历史",
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.size(22.dp),
-                )
+            CouiSettingsTheme {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(Spacing.circleButton)
+                        .tvCardEffect(onClick = onHistoryClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
+                        .clip(CircleShape)
+                        .background(COUITheme.colorScheme.bar),
+                ) {
+                    Icon(
+                        imageVector = AppIcons.History,
+                        contentDescription = "历史",
+                        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }
