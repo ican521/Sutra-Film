@@ -79,8 +79,10 @@
   - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，
     搜索胶囊 `weight(1f)` 自动吃满到 16dp 边距，不要再单独写一套宽度逻辑。
   - 全局搜索框与返回按钮迁到 COUI：`MiuixSearchInput` 内部改 COUI `InputField`（`CouiSettingsTheme` 包一层跟随深浅色），
-    旧的 48dp 圆底 `MiuixBackButton` 已删除；搜索页与音乐播放页返回统一用二级页 `CouiBackButton`（40dp 无材质
+    旧的 48dp 圆底 `MiuixBackButton` 已删除；音乐播放页返回用二级页 `CouiBackButton`（40dp 无材质
     `ChevronBackward`），音乐页放 `CouiSettingsTheme` 内并传 `scheme.onSurface` 保持深浅色可读。
+    搜索页左侧 48dp 返回钮单独用 `CouiBackButton(material = LocalCOUIMaterialEffectEnabled.current, cornerRadius = 24dp)`
+    保留 COUI 材质效果且为正圆（48dp 下沿用默认 20dp 圆角会变成矩圆）；`CouiBackButton` 默认仍 material=false 不影响其他页。
     COUI `InputField` 在 `expanded` true→false 时会自动回调 `onQueryChange("")` 清空搜索词；`MiuixSearchInput` 内部用
     `everExpanded + query 非空` 保持内部展开态，防止提交后搜索词被清掉、结果态被打回编辑态，用户点清除按钮仍可正常清空。
     搜索页 `submit()` 只 `clearFocus()` 收键盘，不把 `expanded` 置 false；搜索页顶栏搜索栏、左侧返回钮、

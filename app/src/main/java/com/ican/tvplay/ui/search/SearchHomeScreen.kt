@@ -61,6 +61,7 @@ import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.Spacing
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -148,6 +149,8 @@ fun SearchHomeScreen(
                                 onBack()
                             },
                             modifier = Modifier.size(Spacing.circleButton),
+                            material = LocalCOUIMaterialEffectEnabled.current,
+                            cornerRadius = Spacing.circleButton / 2f,
                         )
                     }
 

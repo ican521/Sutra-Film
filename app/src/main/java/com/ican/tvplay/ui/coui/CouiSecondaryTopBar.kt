@@ -22,11 +22,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.components.barContainerColor
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.IconButtonDefaults
 import io.github.suqi8.coui.kmp.basic.SmallTopAppBar
 import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.blur.BlurColors
@@ -129,14 +131,21 @@ private fun BoxScope.CouiSmoothTopBarGlowLayer(
     )
 }
 
-/** 统一的 COUI 返回按钮：IconButton + 纯左向 ChevronBackward，关闭材质效果。 */
+/** 统一的 COUI 返回按钮：IconButton + 纯左向 ChevronBackward；二级页默认关闭材质效果。 */
 @Composable
 fun CouiBackButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     tint: Color = COUITheme.colorScheme.labelPrimary,
+    material: Boolean = false,
+    cornerRadius: Dp = IconButtonDefaults.CornerRadius,
 ) {
-    IconButton(onClick = onClick, modifier = modifier, material = false) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier,
+        material = material,
+        cornerRadius = cornerRadius,
+    ) {
         CouiIcon(
             imageVector = COUIIcons.ChevronBackward,
             contentDescription = "返回",
