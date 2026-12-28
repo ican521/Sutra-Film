@@ -1,6 +1,7 @@
 package com.ican.tvplay.ui.components
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.InputField
@@ -25,12 +26,18 @@ fun MiuixSearchInput(
     expanded: Boolean = false,
     onExpandedChange: (Boolean) -> Unit = {},
 ) {
+    // COUI InputField 在 expanded 从 true 变 false 时会主动回调 onQueryChange("") 清空搜索词；
+    // 本项目提交搜索词后需要保留 query 展示在结果页顶栏，因此搜索框一旦展开过且 query 非空，
+    // 内部始终保持展开态，只让调用方通过 focusManager 收起焦点；用户点清除按钮仍可正常清空。
+    val everExpanded = remember { booleanArrayOf(expanded) }
+    if (expanded) everExpanded[0] = true
+    val internalExpanded = expanded || (everExpanded[0] && query.isNotEmpty())
     CouiSettingsTheme {
         InputField(
             query = query,
             onQueryChange = onQueryChange,
             onSearch = onSearch,
-            expanded = expanded,
+            expanded = internalExpanded,
             onExpandedChange = onExpandedChange,
             modifier = modifier,
             label = label,

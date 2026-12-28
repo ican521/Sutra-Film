@@ -81,6 +81,8 @@
   - 全局搜索框与返回按钮迁到 COUI：`MiuixSearchInput` 内部改 COUI `InputField`（`CouiSettingsTheme` 包一层跟随深浅色），
     旧的 48dp 圆底 `MiuixBackButton` 已删除；搜索页与音乐播放页返回统一用二级页 `CouiBackButton`（40dp 无材质
     `ChevronBackward`），音乐页放 `CouiSettingsTheme` 内并传 `scheme.onSurface` 保持深浅色可读。
+    COUI `InputField` 在 `expanded` true→false 时会自动回调 `onQueryChange("")` 清空搜索词；`MiuixSearchInput` 内部用
+    `everExpanded + query 非空` 保持内部展开态，防止提交后搜索词被清掉、结果态被打回编辑态，用户点清除按钮仍可正常清空。
 
 - **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
   （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，
