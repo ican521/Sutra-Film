@@ -138,8 +138,7 @@ import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
-import com.ican.tvplay.ui.components.barBackdropLayer
-import com.ican.tvplay.ui.components.barBlurBackground
+import com.ican.tvplay.ui.components.LocalBarBlurEnabled
 import com.ican.tvplay.ui.components.barContainerColor
 import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
@@ -147,7 +146,11 @@ import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topLevelContentPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.CouiTopBarGlow
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.SelectionFillAlpha
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
@@ -434,6 +437,9 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
+    val barColor = barContainerColor()
+    val isDark = LocalDarkTheme.current
+    val couiBackdrop = rememberCouiPageBackdrop(LocalBarBlurEnabled.current, barColor)
 
     // 搜索行滚动折叠（严格 glued：折叠量 = 列表滚动量）：
     // 上滑列表滚多少收多少、下滑滚多少展多少，卡片始终贴着搜索行底缘，栏无任何自主运动；
@@ -617,10 +623,12 @@ fun HomeScreen(
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
 
         // 内容层（切站源时与顶部 Tab 一起淡出旧卡片，新内容就绪后一起淡入）
-        // 毛玻璃：这一层同时登记给顶区 backdrop 采样（首页顶区是通栏毛玻璃，内容从下面滚过）
+        // 顶栏渐进模糊：内容层登记给页面级 backdrop 采样
         Box(
             modifier = Modifier
-                .barBackdropLayer()
+                .then(
+                    if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier,
+                )
                 .then(
                     if (contentFading) {
                         Modifier.graphicsLayer { alpha = contentSwitchAlpha }
@@ -1434,13 +1442,31 @@ fun HomeScreen(
                     layout(constraints.maxWidth, visible) { placeable.place(0, 0) }
                 },
         ) {
-            Box {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(bandHeightDp),
+            ) {
+                if (couiBackdrop != null) {
+                    // 与设置页/收藏页同源：滚动前不绘制，开始滚动后从顶部渐显
+                    CouiTopBarGlow(
+                        backdrop = couiBackdrop,
+                        scrollOffsetPx = { searchRowCollapsePx },
+                        isDark = isDark,
+                        baseColor = barColor,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(barColor),
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(bandHeightDp)
-                        // 顶区毛玻璃：与底栏毛玻璃同一套参数（vibrancy 1.5 + blur 4dp + 85% 底色）
-                        .barBlurBackground(barContainerColor()),
+                        .height(bandHeightDp),
                 ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))
