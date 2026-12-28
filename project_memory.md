@@ -83,8 +83,8 @@
     `ChevronBackward`），音乐页放 `CouiSettingsTheme` 内并传 `scheme.onSurface` 保持深浅色可读。
     COUI `InputField` 在 `expanded` true→false 时会自动回调 `onQueryChange("")` 清空搜索词；`MiuixSearchInput` 内部用
     `everExpanded + query 非空` 保持内部展开态，防止提交后搜索词被清掉、结果态被打回编辑态，用户点清除按钮仍可正常清空。
-    搜索页 `submit()` 只 `clearFocus()` 收键盘，不把 `expanded` 置 false；结果态右上角卡片样式切换钮改 `40dp`，
-    与返回钮、COUI 搜索框同高，避免搜索页 / 结果页来回切换时顶栏高度跳动。
+    搜索页 `submit()` 只 `clearFocus()` 收键盘，不把 `expanded` 置 false；搜索页顶栏搜索栏、左侧返回钮、
+    结果态右上角卡片样式切换钮统一 `48dp`，避免搜索页 / 结果页来回切换时顶栏高度跳动。
 
 - **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
   （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，

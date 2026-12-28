@@ -141,11 +141,14 @@ fun SearchHomeScreen(
                         ),
                 ) {
                     CouiSettingsTheme {
-                        CouiBackButton(onClick = {
-                            // 先收键盘再返回，避免键盘跟着页面转场一直留到首页
-                            focusManager.clearFocus()
-                            onBack()
-                        })
+                        CouiBackButton(
+                            onClick = {
+                                // 先收键盘再返回，避免键盘跟着页面转场一直留到首页
+                                focusManager.clearFocus()
+                                onBack()
+                            },
+                            modifier = Modifier.size(Spacing.circleButton),
+                        )
                     }
 
                     // COUI 原生胶囊搜索框（左搜索图标 + 输入后右侧清除钮，IME 搜索键提交）
@@ -183,7 +186,7 @@ fun SearchHomeScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .padding(start = Spacing.topBarItemGap)
-                                .size(40.dp)
+                                .size(Spacing.circleButton)
                                 .tvCardEffect(
                                     onClick = { multiVm.toggleCardStyle() },
                                     shape = CircleShape,

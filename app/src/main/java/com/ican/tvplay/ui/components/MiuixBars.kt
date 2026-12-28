@@ -1,8 +1,10 @@
 package com.ican.tvplay.ui.components
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.InputField
 
@@ -39,7 +41,7 @@ fun MiuixSearchInput(
             onSearch = onSearch,
             expanded = internalExpanded,
             onExpandedChange = onExpandedChange,
-            modifier = modifier,
+            modifier = modifier.height(48.dp),
             label = label,
             enabled = enabled,
         )
