@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,8 @@ import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.GridView
 import io.github.suqi8.coui.kmp.icon.extended.ListView
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.PI
 
 // COUI SearchBar 原版弹簧：搜索栏状态切换 response 0.5 / bounce 0.25；
@@ -84,6 +87,7 @@ private val SearchOuterButtonToNormalSpring = spring<Float>(
     visibilityThreshold = 0.001f,
 )
 private const val SearchOuterButtonInitScale = 0.5f
+private const val SearchOuterButtonRevealSlotProgress = 0.8f
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -112,7 +116,7 @@ fun SearchHomeScreen(
     var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
-    // COUI SearchBar 外置按钮动画：先让搜索栏按弹簧让出右侧槽位，槽位完全展开后再让按钮从 0.5 倍放大到 1 倍
+    // COUI SearchBar 外置按钮动画：搜索栏按弹簧让出右侧槽位，槽位让出约 80% 时按钮提前从 0.5 倍放大出现
     val switchSlot = remember { Animatable(if (startEditing) 0f else 1f) }
     val switchScale = remember { Animatable(1f) }
     var switchVisible by remember { mutableStateOf(!startEditing) }
@@ -139,10 +143,13 @@ fun SearchHomeScreen(
             switchSlot.animateTo(0f, SearchBarStateChangeSpring)
         } else {
             switchVisible = false
-            switchSlot.animateTo(1f, SearchBarStateChangeSpring)
+            val slotJob = launch { switchSlot.animateTo(1f, SearchBarStateChangeSpring) }
+            snapshotFlow { switchSlot.value }
+                .first { it >= SearchOuterButtonRevealSlotProgress }
             switchScale.snapTo(SearchOuterButtonInitScale)
             switchVisible = true
             switchScale.animateTo(1f, SearchOuterButtonToNormalSpring)
+            slotJob.join()
         }
     }
 
