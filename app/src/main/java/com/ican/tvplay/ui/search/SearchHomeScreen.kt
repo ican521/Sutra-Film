@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
@@ -143,6 +144,7 @@ fun SearchHomeScreen(
                         ),
                 ) {
                     CouiSettingsTheme {
+                        val backMaterial = LocalCOUIMaterialEffectEnabled.current
                         CouiBackButton(
                             onClick = {
                                 // 先收键盘再返回，避免键盘跟着页面转场一直留到首页
@@ -150,8 +152,9 @@ fun SearchHomeScreen(
                                 onBack()
                             },
                             modifier = Modifier.size(Spacing.circleButton),
-                            material = LocalCOUIMaterialEffectEnabled.current,
-                            backgroundColor = COUITheme.colorScheme.bar,
+                            material = backMaterial,
+                            // 材质开启时不能再叠实色圆底（会盖掉玻璃高光和边缘光）；关闭材质时保留纯色圆底
+                            backgroundColor = if (backMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
                             cornerRadius = Spacing.circleButton / 2f,
                         )
                     }
@@ -201,13 +204,14 @@ fun SearchHomeScreen(
                         val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
                         val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
                         CouiSettingsTheme {
+                            val switchMaterial = LocalCOUIMaterialEffectEnabled.current
                             CouiIconButton(
                                 onClick = { multiVm.toggleCardStyle() },
                                 modifier = Modifier
                                     .padding(start = Spacing.topBarItemGap)
                                     .size(Spacing.circleButton),
-                                material = LocalCOUIMaterialEffectEnabled.current,
-                                backgroundColor = COUITheme.colorScheme.bar,
+                                material = switchMaterial,
+                                backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
                                 cornerRadius = Spacing.circleButton / 2f,
                             ) {
                                 Icon(
