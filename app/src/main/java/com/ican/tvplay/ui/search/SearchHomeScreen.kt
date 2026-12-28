@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -39,7 +38,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,7 +59,9 @@ import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.Spacing
+import io.github.suqi8.coui.kmp.basic.IconButton as CouiIconButton
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
+import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -185,27 +185,23 @@ fun SearchHomeScreen(
                     if (!editing) {
                         val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
                         val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .padding(start = Spacing.topBarItemGap)
-                                .size(Spacing.circleButton)
-                                .tvCardEffect(
-                                    onClick = { multiVm.toggleCardStyle() },
-                                    shape = CircleShape,
-                                    focusedScale = 1.1f,
-                                    glow = false,
+                        CouiSettingsTheme {
+                            CouiIconButton(
+                                onClick = { multiVm.toggleCardStyle() },
+                                modifier = Modifier
+                                    .padding(start = Spacing.topBarItemGap)
+                                    .size(Spacing.circleButton),
+                                material = LocalCOUIMaterialEffectEnabled.current,
+                                cornerRadius = Spacing.circleButton / 2f,
+                            ) {
+                                Icon(
+                                    // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「横卡缩略图」图标
+                                    imageVector = if (wide) AppIcons.GridView else AppIcons.WideCardView,
+                                    contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
+                                    tint = COUITheme.colorScheme.labelPrimary,
+                                    modifier = Modifier.size(20.dp),
                                 )
-                                .clip(CircleShape)
-                                .background(MiuixTheme.colorScheme.surfaceContainerHigh),
-                        ) {
-                            Icon(
-                                // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「横卡缩略图」图标
-                                imageVector = if (wide) AppIcons.GridView else AppIcons.WideCardView,
-                                contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
-                                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                                modifier = Modifier.size(20.dp),
-                            )
+                            }
                         }
                     }
                 }
