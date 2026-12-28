@@ -60,7 +60,9 @@ import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topBarPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.VideoCard
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.Spacing
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -342,42 +344,42 @@ private fun SiteSourceChip(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    // 与「选择站源」弹窗内的站源项颜色一致：
-    // 选中态 = primary 实心底 + onPrimary（按亮度自适应黑/白）；
-    // 未选中态 = surfaceContainerHigh 底（顶栏搜索胶囊同款底色，深/浅色两种模式同步）+ onSurface 正文色。
-    val bg = if (selected) {
-        MiuixTheme.colorScheme.primary
-    } else {
-        MiuixTheme.colorScheme.surfaceContainerHigh
-    }
-    val fg = if (selected) MiuixTheme.colorScheme.onPrimary
-    else MiuixTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(percent = 50)
+    CouiSettingsTheme {
+        // 选中态：沿用当前主题主色（随主题色板变化）；未选中态按 COUI 官方 Chip 配色：
+        // container8 半透明中性容器 + labelPrimary 文字，避免与页面底色差异过小。
+        val bg = if (selected) {
+            MiuixTheme.colorScheme.primary
+        } else {
+            COUITheme.colorScheme.container8
+        }
+        val fg = if (selected) MiuixTheme.colorScheme.onPrimary else COUITheme.colorScheme.labelPrimary
+        val shape = RoundedCornerShape(percent = 50)
 
-    // 固定宽度：所有胶囊等宽，不因名字长短变化；无水平外边距，左缘与返回圆钮（页面边距 16dp）精确对齐。
-    // 与搜索首页词条胶囊同几何：固定 40dp 高（文字居中），左右 16dp、上下 0
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            // COUI 动态按压缩放统一由 tvCardEffect 提供
-            .tvCardEffect(
-                onClick = onClick,
-                shape = shape,
-                focusedScale = 1.05f,
-                glow = false,
+        // 固定宽度：所有胶囊等宽，不因名字长短变化；无水平外边距，左缘与返回圆钮（页面边距 16dp）精确对齐。
+        // 与搜索首页词条胶囊同几何：固定 40dp 高（文字居中），左右 16dp、上下 0
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                // COUI 动态按压缩放统一由 tvCardEffect 提供
+                .tvCardEffect(
+                    onClick = onClick,
+                    shape = shape,
+                    focusedScale = 1.05f,
+                    glow = false,
+                )
+                .background(bg, shape)
+                .height(Spacing.chipHeight)
+                .padding(horizontal = Spacing.chipPaddingH),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            .background(bg, shape)
-            .height(Spacing.chipHeight)
-            .padding(horizontal = Spacing.chipPaddingH),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = name,
-            style = MaterialTheme.typography.labelMedium,
-            color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        }
     }
 }
 
