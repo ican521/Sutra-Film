@@ -97,7 +97,8 @@ import coil3.compose.AsyncImage
 import com.ican.tvplay.R
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.components.AppIcons
-import com.ican.tvplay.ui.components.MiuixBackButton
+import com.ican.tvplay.ui.coui.CouiBackButton
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.BrandPink
@@ -948,7 +949,9 @@ private fun MusicTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showBack) {
-            MiuixBackButton(onClick = onBack, showBackground = false)
+            CouiSettingsTheme {
+                CouiBackButton(onClick = onBack, tint = scheme.onSurface)
+            }
         }
         if (showTitle) {
             Column(

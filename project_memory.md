@@ -78,6 +78,9 @@
     `HorizontalPager` 承载，切 Tab 不重建列表、不丢滚动位置。
   - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，
     搜索胶囊 `weight(1f)` 自动吃满到 16dp 边距，不要再单独写一套宽度逻辑。
+  - 全局搜索框与返回按钮迁到 COUI：`MiuixSearchInput` 内部改 COUI `InputField`（`CouiSettingsTheme` 包一层跟随深浅色），
+    旧的 48dp 圆底 `MiuixBackButton` 已删除；搜索页与音乐播放页返回统一用二级页 `CouiBackButton`（40dp 无材质
+    `ChevronBackward`），音乐页放 `CouiSettingsTheme` 内并传 `scheme.onSurface` 保持深浅色可读。
 
 - **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
   （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，
