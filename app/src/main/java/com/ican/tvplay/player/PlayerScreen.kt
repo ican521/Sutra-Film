@@ -4140,9 +4140,10 @@ private fun LineSection(
         items(v.playSources, key = { it.flag }, contentType = { "line" }) { source ->
             val selected = source.flag == lineFlag
             val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
-            val primary = MiuixTheme.colorScheme.primary
-            val tintedFill = remember(primary, darkMode) { chipTintedFill(primary, darkMode) }
-            val tintedText = remember(primary, darkMode) { chipTintedText(primary, darkMode) }
+            val selectedFill = MiuixTheme.colorScheme.primary
+            val selectedText = MiuixTheme.colorScheme.onPrimary
+            val unselectedFill = if (darkMode) Color(0x1AFFFFFF) else Color(0x14000000)
+            val unselectedText = if (darkMode) Color(0xE6FFFFFF) else Color(0xE6000000)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -4155,9 +4156,8 @@ private fun LineSection(
                         pressEffect = false,
                     )
                     .background(
-                        // 选中：primary 派生 tinted 底；未选中 secondaryVariant
-                        if (selected) tintedFill
-                        else MiuixTheme.colorScheme.secondaryVariant,
+                        // COUI Chip：选中 primary 实底；未选中 container8
+                        if (selected) selectedFill else unselectedFill,
                         shape,
                     )
                     .padding(12.dp),
@@ -4165,8 +4165,7 @@ private fun LineSection(
                 Text(
                     text = source.flag,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) tintedText
-                    else MiuixTheme.colorScheme.onSecondaryVariant,
+                    color = if (selected) selectedText else unselectedText,
                     fontWeight = if (selected) FontWeight.SemiBold else null,
                     maxLines = 1,
                 )
@@ -4233,9 +4232,10 @@ private fun QualityRow(
         itemsIndexed(qualities, key = { idx, q -> "$idx|${q.name}|${q.url.take(40)}" }, contentType = { _, _ -> "quality" }) { idx, q ->
             val selected = idx == qualityPosition
             val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
-            val primary = MiuixTheme.colorScheme.primary
-            val tintedFill = remember(primary, darkMode) { chipTintedFill(primary, darkMode) }
-            val tintedText = remember(primary, darkMode) { chipTintedText(primary, darkMode) }
+            val selectedFill = MiuixTheme.colorScheme.primary
+            val selectedText = MiuixTheme.colorScheme.onPrimary
+            val unselectedFill = if (darkMode) Color(0x1AFFFFFF) else Color(0x14000000)
+            val unselectedText = if (darkMode) Color(0xE6FFFFFF) else Color(0xE6000000)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -4246,8 +4246,7 @@ private fun QualityRow(
                         pressEffect = false,
                     )
                     .background(
-                        if (selected) tintedFill
-                        else MiuixTheme.colorScheme.secondaryVariant,
+                        if (selected) selectedFill else unselectedFill,
                         shape,
                     )
                     .padding(12.dp),
@@ -4256,8 +4255,7 @@ private fun QualityRow(
                     // 名称为空时兜底成位置（fongmi Url.n(position)，数组形态才有名称）
                     text = q.name.ifBlank { "画质${idx + 1}" },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (selected) tintedText
-                    else MiuixTheme.colorScheme.onSecondaryVariant,
+                    color = if (selected) selectedText else unselectedText,
                     fontWeight = if (selected) FontWeight.SemiBold else null,
                     maxLines = 1,
                 )
@@ -5404,9 +5402,10 @@ private fun EpisodeChip(
 ) {
     val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     val darkMode = LocalDarkTheme.current
-    val primary = MiuixTheme.colorScheme.primary
-    val tintedFill = remember(primary, darkMode) { chipTintedFill(primary, darkMode) }
-    val tintedText = remember(primary, darkMode) { chipTintedText(primary, darkMode) }
+    val selectedFill = MiuixTheme.colorScheme.primary
+    val selectedText = MiuixTheme.colorScheme.onPrimary
+    val unselectedFill = if (darkMode) Color(0x1AFFFFFF) else Color(0x14000000)
+    val unselectedText = if (darkMode) Color(0xE6FFFFFF) else Color(0xE6000000)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -5417,10 +5416,9 @@ private fun EpisodeChip(
             )
             // 选集列表自带选中态：整列表（含未选中项）统一不要按压/点击蒙层，选中色即反馈
             .tvCardEffect(onClick = onClick, shape = shape, focusedScale = 1.05f, glow = false, pressEffect = false)
-            // 选中：primary 派生 tinted 底；未选中 secondaryVariant（浅 #F0F0F0 / 深 #434343）
+            // COUI Chip：选中 primary 实底；未选中 container8（浅 8% 黑 / 深 10% 白）
             .background(
-                fill ?: if (selected) tintedFill
-                else MiuixTheme.colorScheme.secondaryVariant,
+                fill ?: if (selected) selectedFill else unselectedFill,
                 shape,
             )
             .padding(12.dp),
@@ -5432,8 +5430,8 @@ private fun EpisodeChip(
             } else {
                 MaterialTheme.typography.labelMedium
             },
-            color = if (selected) (selectedTextColor ?: tintedText)
-            else (unselectedTextColor ?: MiuixTheme.colorScheme.onSecondaryVariant),
+            color = if (selected) (selectedTextColor ?: selectedText)
+            else (unselectedTextColor ?: unselectedText),
             fontWeight = if (selected) FontWeight.SemiBold else null,
             maxLines = maxLines,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
