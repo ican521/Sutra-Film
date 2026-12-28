@@ -1425,7 +1425,9 @@ fun HomeScreen(
         // 渐变模糊层独立于前景裁剪：高度 = 当前可见顶栏 + 24dp 溢出带，
         // 不再被顶栏自身的 clipToBounds 裁在底边；前景搜索行/Tab 仍按可见高度裁剪
         Layout(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(barColor),
             content = {
                 if (couiBackdrop != null) {
                     // 与设置页/收藏页同源：滚动前不绘制，开始滚动后从顶部渐显
@@ -1459,10 +1461,7 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(bandHeightDp)
-                            .then(
-                                if (couiBackdrop == null) Modifier.background(barColor) else Modifier,
-                            ),
+                            .height(bandHeightDp),
                     ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))
