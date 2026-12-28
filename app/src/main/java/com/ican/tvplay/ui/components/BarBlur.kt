@@ -7,8 +7,18 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -94,16 +104,58 @@ fun barContainerColor(): Color = MiuixTheme.colorScheme.surface
  * 采样扩边不用手写：`blur()` 会按核半径自己算 padding。
  */
 @Composable
-fun Modifier.barBlurBackground(baseColor: Color): Modifier {
+fun Modifier.barBlurBackground(
+    baseColor: Color,
+    /**
+     * 允许内容阴影画出顶栏外多少。textureBlur 会把顶栏内容录进离屏层，
+     * 不扩边时 COUI 材质按钮/搜索栏的 16dp 阴影会在顶栏底部被硬切出一条分界线。
+     */
+    shadowOverflow: Dp = 0.dp,
+): Modifier {
     val backdrop = LocalBarBlurBackdrop.current
     // 顶栏磨砂只跟「模糊」开关走：液态玻璃只控制底栏，
     // 采样层即使因为玻璃而存在，也不能让顶栏跟着变糊
     if (backdrop == null || !LocalBarBlurEnabled.current) return this.background(baseColor)
     val blend = remember(baseColor) { listOf(BlendColorEntry(baseColor.copy(alpha = 0.8f))) }
-    return this.textureBlur(
+    val blurShape = remember(shadowOverflow) {
+        if (shadowOverflow > 0.dp) InsetRectangleShape(shadowOverflow) else RectangleShape
+    }
+    val blur = Modifier.textureBlur(
         backdrop = backdrop,
-        shape = RectangleShape,
+        shape = blurShape,
         blurRadius = 25f,
         colors = BlurDefaults.blurColors(blendColors = blend),
     )
+    return if (shadowOverflow > 0.dp) {
+        this
+            .layerOverflowOuter(shadowOverflow)
+            .then(blur)
+            .layerOverflowInner(shadowOverflow)
+    } else {
+        this.then(blur)
+    }
+}
+
+/** 扩边层里只把毛玻璃底色画回原始顶栏范围，阴影仍可在扩出的缓冲区内绘制。 */
+private class InsetRectangleShape(private val inset: Dp) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val extra = with(density) { inset.roundToPx().toFloat() }
+        return Outline.Rectangle(Rect(extra, extra, size.width - extra, size.height - extra))
+    }
+}
+
+private fun Modifier.layerOverflowOuter(overflow: Dp): Modifier = layout { measurable, constraints ->
+    val extra = overflow.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = 2 * extra, vertical = 2 * extra))
+    layout(placeable.width - 2 * extra, placeable.height - 2 * extra) {
+        placeable.place(-extra, -extra)
+    }
+}
+
+private fun Modifier.layerOverflowInner(overflow: Dp): Modifier = layout { measurable, constraints ->
+    val extra = overflow.roundToPx()
+    val placeable = measurable.measure(constraints.offset(horizontal = -2 * extra, vertical = -2 * extra))
+    layout(placeable.width + 2 * extra, placeable.height + 2 * extra) {
+        placeable.place(extra, extra)
+    }
 }

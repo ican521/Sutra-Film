@@ -174,7 +174,7 @@ fun SearchHomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .barBlurBackground(barColor)
+                        .barBlurBackground(barColor, shadowOverflow = 39.dp)
                         .padding(topBarPadding())
                         // 状态栏下缘 → 搜索栏顶 16dp（与首页搜索栏一致）；
                         // 搜索栏底 → 顶栏底 16dp，顶栏底缘直接贴下方内容
