@@ -8,8 +8,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.background
@@ -187,19 +185,19 @@ fun SearchHomeScreen(
                     )
 
                     // 右上角：结果卡片样式切换钮（竖版海报网格 ↔ 长条横卡），值持久化到设置
-                    // 切换编辑态时横向展开/收起，让搜索栏宽度平滑由短变长、由长变短
+                    // 切换编辑态时只做横向展开/收起，不加淡入淡出：alpha 层会让 COUI 材质按钮离屏绘制变黑
                     AnimatedVisibility(
                         visible = !editing,
                         enter = expandHorizontally(
                             animationSpec = tween(200),
                             expandFrom = Alignment.End,
                             clip = false,
-                        ) + fadeIn(tween(200)),
+                        ),
                         exit = shrinkHorizontally(
                             animationSpec = tween(200),
                             shrinkTowards = Alignment.End,
                             clip = false,
-                        ) + fadeOut(tween(200)),
+                        ),
                     ) {
                         val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
                         val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
