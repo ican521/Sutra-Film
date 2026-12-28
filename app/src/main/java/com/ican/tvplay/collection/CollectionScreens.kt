@@ -68,7 +68,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
 import io.github.suqi8.coui.kmp.basic.SegmentButton
-import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.data.EpisodeNumber
@@ -82,10 +81,8 @@ import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.components.videoGridColumns
 import com.ican.tvplay.ui.coui.CouiArrowRow
-import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
+import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
-import com.ican.tvplay.ui.coui.glowScrollOffsetPx
-import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.theme.CenteredTopBarTitleStyle
 import com.ican.tvplay.ui.theme.PosterActionScrim
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
@@ -549,9 +546,8 @@ fun HistoryScreen(
     /** 是否显示顶栏返回钮：作为底栏 Tab 页时传 false（系统返回键由根级 BackHandler 回首页 Tab） */
     showBack: Boolean = true,
 ) {
-    // 带返回键的二级页：COUI 固定小标题 + 渐进模糊；底栏 Tab 页保留原居中顶栏
+    // 与收藏页同款：固定居中大标题顶栏 + 顶栏毛玻璃（受顶栏毛玻璃开关控制）
     val barColor = barContainerColor()
-    val couiBackdrop = rememberCouiPageBackdrop(showBack, barColor)
     val historyGridState = rememberLazyGridState(
         cacheWindow = androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow(
             aheadFraction = 1f,
@@ -562,30 +558,29 @@ fun HistoryScreen(
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            if (showBack) {
-                CouiSecondaryTopBar(
-                    title = "播放历史",
-                    onBack = onBack,
-                    backdrop = couiBackdrop,
-                    scrollOffsetPx = historyGridState.glowScrollOffsetPx(),
-                    barColor = barColor,
-                )
-            } else {
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .barBlurBackground(barColor)
-                            .padding(WindowInsets.statusBars.asPaddingValues())
-                            .height(Spacing.centeredTopBarHeight),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "播放历史",
-                            style = CenteredTopBarTitleStyle,
-                            color = MiuixTheme.colorScheme.onBackground,
-                        )
+            Box {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .barBlurBackground(barColor)
+                        .padding(WindowInsets.statusBars.asPaddingValues())
+                        .height(Spacing.centeredTopBarHeight),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (showBack) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .padding(start = pageHorizontalPadding()),
+                        ) {
+                            CouiBackButton(onClick = onBack)
+                        }
                     }
+                    Text(
+                        text = "播放历史",
+                        style = CenteredTopBarTitleStyle,
+                        color = MiuixTheme.colorScheme.onBackground,
+                    )
                 }
             }
         },
@@ -593,15 +588,8 @@ fun HistoryScreen(
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(
-            modifier = when {
-                showBack && couiBackdrop != null -> Modifier.layerBackdrop(couiBackdrop)
-                showBack -> Modifier
-                else -> Modifier.barBackdropLayer()
-            },
-        ) {
+        Box(modifier = Modifier.barBackdropLayer()) {
             HistoryContent(
-                // 二级页与底栏 Tab 均紧贴上方栏底边（二级页统一 0dp 顶距）
                 topPadding = innerPadding.calculateTopPadding(),
                 onPlay = onPlay,
                 gridStateOverride = if (showBack) historyGridState else null,
