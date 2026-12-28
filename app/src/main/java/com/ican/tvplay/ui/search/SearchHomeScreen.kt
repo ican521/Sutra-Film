@@ -56,7 +56,6 @@ import androidx.tv.material3.Text
 import com.ican.tvplay.ui.MultiSourceSearchViewModel
 import com.ican.tvplay.ui.SearchViewModel
 import com.ican.tvplay.ui.appViewModel
-import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.topBarPadding
@@ -66,6 +65,9 @@ import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.Spacing
 import io.github.suqi8.coui.kmp.basic.IconButton as CouiIconButton
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.GridView
+import io.github.suqi8.coui.kmp.icon.extended.ListView
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
@@ -209,8 +211,8 @@ fun SearchHomeScreen(
                                 cornerRadius = Spacing.circleButton / 2f,
                             ) {
                                 Icon(
-                                    // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「横卡缩略图」图标
-                                    imageVector = if (wide) AppIcons.GridView else AppIcons.WideCardView,
+                                    // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「宽卡」图标
+                                    imageVector = if (wide) COUIIcons.GridView else COUIIcons.ListView,
                                     contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
                                     tint = COUITheme.colorScheme.labelPrimary,
                                     modifier = Modifier.size(20.dp),
