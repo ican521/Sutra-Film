@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -12,6 +13,7 @@ import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.InputField
 import io.github.suqi8.coui.kmp.basic.SearchBarDefaults
 import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.LocalContentColor
 
 /**
  * COUI 原生胶囊搜索输入框（全局通用）。
@@ -43,45 +45,48 @@ fun MiuixSearchInput(
     if (expanded) everExpanded[0] = true
     val internalExpanded = expanded || (everExpanded[0] && query.isNotEmpty())
     CouiSettingsTheme {
-        if (onClick != null) {
-            val fakeInputColors = SearchBarDefaults.searchBarColors(
-                disabledLabelColor = COUITheme.colorScheme.labelSecondary,
-                disabledIconColor = COUITheme.colorScheme.labelSecondary,
-            )
-            Box(
-                modifier = modifier
-                    .height(48.dp)
-                    .tvCardEffect(
-                        onClick = onClick,
-                        shape = CircleShape,
-                        focusedScale = 1.1f,
-                        glow = false,
-                    ),
-            ) {
+        // COUITheme(colors = ...) 重载不提供 LocalContentColor，InputField 文字默认取它，深色下会保持黑色
+        CompositionLocalProvider(LocalContentColor provides COUITheme.colorScheme.labelPrimary) {
+            if (onClick != null) {
+                val fakeInputColors = SearchBarDefaults.searchBarColors(
+                    disabledLabelColor = COUITheme.colorScheme.labelSecondary,
+                    disabledIconColor = COUITheme.colorScheme.labelSecondary,
+                )
+                Box(
+                    modifier = modifier
+                        .height(48.dp)
+                        .tvCardEffect(
+                            onClick = onClick,
+                            shape = CircleShape,
+                            focusedScale = 1.1f,
+                            glow = false,
+                        ),
+                ) {
+                    InputField(
+                        query = query,
+                        onQueryChange = {},
+                        onSearch = {},
+                        expanded = false,
+                        onExpandedChange = {},
+                        modifier = Modifier.fillMaxSize(),
+                        label = label,
+                        enabled = false,
+                        material = false,
+                        colors = fakeInputColors,
+                    )
+                }
+            } else {
                 InputField(
                     query = query,
-                    onQueryChange = {},
-                    onSearch = {},
-                    expanded = false,
-                    onExpandedChange = {},
-                    modifier = Modifier.fillMaxSize(),
+                    onQueryChange = onQueryChange,
+                    onSearch = onSearch,
+                    expanded = internalExpanded,
+                    onExpandedChange = onExpandedChange,
+                    modifier = modifier.height(48.dp),
                     label = label,
-                    enabled = false,
-                    material = false,
-                    colors = fakeInputColors,
+                    enabled = enabled,
                 )
             }
-        } else {
-            InputField(
-                query = query,
-                onQueryChange = onQueryChange,
-                onSearch = onSearch,
-                expanded = internalExpanded,
-                onExpandedChange = onExpandedChange,
-                modifier = modifier.height(48.dp),
-                label = label,
-                enabled = enabled,
-            )
         }
     }
 }
