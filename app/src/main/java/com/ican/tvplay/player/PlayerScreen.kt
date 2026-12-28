@@ -238,6 +238,8 @@ import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.coui.CouiBackButton
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.BrandPink
 import com.ican.tvplay.ui.theme.DarkDialogRow
 import com.ican.tvplay.ui.theme.DarkDialogRowText
@@ -3652,12 +3654,13 @@ private fun PreviewPlayerArea(
                         .fillMaxWidth()
                         .padding(start = 4.dp, end = 4.dp, top = 4.dp),
                 ) {
-                    PlainTopBtn(
-                        icon = AppIcons.Back,
-                        desc = "返回",
-                        pressEffect = true,
-                        onClick = { onBack() },
-                    )
+                    CouiSettingsTheme {
+                        CouiBackButton(
+                            onClick = { onBack() },
+                            modifier = Modifier.size(Spacing.circleButton),
+                            tint = Color.White,
+                        )
+                    }
                     Spacer(modifier = Modifier.weight(1f))
                     // 投屏（fongmi view_control_vod 顶栏右侧 cast）：图标用蜂米 ic_control_cast，
                     // 与返回键同为 48dp 纯图标、无底色；常驻显示，没有可投内容时点了不动作
