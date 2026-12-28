@@ -1,7 +1,5 @@
 package com.ican.tvplay.ui.settings
 
-import com.ican.tvplay.ui.components.barBackdropLayer
-import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
 import androidx.compose.foundation.background
@@ -13,19 +11,17 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -45,14 +41,14 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.tv.material3.Icon
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
-import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
+import com.ican.tvplay.ui.coui.glowScrollOffsetPx
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.theme.BrandBlue
 import com.ican.tvplay.ui.theme.BrandBlueDeep
 import com.ican.tvplay.ui.theme.BrandTeal
@@ -60,6 +56,7 @@ import com.ican.tvplay.ui.theme.BrandViolet
 import com.ican.tvplay.ui.theme.CheckScrim
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.keyColorOptions
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
 
 /** 色点直径与列间距（列按屏幕宽度自适应排布） */
 private val ColorDotSize = 52.dp
@@ -74,8 +71,10 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
     val viewModel = appViewModel { SettingsViewModel(this) }
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
 
-    // 固定居中大标题顶栏（不透明 surface 底色）
+    // COUI 固定小标题顶栏 + 渐进模糊
     val barColor = barContainerColor()
+    val couiBackdrop = rememberCouiPageBackdrop(true, barColor)
+    val gridState = rememberLazyGridState()
 
     Scaffold(
         // 整窗底色（含状态栏 / 导航条区域）与设置页一致
@@ -84,26 +83,13 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
             .background(MiuixTheme.colorScheme.surface),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .barBlurBackground(barColor)
-                    .padding(WindowInsets.statusBars.asPaddingValues())
-                    .height(Spacing.centeredTopBarHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                // 返回按钮靠左
-                Box(modifier = Modifier.align(Alignment.CenterStart).padding(start = pageHorizontalPadding())) {
-                    MiuixBackButton(onClick = onBack, showBackground = false)
-                }
-                // 标题居中
-                Text(
-                    text = "主题色板",
-                    modifier = Modifier.align(Alignment.Center),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
-            }
+            CouiSecondaryTopBar(
+                title = "主题色板",
+                onBack = onBack,
+                backdrop = couiBackdrop,
+                scrollOffsetPx = gridState.glowScrollOffsetPx(),
+                barColor = barColor,
+            )
         },
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
@@ -114,7 +100,7 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
                 .fillMaxSize()
                 // 页面底色与设置页一致（主题 background 的浅灰白），避免露出窗口纯白
                 .background(MiuixTheme.colorScheme.surface)
-                .barBackdropLayer(),
+                .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
         ) {
             val horizontal = pageHorizontalPadding()
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -124,10 +110,12 @@ fun ColorPaletteScreen(onBack: () -> Unit) {
                     .coerceAtLeast(4)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(columns),
+                    state = gridState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(start = horizontal, end = horizontal),
                     contentPadding = PaddingValues(
+                        // 首行色点紧贴顶栏底边（二级页统一 0dp 顶距）
                         top = innerPadding.calculateTopPadding(),
                         bottom = Spacing.contentBottomInset,
                     ),

@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.text.PlatformTextStyle
@@ -19,12 +20,18 @@ import androidx.tv.material3.Typography
 import androidx.tv.material3.darkColorScheme
 import androidx.tv.material3.lightColorScheme
 import com.ican.tvplay.data.ThemeMode
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.darkColorScheme as miuixDarkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme as miuixLightColorScheme
 
 /** 当前是否为深色主题（跟随用户选择的 ThemeMode，而非仅系统设置） */
 val LocalDarkTheme = compositionLocalOf { false }
+
+/** 全 App 居中顶栏标题统一样式：COUI 2.3.0 `headlineM`（20sp / Medium 500）。 */
+val CenteredTopBarTitleStyle: TextStyle
+    @Composable @ReadOnlyComposable
+    get() = COUITheme.textStyles.headlineM
 
 /** 默认主题色上的文字/前景色：亮度阈值 0.30（高于它才取黑，否则取白），#007FFF 取白 */
 private val BrandPrimaryOnColor: Color =

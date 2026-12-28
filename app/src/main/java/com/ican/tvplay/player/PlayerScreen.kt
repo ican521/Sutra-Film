@@ -5793,20 +5793,22 @@ private fun <T> OptionDialog(
     onDismiss: () -> Unit = {},
 ) {
     val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.65f).dp }
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = title,
         onDismiss = onDismiss,
         forceDark = forceDark,
+        extendContentToBottom = true,
     ) {
-        val scheme = com.itos.coui.theme.CouiTheme.colorScheme
-        val dark = com.itos.coui.theme.CouiTheme.isDark
+        val scheme = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
+        val dark = scheme.isDark
         val rowFill = if (dark) scheme.card else scheme.background
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxDialogHeight)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.dialogContentMargin),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
             options.forEach { opt ->
@@ -5826,12 +5828,12 @@ private fun <T> OptionDialog(
                         ) { onSelect(opt) }
                         // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
                         .background(
-                            if (selected) scheme.accent else rowFill, shape,
+                            if (selected) scheme.primary else rowFill, shape,
                         )
                         .padding(Spacing.dialogItemPadding),
                 ) {
-                    Text(label(opt), style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onAccent else scheme.onSurface, modifier = Modifier.weight(1f))
-                    if (selected) Icon(AppIcons.Check, null, tint = scheme.onAccent, modifier = Modifier.size(18.dp))
+                    Text(label(opt), style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onPrimary else scheme.labelPrimary, modifier = Modifier.weight(1f))
+                    if (selected) Icon(AppIcons.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -5848,22 +5850,24 @@ private fun SubtitleDialog(
     onDismiss: () -> Unit = {},
 ) {
     val maxDialogHeight = with(LocalConfiguration.current) { (screenHeightDp * 0.65f).dp }
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "字幕",
         onDismiss = onDismiss,
         forceDark = forceDark,
+        extendContentToBottom = true,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxDialogHeight)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.dialogContentMargin),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
-            tracks.forEach { t -> SubRow(t.name, !textDisabled && t.selected, com.itos.coui.theme.CouiTheme.isDark) { onSelect(t) } }
-            SubRow("添加字幕", false, com.itos.coui.theme.CouiTheme.isDark) { onAddSubtitle() }
-            SubRow("字幕设置", false, com.itos.coui.theme.CouiTheme.isDark) { onSettings() }
+            tracks.forEach { t -> SubRow(t.name, !textDisabled && t.selected, io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.isDark) { onSelect(t) } }
+            SubRow("添加字幕", false, io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.isDark) { onAddSubtitle() }
+            SubRow("字幕设置", false, io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme.isDark) { onSettings() }
         }
     }
 }
@@ -6530,9 +6534,9 @@ private fun SubInfoRow(label: String, value: String) {
 
 @Composable
 private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false, onClick: () -> Unit) {
-    val scheme = com.itos.coui.theme.CouiTheme.colorScheme
-    val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) scheme.card else scheme.background
-    val rowText = scheme.onSurface
+    val scheme = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
+    val rowFill = if (scheme.isDark) scheme.card else scheme.background
+    val rowText = scheme.labelPrimary
     val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -6544,12 +6548,12 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
             ) { onClick() }
             // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
             .background(
-                if (selected) scheme.accent else rowFill, shape,
+                if (selected) scheme.primary else rowFill, shape,
             )
             .padding(Spacing.dialogItemPadding),
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onAccent else rowText, modifier = Modifier.weight(1f))
-        if (selected) Icon(AppIcons.Check, null, tint = scheme.onAccent, modifier = Modifier.size(18.dp))
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = if (selected) scheme.onPrimary else rowText, modifier = Modifier.weight(1f))
+        if (selected) Icon(AppIcons.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(18.dp))
     }
 }
 

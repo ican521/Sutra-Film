@@ -140,6 +140,16 @@ class SettingsRepository(context: Context) {
     private val _glassEnabled = MutableStateFlow(prefs.getBoolean(KEY_GLASS_ENABLED, false))
     val glassEnabled: StateFlow<Boolean> = _glassEnabled.asStateFlow()
 
+    /** 个性化：COUI 弹窗/按钮材质绘制（模糊、发光边缘、触摸聚光；默认开，对齐 COUI 默认） */
+    private val _couiMaterialEffectsEnabled =
+        MutableStateFlow(prefs.getBoolean(KEY_COUI_MATERIAL_EFFECTS_ENABLED, true))
+    val couiMaterialEffectsEnabled: StateFlow<Boolean> = _couiMaterialEffectsEnabled.asStateFlow()
+
+    fun setCouiMaterialEffectsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_COUI_MATERIAL_EFFECTS_ENABLED, enabled).apply()
+        _couiMaterialEffectsEnabled.value = enabled
+    }
+
     /**
      * 豆瓣内容（首页五块片单 + 「豆瓣（内置）」站源顶部 Tab）的显示顺序，存频道 key 的逗号串。
      * 默认：动漫 → 电影 → 剧集 → 综艺 → 纪录片（[DoubanChannels.DEFAULT_ORDER]）。
@@ -926,6 +936,7 @@ class SettingsRepository(context: Context) {
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_TOP_BAR_BLUR_ENABLED = "top_bar_blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
+        const val KEY_COUI_MATERIAL_EFFECTS_ENABLED = "coui_material_effects_enabled"
         const val KEY_DOUBAN_SHELF_ORDER = "douban_shelf_order"
         const val KEY_CHECK_UPDATE = "check_update_enabled"
         const val KEY_HOME_LAYOUT_SIZE = "home_layout_size"

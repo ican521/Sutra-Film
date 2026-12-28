@@ -79,6 +79,8 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val topBarBlurEnabled: StateFlow<Boolean> = settings.topBarBlurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：COUI 弹窗/按钮材质绘制（模糊、发光边缘、触摸聚光） */
+    val couiMaterialEffectsEnabled: StateFlow<Boolean> = settings.couiMaterialEffectsEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
     val configReady: StateFlow<Boolean> = videoRepository.currentSite
@@ -963,6 +965,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val topBarBlurEnabled: StateFlow<Boolean> = settings.topBarBlurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
+    /** 个性化：COUI 弹窗/按钮材质绘制（模糊、发光边缘、触摸聚光） */
+    val couiMaterialEffectsEnabled: StateFlow<Boolean> = settings.couiMaterialEffectsEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
     val checkUpdateEnabled: StateFlow<Boolean> = settings.checkUpdateEnabled
 
@@ -1003,6 +1007,8 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
     fun setTopBarBlurEnabled(enabled: Boolean) = settings.setTopBarBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
+    fun setCouiMaterialEffectsEnabled(enabled: Boolean) =
+        settings.setCouiMaterialEffectsEnabled(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
     fun setDoubanShelfOrder(order: List<String>) = settings.setDoubanShelfOrder(order)
 

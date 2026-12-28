@@ -26,8 +26,8 @@
         </intent>
     </queries>
 
-    <!-- miuix-blur 声明 minSdk 33（内部按需降级处理），强制按本项目 minSdk 24 合并 -->
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+    <!-- miuix-blur / coui-blur 声明 minSdk 33（内部按需降级处理），强制按本项目 minSdk 合并 -->
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur, io.github.suqi8.coui.kmp.blur" />
 
     <!-- 手机 / 平板：触屏非必需，保证同一 APK 可安装到 TV -->
     <uses-feature

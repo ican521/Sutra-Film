@@ -16,8 +16,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.Player
@@ -28,9 +31,11 @@ import com.ican.tvplay.data.BACKGROUND_PIP
 import com.ican.tvplay.player.core.PlaybackService
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.appContainer
+import com.ican.tvplay.ui.components.CouiDialogTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
+import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -141,19 +146,26 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
                         val rootBackground =
                             if (pipTransition || videoPresent) androidx.compose.ui.graphics.Color.Black
                             else MiuixTheme.colorScheme.surface
-                        Scaffold(
-                            containerColor = rootBackground,
-                            contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-                        ) {
-                            PlayerScreen(
-                                videoId = videoId,
-                                startEpisode = episodeIndex,
-                                startFlag = flag,
-                                preInitialized = preInit,
-                                forceStart = forceStart,
-                                titleHint = titleHint,
-                                onBack = { finish() },
-                            )
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Scaffold(
+                                containerColor = rootBackground,
+                                contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            ) {
+                                PlayerScreen(
+                                    videoId = videoId,
+                                    startEpisode = episodeIndex,
+                                    startFlag = flag,
+                                    preInitialized = preInit,
+                                    forceStart = forceStart,
+                                    titleHint = titleHint,
+                                    onBack = { finish() },
+                                )
+                            }
+                            // COUI 全局浮层宿主：播放页底部功能弹窗/字幕弹窗/确认弹窗都注册到根级宿主，
+                            // 独立 Activity 也必须挂一份，否则弹窗状态写入后没有宿主渲染、界面无反应
+                            CouiDialogTheme {
+                                COUIPopupHost()
+                            }
                         }
                     }
                 }

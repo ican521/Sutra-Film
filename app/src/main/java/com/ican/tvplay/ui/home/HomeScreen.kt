@@ -136,12 +136,11 @@ import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.MiuixSearchInput
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
-import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topLevelContentPadding
@@ -1619,7 +1618,7 @@ private fun HomeQuickMenuDialog(
     onFilter: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "更多",
         onDismiss = onDismiss,
@@ -1701,17 +1700,19 @@ private fun FilterSheetDialog(
     onChange: (Map<String, String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "筛选 · ${category.name}",
         onDismiss = onDismiss,
+        extendContentToBottom = true,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.dialogContentMargin),
         ) {
                 category.filters.forEach { filter ->
                     // 只有 chip 行通栏；维度标题仍保留正文缩进，和弹窗其它文字对齐
@@ -1779,18 +1780,19 @@ fun SitePickerDialog(
     currentKey: String,
     onSelect: (TvBoxSite) -> Unit,
     onDismiss: () -> Unit,
-    onHidden: () -> Unit = {},
+    onHideStart: () -> Unit = {},
     isSearchable: (TvBoxSite) -> Boolean = { true },
     isChangeable: (TvBoxSite) -> Boolean = { true },
     onToggleSearchable: (TvBoxSite) -> Unit = {},
     onToggleChangeable: (TvBoxSite) -> Unit = {},
     toggleVersion: Int = 0,
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "选择站源",
         onDismiss = onDismiss,
-        onHidden = onHidden,
+        onHideStart = onHideStart,
+        extendContentToBottom = true,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Text(
@@ -1800,11 +1802,7 @@ fun SitePickerDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        top = Spacing.titleToValueGap,
-                        start = Spacing.dialogContentMargin,
-                        end = Spacing.dialogContentMargin,
-                    ),
+                    .padding(top = Spacing.titleToValueGap),
             )
             Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
             if (sites.isEmpty()) {
@@ -1812,7 +1810,7 @@ fun SitePickerDialog(
                     text = "未获取到可用站点",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(horizontal = Spacing.dialogContentMargin),
+                    modifier = Modifier.padding(bottom = Spacing.dialogContentMargin),
                 )
             } else {
                 // 打开即定位到当前已选站源（不从头开始滚，长列表也不用找）；
@@ -1829,12 +1827,8 @@ fun SitePickerDialog(
                 LazyColumn(
                     state = listState,
                     verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
-                    // 左右 / 底部 16dp 随内容滚动，滑到底时末项仍与弹窗底缘留 16dp
-                    contentPadding = PaddingValues(
-                        start = Spacing.dialogContentMargin,
-                        end = Spacing.dialogContentMargin,
-                        bottom = Spacing.dialogContentMargin,
-                    ),
+                    // 列表视口直达弹窗底边；底部 16dp 放进滚动内容，滑到底时末项仍距弹窗底缘 16dp
+                    contentPadding = PaddingValues(bottom = Spacing.dialogContentMargin),
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .heightIn(max = 380.dp),

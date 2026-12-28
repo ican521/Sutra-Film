@@ -10,6 +10,17 @@ import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.getRoundedCorner
 
+/** 导航栏高度为 0 时的底部兜底间距，避免悬浮元素贴死屏幕底边。 */
+private val FloatingBottomFallbackGap = 20.dp
+
+/**
+ * 底部对齐悬浮元素（弹窗 / 胶囊底栏）距屏幕底边的距离：
+ * 直接取系统导航栏 / 手势热区高度，让悬浮元素底边始终贴着热区上缘；
+ * 导航栏高度为 0 时兜底 20dp。
+ */
+fun floatingDialogBottomGap(navigationBar: Dp): Dp =
+    if (navigationBar > 0.dp) navigationBar else FloatingBottomFallbackGap
+
 /**
  * 全局 UI 间距/圆角规范（所有 Compose 页面强制遵守，禁止硬编码魔法数字）。
  *
@@ -228,18 +239,19 @@ object Spacing {
 
     /**
      * 底部内容避让悬浮胶囊导航的高度（保证底部卡片距底栏顶部恰好 [bottomBarGap]）：
-     * 胶囊容器高度 [bottomBarHeight] + 胶囊距屏幕底部（[bottomBarBottom]，但不小于系统导航栏高度）
+     * 胶囊容器高度 [bottomBarHeight] + 胶囊距屏幕底部（按 [floatingDialogBottomGap] 随系统导航栏变化）
      * + 内容与胶囊顶部间距 [bottomBarGap]。与 AppRoot 中底栏定位使用同一规则。
      */
     val bottomBarInset: Dp
         @Composable get() {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val barBottom = maxOf(bottomBarBottom, navBottom)
+            val barBottom = floatingDialogBottomGap(navBottom)
             return barBottom + bottomBarHeight + bottomBarGap
         }
 
-    /** 悬浮胶囊导航距屏幕底部的距离（系统导航栏更高时以导航栏高度为准，取二者较大值） */
-    val bottomBarBottom = 16.dp
+    /** 悬浮胶囊导航距屏幕底部的基础距离（直接跟随系统导航栏 / 手势热区高度） */
+    val bottomBarBottom: Dp
+        get() = FloatingBottomFallbackGap
 
     /** 悬浮胶囊导航距屏幕左右边缘的距离（底栏比内容区窄，两侧各留 28dp） */
     val bottomBarHorizontalInset = 28.dp

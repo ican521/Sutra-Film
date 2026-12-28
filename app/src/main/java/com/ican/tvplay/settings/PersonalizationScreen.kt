@@ -1,7 +1,5 @@
 package com.ican.tvplay.ui.settings
 
-import com.ican.tvplay.ui.components.barBackdropLayer
-import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
 import android.content.res.Configuration
@@ -14,29 +12,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Text
 import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
@@ -44,16 +35,18 @@ import com.ican.tvplay.ui.components.defaultPosterColumns
 import com.ican.tvplay.ui.coui.CouiArrowRow
 import com.ican.tvplay.ui.coui.CouiDropdownRow
 import com.ican.tvplay.ui.coui.CouiReorderRow
+import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
 import com.ican.tvplay.ui.coui.CouiSettingsNote
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.coui.CouiTextActionRow
-import com.ican.tvplay.ui.components.pageHorizontalPadding
+import com.ican.tvplay.ui.coui.glowScrollOffsetPx
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.components.defaultWideColumns
-import com.ican.tvplay.ui.components.MiuixBackButton
 import com.ican.tvplay.ui.theme.Spacing
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -73,6 +66,7 @@ fun PersonalizationScreen(
     val topBarBlurEnabled by viewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val blurEnabled by viewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by viewModel.glassEnabled.collectAsStateWithLifecycle()
+    val couiMaterialEffectsEnabled by viewModel.couiMaterialEffectsEnabled.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
@@ -83,9 +77,10 @@ fun PersonalizationScreen(
     val wideColumnsPort by viewModel.wideColumnsPortrait.collectAsStateWithLifecycle()
     val doubanShelfOrder by viewModel.doubanShelfOrder.collectAsStateWithLifecycle()
 
-    val horizontal = pageHorizontalPadding()
-    // 固定居中大标题顶栏（不透明 surface 底色），与设置页/主题色板页同构
+    // COUI 固定小标题顶栏 + 渐进模糊
     val barColor = barContainerColor()
+    val couiBackdrop = rememberCouiPageBackdrop(true, barColor)
+    val listState = rememberLazyListState()
 
     Scaffold(
         modifier = Modifier
@@ -93,39 +88,28 @@ fun PersonalizationScreen(
             .background(MiuixTheme.colorScheme.surface),
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .barBlurBackground(barColor)
-                    .padding(WindowInsets.statusBars.asPaddingValues())
-                    .height(Spacing.centeredTopBarHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = horizontal),
-                ) {
-                    MiuixBackButton(onClick = onBack, showBackground = false)
-                }
-                Text(
-                    text = "个性化定制",
-                    modifier = Modifier.align(Alignment.Center),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
-            }
+            CouiSecondaryTopBar(
+                title = "个性化定制",
+                onBack = onBack,
+                backdrop = couiBackdrop,
+                scrollOffsetPx = listState.glowScrollOffsetPx(),
+                barColor = barColor,
+            )
         },
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
+        ) {
         // 内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距）
         CouiSettingsTheme {
         LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .barBackdropLayer(),
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding(),
                 bottom = Spacing.contentBottomInset,
@@ -134,7 +118,7 @@ fun PersonalizationScreen(
         ) {
             // ① 主题色单列一张卡、置顶：改动频率最高的一项，先给位置
             item {
-                CouiSettingsGroup {
+                CouiSettingsGroup(topSpacing = 0.dp) {
                     CouiArrowRow(
                         title = "主题色",
                         holdMaskOnNav = true,
@@ -194,6 +178,13 @@ fun PersonalizationScreen(
                         checked = glassEnabled,
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setGlassEnabled(it) },
+                    )
+                    CouiSettingsDivider()
+                    CouiSwitchRow(
+                        title = "弹窗与按钮材质",
+                        summary = "控制弹窗、按钮的模糊发光边缘与触摸聚光等材质绘制，关闭可减少特效开销",
+                        checked = couiMaterialEffectsEnabled,
+                        onCheckedChange = { viewModel.setCouiMaterialEffectsEnabled(it) },
                     )
                 }
             }
@@ -337,6 +328,7 @@ fun PersonalizationScreen(
             item {
                 CouiSettingsNote("模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。")
             }
+        }
         }
         }
     }

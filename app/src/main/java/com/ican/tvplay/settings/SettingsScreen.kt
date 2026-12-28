@@ -1,12 +1,12 @@
 package com.ican.tvplay.ui.settings
 
-import com.ican.tvplay.ui.components.barBackdropLayer
-import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
 import android.widget.Toast
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,18 +44,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import android.content.res.Configuration
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.ican.tvplay.BuildConfig
@@ -67,24 +70,44 @@ import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
-import com.ican.tvplay.ui.components.MiuixConfirmDialog
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
+import com.ican.tvplay.ui.components.CouiConfirmDialog
 import com.ican.tvplay.ui.components.SegmentedTabs
 import com.ican.tvplay.ui.components.defaultPosterColumns
 import com.ican.tvplay.ui.components.defaultWideColumns
-import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiArrowRow
 import com.ican.tvplay.ui.coui.CouiDropdownRow
+import com.ican.tvplay.ui.coui.CouiTopBarGlow
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.CouiTopBarGlowExtraHeight
 import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.coui.rememberCouiRowMaskHold
+import io.github.suqi8.coui.kmp.utils.couiTouchFeedback
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
+import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.TopAppBar
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
+import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
+import io.github.suqi8.coui.kmp.blur.rememberLayerBackdrop
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.basic.Close
+import io.github.suqi8.coui.kmp.icon.basic.Reset
+import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.Icon
+
+@Composable
+private fun rememberCouiBackdrop(enabled: Boolean, backgroundColor: Color): LayerBackdrop? {
+    if (!enabled || !isRuntimeShaderSupported()) return null
+    return rememberLayerBackdrop(backgroundColor = backgroundColor)
+}
 
 @Composable
 fun SettingsScreen(
@@ -178,35 +201,87 @@ fun SettingsScreen(
         }
     }
 
-    // 固定居中大标题顶栏（不透明 surface 底色）
+    // 固定 COUI 大顶栏：展开高度 68dp，不随滚动折叠、标题始终保持 32sp；
+    // 标题底部到栏底约 16dp，配合首个分组顶部 0dp，实现标题到第一张卡片 16dp。
+    // 顶部渐进模糊按当前 68dp 栏体对齐，并带 COUI 原生 24dp 溢出渐隐带，
+    // 透明端落在栏底下方 24dp。
     val barColor = barContainerColor()
+    val isDark = LocalDarkTheme.current
+    val listState = rememberLazyListState()
+    val couiBackdrop = rememberCouiBackdrop(true, barColor)
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val glowHeight = statusBarTop + 68.dp + CouiTopBarGlowExtraHeight
+    // COUI 大标题完全收起后的标题字号：24dp（按密度转 sp，不跟字体缩放）
+    val settingsTitleFontSize = with(LocalDensity.current) { 24.dp.toSp() }
+    val glowScrollOffsetPx: () -> Float = {
+        if (listState.firstVisibleItemIndex > 0) {
+            Float.MAX_VALUE
+        } else {
+            listState.firstVisibleItemScrollOffset.toFloat()
+        }
+    }
 
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .barBlurBackground(barColor)
-                    .padding(WindowInsets.statusBars.asPaddingValues())
-                    .height(Spacing.centeredTopBarHeight),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
+            CouiSettingsTheme {
+                if (couiBackdrop != null) {
+                    Layout(
+                        content = {
+                            CouiTopBarGlow(
+                                backdrop = couiBackdrop,
+                                scrollOffsetPx = glowScrollOffsetPx,
+                                isDark = isDark,
+                                baseColor = barColor,
+                            )
+                            TopAppBar(
+                                title = "设置",
+                                color = Color.Transparent,
+                                titleColor = MiuixTheme.colorScheme.onBackground,
+                                largeTitleColor = MiuixTheme.colorScheme.onBackground,
+                                expandedHeight = 68.dp,
+                                largeTitleFontSize = settingsTitleFontSize,
+                                largeTitleBottomMargin = 24.dp,
+                                showDivider = false,
+                            )
+                        },
+                    ) { measurables, constraints ->
+                        val glowPlaceable = measurables.first().measure(
+                            Constraints.fixed(constraints.maxWidth, glowHeight.roundToPx()),
+                        )
+                        val barPlaceable = measurables.last().measure(constraints)
+                        layout(barPlaceable.width, barPlaceable.height) {
+                            glowPlaceable.placeRelative(0, 0)
+                            barPlaceable.placeRelative(0, 0)
+                        }
+                    }
+                } else {
+                    TopAppBar(
+                        title = "设置",
+                        color = barColor,
+                        titleColor = MiuixTheme.colorScheme.onBackground,
+                        largeTitleColor = MiuixTheme.colorScheme.onBackground,
+                        expandedHeight = 68.dp,
+                        largeTitleFontSize = settingsTitleFontSize,
+                        largeTitleBottomMargin = 24.dp,
+                        showDivider = false,
+                    )
+                }
             }
         },
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = Modifier.barBackdropLayer()) {
+        Box(
+            modifier = Modifier.then(
+                if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier,
+            ),
+        ) {
         // 设置内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距，故这里只留上下）
         CouiSettingsTheme {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize(),
             contentPadding = PaddingValues(
@@ -216,7 +291,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.Top,
         ) {
         item {
-        CouiSettingsGroup {
+        CouiSettingsGroup(topSpacing = 0.dp) {
             CouiArrowRow(
                 title = "接口配置",
                 summary = configUrl.ifEmpty { "未设置" },
@@ -408,7 +483,7 @@ fun SettingsScreen(
         // 正在使用的那条不出现在历史里（它已经在输入框），切走之后会重新出现
         history = configUrlHistory.filter { it != configUrl.trim() },
         onDeleteHistory = { viewModel.removeConfigUrlHistory(it) },
-        onHidden = { configMaskHold.release() },
+        onHideStart = { configMaskHold.release() },
         onConfirm = {
             // 对标 fongmi：确认即加载，加载框挡住期间给出成功 / 失败结果，不再只弹「已保存」
             showConfigDialog = false
@@ -427,7 +502,7 @@ fun SettingsScreen(
     )
 
     // 加载中：不可取消（点遮罩 / 返回键都无效），避免用户以为已经保存好而离开
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = configBusy,
         title = "正在加载配置",
         onDismiss = {},
@@ -451,7 +526,7 @@ fun SettingsScreen(
             showSiteDialog = false
         },
         onDismiss = { showSiteDialog = false },
-        onHidden = { siteMaskHold.release() },
+        onHideStart = { siteMaskHold.release() },
         isSearchable = { viewModel.isSiteSearchable(it) },
         isChangeable = { viewModel.isSiteChangeable(it) },
         onToggleSearchable = { viewModel.toggleSiteSearchable(it) },
@@ -463,7 +538,7 @@ fun SettingsScreen(
     FavoriteSyncDialog(
         show = showSyncDialog,
         onDismiss = { showSyncDialog = false },
-        onHidden = { syncMaskHold.release() },
+        onHideStart = { syncMaskHold.release() },
     )
 
     // 本地备份列表：先选文件，再走同一个摘要确认弹窗
@@ -473,11 +548,11 @@ fun SettingsScreen(
         bytes >= 1024 -> "${bytes / 1024} KB"
         else -> "$bytes B"
     }
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = showRestoreList,
         title = "选择备份",
         onDismiss = { showRestoreList = false },
-        onHidden = { restoreMaskHold.release() },
+        onHideStart = { restoreMaskHold.release() },
     ) {
         val storageReady = com.ican.tvplay.data.BackupManager.storageReady()
         if (restoreList.isEmpty()) {
@@ -519,10 +594,10 @@ fun SettingsScreen(
                             }
                         },
                         endActions = {
-                            // Miuix 的 BasicComponent 没有 onLongClick，删除入口放行尾图标
-                            IconButton(onClick = { deleteTarget = item }) {
-                                Icon(
-                                    imageVector = AppIcons.Delete,
+                            // COUI BasicComponent 没有 onLongClick，删除入口放行尾图标
+                            IconButton(onClick = { deleteTarget = item }, material = false) {
+                                CouiIcon(
+                                    imageVector = COUIIcons.Basic.Close,
                                     contentDescription = "删除备份",
                                     tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                     modifier = Modifier.size(20.dp),
@@ -548,7 +623,7 @@ fun SettingsScreen(
     }
 
     // 备份项长按删除：二次确认，删完刷新列表
-    MiuixConfirmDialog(
+    CouiConfirmDialog(
         show = deleteTarget != null,
         title = "删除备份",
         content = "确定删除「${deleteTarget?.file?.name.orEmpty()}」？删除后无法恢复。",
@@ -589,7 +664,7 @@ fun SettingsScreen(
             append("将用备份覆盖当前的设置、收藏和历史，原有数据会被清空且无法恢复。")
         }
     }
-    MiuixConfirmDialog(
+    CouiConfirmDialog(
         show = pendingRestore,
         title = "恢复数据",
         content = restoreSummaryText,
@@ -655,8 +730,8 @@ private fun openLink(context: android.content.Context, url: String) {
     }
 }
 
-/** 导入配置对话框：miuix WindowDialog + TextField，照搬 KernelSU 弹窗结构。
- *  通过 [show] 控制显隐，OverlayDialog 内部处理进入/退出动画。 */
+/** 导入配置对话框：COUI 底部弹窗 + TextField，保留原有配置导入结构。
+ *  通过 [show] 控制显隐，内部处理进入/退出动画。 */
 @Composable
 private fun ConfigImportDialog(
     show: Boolean,
@@ -665,7 +740,7 @@ private fun ConfigImportDialog(
     onDeleteHistory: (String) -> Unit,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
-    onHidden: () -> Unit = {},
+    onHideStart: () -> Unit = {},
 ) {
     var url by remember { mutableStateOf(initialUrl) }
     // 每次打开都用「当前接口配置」重置输入框：弹窗的 compose 不会被销毁，
@@ -673,11 +748,11 @@ private fun ConfigImportDialog(
     LaunchedEffect(show) {
         if (show) url = initialUrl
     }
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "导入配置",
         onDismiss = onDismiss,
-        onHidden = onHidden,
+        onHideStart = onHideStart,
     ) {
         top.yukonga.miuix.kmp.basic.TextField(
             value = url,
@@ -722,9 +797,9 @@ private fun ConfigImportDialog(
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
                         Spacer(Modifier.width(8.dp))
-                        IconButton(onClick = { onDeleteHistory(item) }) {
-                            Icon(
-                                imageVector = AppIcons.Close,
+                        IconButton(onClick = { onDeleteHistory(item) }, material = false) {
+                            CouiIcon(
+                                imageVector = COUIIcons.Basic.Close,
                                 contentDescription = "删除这条历史",
                                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                                 modifier = Modifier.size(18.dp),
@@ -764,7 +839,7 @@ private fun ConfigImportDialog(
 private fun FavoriteSyncDialog(
     show: Boolean,
     onDismiss: () -> Unit,
-    onHidden: () -> Unit = {},
+    onHideStart: () -> Unit = {},
 ) {
     val viewModel = appViewModel { CollectionViewModel(this) }
     val devices by viewModel.devices.collectAsStateWithLifecycle()
@@ -782,11 +857,11 @@ private fun FavoriteSyncDialog(
         }
     }
 
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "选择设备",
         onDismiss = onDismiss,
-        onHidden = onHidden,
+        onHideStart = onHideStart,
     ) {
             // 操作行：模式分段按钮（左）| 重新扫描（右）
             Row(
@@ -825,9 +900,10 @@ private fun FavoriteSyncDialog(
                             }
                         }
                     },
+                    material = false,
                 ) {
-                    Icon(
-                        imageVector = AppIcons.Refresh,
+                    CouiIcon(
+                        imageVector = COUIIcons.Basic.Reset,
                         contentDescription = "重新扫描",
                         tint = MiuixTheme.colorScheme.onSurface,
                     )
@@ -870,46 +946,34 @@ private fun FavoriteSyncDialog(
                         verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
                     ) {
                         devices.forEach { device ->
+                            val interactionSource = remember { MutableInteractionSource() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .tvCardEffect(
-                                        onClick = {
-                                            // fongmi SyncDialog.onItemClick
-                                            scope.launch {
-                                                val ok = com.ican.tvplay.data.FavoriteSync
-                                                    .send(context, device, syncMode, false)
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    if (ok) "已发送到 ${device.name}" else "发送失败",
-                                                    android.widget.Toast.LENGTH_SHORT,
-                                                ).show()
-                                                if (ok) onDismiss()
-                                            }
-                                        },
-                                        shape = SquircleShape(Spacing.corner),
-                                        focusedScale = 1.03f,
-                                        glow = false,
-                                        onLongClick = {
-                                            // fongmi SyncDialog.onLongClick：模式非双向时强制同步
-                                            if (syncMode == com.ican.tvplay.data.FavoriteSync.MODE_TWO_WAY) return@tvCardEffect
-                                            scope.launch {
-                                                val ok = com.ican.tvplay.data.FavoriteSync
-                                                    .send(context, device, syncMode, true)
-                                                android.widget.Toast.makeText(
-                                                    context,
-                                                    if (ok) "已强制同步到 ${device.name}" else "发送失败",
-                                                    android.widget.Toast.LENGTH_SHORT,
-                                                ).show()
-                                                if (ok) onDismiss()
-                                            }
-                                        },
-                                    )
+                                    .clip(SquircleShape(Spacing.corner))
                                     .background(
                                         // 与站源选择列表的未选中项同色（secondaryVariant：深 #434343 / 浅 #F0F0F0）
                                         MiuixTheme.colorScheme.secondaryVariant,
                                         SquircleShape(Spacing.corner),
                                     )
+                                    .clickable(
+                                        interactionSource = interactionSource,
+                                        indication = LocalIndication.current,
+                                        role = Role.Button,
+                                    ) {
+                                        // fongmi SyncDialog.onItemClick
+                                        scope.launch {
+                                            val ok = com.ican.tvplay.data.FavoriteSync
+                                                .send(context, device, syncMode, false)
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                if (ok) "已发送到 ${device.name}" else "发送失败",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                            if (ok) onDismiss()
+                                        }
+                                    }
+                                    .couiTouchFeedback(interactionSource)
                                     // 列表项内边距统一 16dp
                                     .padding(Spacing.dialogItemPadding),
                                 verticalAlignment = Alignment.CenterVertically,

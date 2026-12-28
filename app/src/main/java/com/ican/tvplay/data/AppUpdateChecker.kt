@@ -39,7 +39,7 @@ object AppUpdateChecker {
     private const val REPO = "https://github.com/ican521/Sutra-Film"
 
     // 更新条目不做任何截断：字数、条数都按 Release 原样完整保留，
-    // 显示端靠弹窗清单区的限高 + 内部滚动承载长文本（见 MiuixUpdateDialog）
+    // 显示端靠弹窗清单区的限高 + 内部滚动承载长文本（见 CouiUpdateDialog）
     //
     // 说明文字不做本地缓存：早期按 tag 缓存过（app_update_cache / notes_tag），
     // 结果 Release 的说明事后被修正时，同一 tag 的设备会一直显示旧内容，

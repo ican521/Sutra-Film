@@ -60,11 +60,9 @@ import com.ican.tvplay.ui.components.rememberBarBlurBackdrop
 import com.ican.tvplay.ui.components.FloatingBottomBar
 import com.ican.tvplay.ui.components.FloatingBottomBarItem
 import com.ican.tvplay.ui.components.LocalBarBlurEnabled
-import com.ican.tvplay.ui.components.MiuixConfirmDialog
-import com.ican.tvplay.ui.components.MiuixUpdateDialog
-import com.ican.tvplay.ui.components.dialogBottomMargin
+import com.ican.tvplay.ui.components.CouiConfirmDialog
+import com.ican.tvplay.ui.components.CouiUpdateDialog
 import com.ican.tvplay.ui.components.rememberMainPagerState
-import com.ican.tvplay.ui.components.ProvideCouiPreferenceIndication
 import com.ican.tvplay.ui.home.HomeScreen
 import com.ican.tvplay.ui.nav.Route
 import com.ican.tvplay.ui.nav.bottomTabs
@@ -76,10 +74,14 @@ import com.ican.tvplay.ui.settings.ColorPaletteScreen
 import com.ican.tvplay.ui.settings.PersonalizationScreen
 import com.ican.tvplay.ui.settings.PlaybackSettingsScreen
 import com.ican.tvplay.ui.settings.SettingsScreen
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import com.ican.tvplay.ui.components.CouiDialogTheme
+import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
+import com.ican.tvplay.ui.theme.floatingDialogBottomGap
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -115,6 +117,7 @@ fun AppRoot() {
     val topBarBlurEnabled by appViewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by appViewModel.glassEnabled.collectAsStateWithLifecycle()
+    val couiMaterialEffectsEnabled by appViewModel.couiMaterialEffectsEnabled.collectAsStateWithLifecycle()
     // 检查更新开关（默认开；关掉后启动时不请求任何更新信息）
     val checkUpdateEnabled by appViewModel.checkUpdateEnabled.collectAsStateWithLifecycle()
     // 仅用于首页「站源未就绪只显示加载态」的卡片门槛，不再作为播放拦截条件
@@ -243,6 +246,7 @@ fun AppRoot() {
         CompositionLocalProvider(
             LocalContentColor provides MiuixTheme.colorScheme.onBackground,
             LocalBarBlurEnabled provides topBarBlurEnabled,
+            LocalCOUIMaterialEffectEnabled provides couiMaterialEffectsEnabled,
         ) {
 
         // 通知栏点击 → 恢复播放页（后台续播场景）：播放页是独立 Activity，直接启动
@@ -435,13 +439,11 @@ fun AppRoot() {
                                 showBack = false,
                             )
 
-                            "settings" -> ProvideCouiPreferenceIndication {
-                                SettingsScreen(
-                                    onPersonalizationClick = { navigator.push(Route.Personalization) },
-                                    onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
-                                    onBack = { mainPagerState.animateToPage(0) },
-                                )
-                            }
+                            "settings" -> SettingsScreen(
+                                onPersonalizationClick = { navigator.push(Route.Personalization) },
+                                onPlaybackSettingsClick = { navigator.push(Route.PlaybackSettings) },
+                                onBack = { mainPagerState.animateToPage(0) },
+                            )
                         }
                         }
                     }
@@ -449,9 +451,9 @@ fun AppRoot() {
                     // 直接摆在页面 Box 底部，不套 AnimatedVisibility / alpha / 位移动画
                     //（离屏图层会搅乱 layerBackdrop 的坐标与录制时机，踩过选中 tab 变空洞）；
                     // 二级页压上时由上层 entry 直接盖住，底栏一直留在组合里不重建。
-                    // 底栏距屏幕底部固定 16dp；系统导航栏更高时取导航栏高度，避免压住手势条/三键按键
+                    // 底栏底距与弹窗共用算法：直接取系统手势热区 / 导航栏高度，底栏底边贴着热区上缘
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val bottomPadding = maxOf(Spacing.bottomBarBottom, navBottom)
+                    val bottomPadding = floatingDialogBottomGap(navBottom)
                     // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
                     val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
                         .coerceIn(0, tabPages.lastIndex)
@@ -510,12 +512,10 @@ fun AppRoot() {
                 }
                 entry<Route.Personalization>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        ProvideCouiPreferenceIndication {
-                            PersonalizationScreen(
-                                onBack = { navigator.pop() },
-                                onColorPaletteClick = { navigator.push(Route.ColorPalette) },
-                            )
-                        }
+                        PersonalizationScreen(
+                            onBack = { navigator.pop() },
+                            onColorPaletteClick = { navigator.push(Route.ColorPalette) },
+                        )
                     }
                 }
                 entry<Route.ColorPalette>(swipeDismiss = NavSwipeDirection.None) {
@@ -525,9 +525,7 @@ fun AppRoot() {
                 }
                 entry<Route.PlaybackSettings>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        ProvideCouiPreferenceIndication {
-                            PlaybackSettingsScreen(onBack = { navigator.pop() })
-                        }
+                        PlaybackSettingsScreen(onBack = { navigator.pop() })
                     }
                 }
                 entry<Route.Search>(swipeDismiss = NavSwipeDirection.None) { key ->
@@ -556,30 +554,26 @@ fun AppRoot() {
                 }
                 entry<Route.Updates>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        ProvideCouiPreferenceIndication {
-                            UpdateScreen(
-                                onPlay = { videoId, episodeIndex, flag, preInit ->
-                                    // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
-                                    if (guardConfig()) {
-                                        openPlayer(
-                                            videoId, episodeIndex, flag, preInit,
-                                            forceStart = true,
-                                        )
-                                    }
-                                },
-                                onBack = { navigator.pop() },
-                                onScheduleClick = { navigator.push(Route.UpdateSchedule) },
-                            )
-                        }
+                        UpdateScreen(
+                            onPlay = { videoId, episodeIndex, flag, preInit ->
+                                // 追番条目同样自带 sourceKey，播放页独立拉详情，不等首页站源就绪
+                                if (guardConfig()) {
+                                    openPlayer(
+                                        videoId, episodeIndex, flag, preInit,
+                                        forceStart = true,
+                                    )
+                                }
+                            },
+                            onBack = { navigator.pop() },
+                            onScheduleClick = { navigator.push(Route.UpdateSchedule) },
+                        )
                     }
                 }
                 entry<Route.UpdateSchedule>(swipeDismiss = NavSwipeDirection.None) {
                     BarBlurHost {
-                        ProvideCouiPreferenceIndication {
-                            com.ican.tvplay.collection.UpdateScheduleScreen(
-                                onBack = { navigator.pop() },
-                            )
-                        }
+                        com.ican.tvplay.collection.UpdateScheduleScreen(
+                            onBack = { navigator.pop() },
+                        )
                     }
                 }
             }
@@ -639,7 +633,7 @@ fun AppRoot() {
 
             // 应用更新提示：版本对比 + 更新内容清单，左「跳过」右「更新」，
             // 点更新跳浏览器直达 APK 下载地址
-            MiuixUpdateDialog(
+            CouiUpdateDialog(
                 show = appUpdate != null,
                 version = appUpdate?.version.orEmpty(),
                 currentVersion = currentVersion,
@@ -657,6 +651,12 @@ fun AppRoot() {
                 },
                 onDismiss = { appUpdate = null },
             )
+
+            // COUI 全局浮层宿主：OverlayDropdownPreference 的下拉菜单等通过全局弹窗状态渲染，
+            // 必须挂在根级全屏层（且在 COUI 主题内），否则点击下拉行只改状态、屏幕上看不到菜单
+            CouiDialogTheme {
+                COUIPopupHost()
+            }
 
         }
         }

@@ -11,9 +11,9 @@ tvFoundation = "1.0.0"
 room = "2.8.5"
 media3 = "1.11.1"
 miuix = "0.9.4"
-# COUI-Kit（ColorOS 17 风格 Compose 组件库，Maven Central: io.github.itseo:coui）
-# 注意：minSdk 需 31、compileSdk 需 37，与本项目 37 对齐
-coui = "17.0.2"
+# COUI 2.3.0（ColorOS 17 / COUI 17 设计，KMP 版本，D:\coui 源码对应版本）
+# 包名 io.github.suqi8.coui.kmp.*，Maven Central: io.github.suqi8.coui.kmp:coui-ui
+coui = "2.3.0"
 coil = "3.6.3"
 coroutines = "1.10.2"
 okhttp = "4.12.0"
@@ -65,7 +65,10 @@ miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "m
 miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
 miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
-coui = { module = "io.github.itoseo:coui", version.ref = "coui" }
+coui = { module = "io.github.suqi8.coui.kmp:coui-ui", version.ref = "coui" }
+coui-blur = { module = "io.github.suqi8.coui.kmp:coui-blur", version.ref = "coui" }
+coui-icons = { module = "io.github.suqi8.coui.kmp:coui-icons", version.ref = "coui" }
+coui-preference = { module = "io.github.suqi8.coui.kmp:coui-preference", version.ref = "coui" }
 coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coil" }
 coil-network-okhttp = { group = "io.coil-kt.coil3", name = "coil-network-okhttp", version.ref = "coil" }
 coil-gif = { group = "io.coil-kt.coil3", name = "coil-gif", version.ref = "coil" }

@@ -38,11 +38,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ican.tvplay.ui.components.AppIcons
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
-import com.itos.coui.dialog.CouiDialogDefaults
-import com.itos.coui.theme.CouiTheme
+import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
  * 投屏设备弹窗（COUI BottomSheet）：
@@ -89,22 +88,24 @@ fun CastSheet(
         else CastManager.start(context)
     }
 
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "投屏到设备",
         onDismiss = onDismiss,
         forceDark = forceDark,
+        extendContentToBottom = true,
     ) {
-        val scheme = CouiTheme.colorScheme
-        val dark = CouiTheme.isDark
+        val scheme = COUITheme.colorScheme
+        val dark = scheme.isDark
         val rowFill = if (dark) scheme.card else scheme.background
-        val rowText = scheme.onSurface
-        val danger = CouiDialogDefaults.colors(dark).destructive
+        val rowText = scheme.labelPrimary
+        val danger = scheme.error
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = maxDialogHeight)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = Spacing.dialogContentMargin),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
         ) {
             val pendingDevice = pending
@@ -125,7 +126,7 @@ fun CastSheet(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = scheme.accent,
+                        color = scheme.primary,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -145,7 +146,7 @@ fun CastSheet(
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
-                        color = scheme.accent,
+                        color = scheme.primary,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -156,7 +157,7 @@ fun CastSheet(
                 }
                 devices.isEmpty() -> CastHint(
                     text = "没有找到可投屏设备。确认电视已开机、与本机连着同一个 Wi-Fi。",
-                    color = scheme.onSurfaceVariant,
+                    color = scheme.labelSecondary,
                 )
                 else -> devices.forEach { device ->
                     Row(
@@ -207,7 +208,7 @@ fun CastSheet(
                     Text(
                         text = "重新搜索",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.accent,
+                        color = scheme.primary,
                     )
                 }
             }

@@ -1,7 +1,5 @@
 package com.ican.tvplay.ui.collection
 
-import com.ican.tvplay.ui.components.barBackdropLayer
-import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 
 import androidx.compose.foundation.background
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,12 +20,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,20 +50,23 @@ import com.ican.tvplay.ui.UpdatesViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
-import com.ican.tvplay.ui.components.MiuixBackButton
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.PosterImage
-import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.tvCardEffect
+import com.ican.tvplay.ui.coui.CouiArrowRow
+import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
+import com.ican.tvplay.ui.coui.CouiSettingsDivider
+import com.ican.tvplay.ui.coui.CouiSettingsGroup
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.glowScrollOffsetPx
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -96,6 +96,8 @@ fun UpdateScreen(
     }
 
     val barColor = barContainerColor()
+    val couiBackdrop = rememberCouiPageBackdrop(true, barColor)
+    val listState = rememberLazyListState()
 
     fun play(item: FavoriteUpdateItem) {
         scope.launch {
@@ -121,47 +123,37 @@ fun UpdateScreen(
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
-            Box {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .barBlurBackground(barColor)
-                        .padding(WindowInsets.statusBars.asPaddingValues())
-                        .height(Spacing.centeredTopBarHeight),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(modifier = Modifier.align(Alignment.CenterStart).padding(start = pageHorizontalPadding())) {
-                        // 返回箭头不画圆形底色，尺寸/图标与其他页返回键一致（48dp 按钮 + 20dp 图标）
-                        MiuixBackButton(onClick = onBack, showBackground = false)
-                    }
-                    Text(
-                        text = "追番更新",
-                        modifier = Modifier.align(Alignment.Center),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MiuixTheme.colorScheme.onBackground,
-                    )
-                }
-            }
+            CouiSecondaryTopBar(
+                title = "追番更新",
+                onBack = onBack,
+                backdrop = couiBackdrop,
+                scrollOffsetPx = listState.glowScrollOffsetPx(),
+                barColor = barColor,
+            )
         },
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
-        Box(modifier = Modifier.barBackdropLayer()) {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(
-                    start = pageHorizontalPadding(),
-                    end = pageHorizontalPadding(),
-                    top = innerPadding.calculateTopPadding(),
-                    // 本页没有悬浮底栏，底部只留常规内容留白（16dp）
-                    bottom = Spacing.contentBottomInset,
-                ),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sectionSpacing),
-            ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
+        ) {
+            CouiSettingsTheme {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        // 本页没有悬浮底栏，底部只留常规内容留白（16dp）
+                        bottom = Spacing.contentBottomInset,
+                    ),
+                    verticalArrangement = Arrangement.Top,
+                ) {
                     item {
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            ArrowPreference(
+                        CouiSettingsGroup(topSpacing = 0.dp) {
+                            CouiArrowRow(
                                 title = "重新检查",
                                 // 检测状态只在这里显示一处（不再在列表区重复提示），并带实时进度
                                 summary = when {
@@ -177,9 +169,11 @@ fun UpdateScreen(
                                     viewModel.manualCheck()
                                 },
                             )
-                            ArrowPreference(
+                            CouiSettingsDivider()
+                            CouiArrowRow(
                                 title = "配置更新提醒",
                                 summary = "为收藏的视频设置每周更新日",
+                                holdMaskOnNav = true,
                                 onClick = onScheduleClick,
                             )
                         }
@@ -196,6 +190,7 @@ fun UpdateScreen(
                         }
                     }
 
+                }
             }
             // 无更新时的空态（顶部操作卡片仍可点击）。检测中不在这里再提示，避免与
             // 「重新检查」副标题的检测状态重复，列表区保持空白
@@ -225,7 +220,7 @@ fun UpdatePopupDialog(
     onOpenAll: () -> Unit,
     title: String = "更新提醒",
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = title,
         onDismiss = onDismiss,
@@ -267,7 +262,16 @@ private fun UpdateSectionCard(
     items: List<FavoriteUpdateItem>,
     onPlay: (FavoriteUpdateItem) -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                top = Spacing.sectionSpacing,
+                start = Spacing.pageHorizontal,
+                end = Spacing.pageHorizontal,
+            ),
+        insideMargin = PaddingValues(0.dp),
+    ) {
         SectionTitle(
             text = title,
             count = items.size,

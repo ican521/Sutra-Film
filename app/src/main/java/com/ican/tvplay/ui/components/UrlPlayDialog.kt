@@ -37,7 +37,7 @@ fun UrlPlayDialog(
         if (show) clipboard.getText()?.text?.let { input = it }
     }
 
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "链接解析播放",
         onDismiss = onDismiss,

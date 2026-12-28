@@ -195,8 +195,11 @@ dependencies {
     implementation(libs.miuix.nav)
     implementation(libs.hiddenapibypass)
 
-    // COUI-Kit：ColorOS 17 风格组件（设置类页面的 Group/Item/Menu/Switch/Slider 与 Sheet）
+    // COUI 2.3.0：ColorOS 17 风格组件（设置类页面与统一弹窗，对齐 D:\coui 正式版源码）
     implementation(libs.coui)
+    implementation(libs.coui.blur)
+    implementation(libs.coui.icons)
+    implementation(libs.coui.preference)
 
     // Coil 3：网络封面加载
     implementation(libs.coil.compose)

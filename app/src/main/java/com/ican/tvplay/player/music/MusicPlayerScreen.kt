@@ -97,9 +97,9 @@ import coil3.compose.AsyncImage
 import com.ican.tvplay.R
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.components.AppIcons
+import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
-import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.BrandPink
 import com.ican.tvplay.ui.theme.LocalDarkTheme
@@ -675,12 +675,13 @@ private fun MusicQueueDialog(
     onDismiss: () -> Unit,
     onSelect: (Int) -> Unit,
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "播放列表",
         onDismiss = onDismiss,
+        extendContentToBottom = true,
     ) {
-        val coui = com.itos.coui.theme.CouiTheme.colorScheme
+        val coui = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
         val listState = rememberLazyListState()
         LaunchedEffect(show) {
             if (show && queueIndex in queue.indices) {
@@ -711,7 +712,7 @@ private fun MusicQueueDialog(
                     Text(
                         text = name.ifEmpty { "第 ${index + 1} 首" },
                         fontSize = 16.sp,
-                        color = if (current) coui.accent else coui.onSurface,
+                        color = if (current) coui.primary else coui.labelPrimary,
                         fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -721,7 +722,7 @@ private fun MusicQueueDialog(
                         Icon(
                             painter = painterResource(R.drawable.player_ic_play),
                             contentDescription = null,
-                            tint = coui.accent,
+                            tint = coui.primary,
                             modifier = Modifier.size(20.dp),
                         )
                     }
@@ -740,13 +741,13 @@ private fun MusicSettingsSheet(
     onCast: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "设置",
         onDismiss = onDismiss,
     ) {
-        val colors = com.itos.coui.theme.CouiTheme.colorScheme
-        val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) colors.card else colors.background
+        val colors = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
+        val rowFill = if (colors.isDark) colors.card else colors.background
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
@@ -765,13 +766,13 @@ private fun MusicSettingsSheet(
                     Text(
                         text = "歌词大小",
                         fontSize = 15.sp,
-                        color = colors.onSurface,
+                        color = colors.labelPrimary,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         text = "${(lyricScale * 100).roundToInt()}%",
                         fontSize = 14.sp,
-                        color = colors.accent,
+                        color = colors.primary,
                     )
                 }
                 Slider(
@@ -806,13 +807,13 @@ private fun MusicSettingsSheet(
                     Icon(
                         painter = painterResource(R.drawable.ic_detail_cast),
                         contentDescription = "投屏",
-                        tint = colors.onSurface,
+                        tint = colors.labelPrimary,
                         modifier = Modifier.size(24.dp),
                     )
                     Text(
                         text = "投屏",
                         fontSize = 15.sp,
-                        color = colors.onSurface,
+                        color = colors.labelPrimary,
                     )
                 }
             }
@@ -839,13 +840,13 @@ private fun MusicTimerSheet(
     var input by remember { mutableStateOf("30") }
     val minutes = input.toLongOrNull()
     val valid = minutes != null && minutes in 1L..1440L
-    MiuixBottomSheetDialog(
+    CouiBottomSheetDialog(
         show = show,
         title = "定时关闭",
         onDismiss = onDismiss,
     ) {
-        val colors = com.itos.coui.theme.CouiTheme.colorScheme
-        val rowFill = if (com.itos.coui.theme.CouiTheme.isDark) colors.card else colors.background
+        val colors = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
+        val rowFill = if (colors.isDark) colors.card else colors.background
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
@@ -864,7 +865,7 @@ private fun MusicTimerSheet(
                         "剩余 ${remaining / 60_000} 分 ${(remaining / 1000) % 60} 秒，到点自动暂停播放"
                     },
                     fontSize = 15.sp,
-                    color = colors.onSurface,
+                    color = colors.labelPrimary,
                 )
             }
             Row(
@@ -883,14 +884,14 @@ private fun MusicTimerSheet(
                                 focusedScale = 1.05f,
                                 glow = false,
                             )
-                            .background(if (selected) colors.accent else rowFill),
+                            .background(if (selected) colors.primary else rowFill),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = "$preset 分钟",
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (selected) colors.onAccent else colors.onSurface,
+                            color = if (selected) colors.onPrimary else colors.labelPrimary,
                         )
                     }
                 }

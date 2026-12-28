@@ -2,24 +2,31 @@ package com.ican.tvplay.ui.coui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -29,30 +36,43 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.itos.coui.layout.CouiPageDefaults
-import com.itos.coui.layout.Divider
-import com.itos.coui.layout.Group
-import com.itos.coui.layout.Item
-import com.itos.coui.menu.CouiMenuItem
-import com.itos.coui.menu.Menu
-import com.itos.coui.menu.couiMenuAnchor
-import com.itos.coui.menu.rememberCouiMenuAnchor
-import com.itos.coui.slider.Slider
-import com.itos.coui.switch.Switch
-import com.itos.coui.text.CouiTextKind
-import com.itos.coui.text.Text as CouiText
-import com.itos.coui.theme.CouiTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
+import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.DropdownArrowEndAction
+import io.github.suqi8.coui.kmp.basic.DropdownDefaults
+import io.github.suqi8.coui.kmp.basic.DropdownEntry
+import io.github.suqi8.coui.kmp.basic.DropdownItem
+import io.github.suqi8.coui.kmp.basic.Text
+import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
+import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.basic.ArrowRight
+import io.github.suqi8.coui.kmp.popup.OverlayDropdownPopup
+import io.github.suqi8.coui.kmp.preference.ArrowPreference
+import io.github.suqi8.coui.kmp.preference.SliderPreference
+import io.github.suqi8.coui.kmp.preference.SwitchPreference
+import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.darkColorScheme
+import io.github.suqi8.coui.kmp.theme.lightColorScheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -62,10 +82,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
-/** 设置类页面统一主题作用域：与全 App 的深色开关对齐，只用 COUI 原生预设配色。 */
+/** 设置类页面统一主题作用域：与全 App 的深色开关对齐，只用 COUI 2.3.0 原生预设配色。 */
 @Composable
 fun CouiSettingsTheme(content: @Composable () -> Unit) {
-    CouiTheme(darkTheme = LocalDarkTheme.current, content = content)
+    val dark = LocalDarkTheme.current
+    val colors = remember(dark) {
+        if (dark) darkColorScheme() else lightColorScheme()
+    }
+    COUITheme(colors = colors, content = content)
+}
+
+private object CouiPageDefaults {
+    val horizontalMargin = 16.dp
+    val rowPadding = 16.dp
+    val rowMinHeight = 48.dp
+    val contentPadding = 10.dp
+    val summarySpacing = 2.dp
+    val groupSpacing = 16.dp
+    val categoryTopSpacing = 12.dp
+    val dividerHeight = 0.33.dp
 }
 
 /** COUI 分组卡：一组相邻设置行共享平滑圆角，标题在卡外左侧。 */
@@ -73,21 +108,62 @@ fun CouiSettingsTheme(content: @Composable () -> Unit) {
 fun CouiSettingsGroup(
     title: String? = null,
     footer: String? = null,
+    topSpacing: Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Group(title = title, footer = footer, content = content)
+    val scheme = COUITheme.colorScheme
+    val resolvedTopSpacing = topSpacing ?: if (title.isNullOrEmpty()) CouiPageDefaults.groupSpacing else CouiPageDefaults.categoryTopSpacing
+    Column(modifier = Modifier.fillMaxWidth().padding(top = resolvedTopSpacing)) {
+        if (!title.isNullOrEmpty()) {
+            Text(
+                text = title,
+                modifier = Modifier
+                    .padding(horizontal = 32.dp, vertical = 8.dp)
+                    .heightIn(min = 16.dp),
+                style = COUITheme.textStyles.description,
+                color = scheme.labelSecondary,
+            )
+        }
+        Card(
+            modifier = Modifier
+                .padding(horizontal = CouiPageDefaults.horizontalMargin)
+                .fillMaxWidth(),
+            insideMargin = PaddingValues(0.dp),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
+        }
+        if (!footer.isNullOrEmpty()) {
+            Text(
+                text = footer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 32.dp, vertical = 8.dp),
+                style = COUITheme.textStyles.bodyXS,
+                color = scheme.labelSecondary,
+            )
+        }
+    }
 }
 
 /** 卡内分割线（默认两端内缩 16dp，与 COUI 行内留白对齐）。 */
 @Composable
 fun CouiSettingsDivider() {
-    Divider()
+    val thickness = with(LocalDensity.current) {
+        CouiPageDefaults.dividerHeight.roundToPx().coerceAtLeast(1).toDp()
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = CouiPageDefaults.rowPadding, end = CouiPageDefaults.rowPadding)
+            .height(thickness)
+            .background(COUITheme.colorScheme.divider),
+    )
 }
 
 /** 分组外的说明文字：对齐分组左右 16dp 外边距，样式同 COUI Group footer。 */
 @Composable
 fun CouiSettingsNote(text: String) {
-    CouiText(
+    Text(
         text = text,
         modifier = Modifier
             .fillMaxWidth()
@@ -95,8 +171,8 @@ fun CouiSettingsNote(text: String) {
                 start = CouiPageDefaults.horizontalMargin + CouiPageDefaults.contentPadding,
                 end = CouiPageDefaults.horizontalMargin + CouiPageDefaults.contentPadding,
             ),
-        kind = CouiTextKind.GroupFooter,
-        color = CouiTheme.colorScheme.onSurfaceVariant,
+        style = COUITheme.textStyles.bodyXS,
+        color = COUITheme.colorScheme.labelSecondary,
     )
 }
 
@@ -125,21 +201,41 @@ fun rememberCouiRowMaskHold(): CouiRowMaskHold = remember { CouiRowMaskHold() }
 /**
  * 对齐 COUI 正式版 `COUIIndication` 的 `StateLayerAnimator`：
  * 同一时刻只有一个按压/保持状态，目标切换时保留当前速度连续重定向；
- * 退场先走 `fadeOut(0.7)`，不足 70% 的短按不会提前反向，避免闪退/回弹。
+ * 手指按住期间目标为 100%（长按可到 100%），退场先走 `fadeOut(0.7)`，不足 70% 的短按不会提前反向；
+ * 点击触发保持时，短按不足 70% 补到 70% 并固定，长按已超过 70% 则继续保持到 100%。
  */
 @Stable
 private class CouiRowPressState {
     private val progress = Animatable(0f)
     private var sampledVelocity = 0f
     private var target = 0f
+    private var active = false
     private var job: Job? = null
 
     val value: Float get() = progress.value
 
     fun update(active: Boolean, scope: CoroutineScope) {
+        // active 未变时不打断当前弹簧：点击/抬手重复上报保持同一条曲线，避免 70% 处重启跳变
+        if (this.active == active) return
+        this.active = active
         job?.cancel()
         job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            if (active) animateTo(1f) else fadeOut(0.7f)
+            if (active) animateTo(ROW_PRESS_MAX_PROGRESS) else fadeOut(ROW_PRESS_MIN_PROGRESS)
+        }
+    }
+
+    /** 点击触发保持：短按补到 70% 固定；长按已过 70% 不回落到 70%，继续保持到 100%。 */
+    fun hold(scope: CoroutineScope) {
+        active = true
+        job?.cancel()
+        job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            if (progress.value < ROW_PRESS_MIN_PROGRESS) {
+                // 短按保持在 70%：清掉向上速度，避免补进度时短暂冲过 70%
+                sampledVelocity = 0f
+                animateTo(ROW_PRESS_MIN_PROGRESS)
+            } else {
+                animateTo(ROW_PRESS_MAX_PROGRESS)
+            }
         }
     }
 
@@ -152,9 +248,11 @@ private class CouiRowPressState {
     }
 
     private suspend fun fadeOut(minProgress: Float) {
-        if (target == 1f && progress.value < minProgress) {
+        if (target > 0f && progress.value < minProgress) {
+            // 短按未到 70% 时按 COUI 朝 1 补到 70% 再回转，避免闪退/回弹
+            val toward = if (target >= minProgress) target else minProgress
             try {
-                progress.animateTo(1f, PressSpring, sampledVelocity) {
+                progress.animateTo(toward, PressSpring, sampledVelocity) {
                     sampledVelocity = velocity
                     if (value >= minProgress) throw PressMinReached()
                 }
@@ -166,6 +264,7 @@ private class CouiRowPressState {
     }
 
     fun dispose() {
+        active = false
         job?.cancel()
         job = null
     }
@@ -177,6 +276,10 @@ private class CouiRowPressState {
     }
 }
 
+/** 点击后保持蒙层的短按进度：单击到 70% 后停住；长按超过 70% 则保持 100%。 */
+private const val ROW_PRESS_MIN_PROGRESS = 0.7f
+private const val ROW_PRESS_MAX_PROGRESS = 1f
+
 /**
  * 纯跳转型行：标题 + 可选副标题 + 右侧箭头。
  *
@@ -185,7 +288,7 @@ private class CouiRowPressState {
  * [maskHold] 非空时用于「点击后弹出底部弹窗」的行：点击时调用 [CouiRowMaskHold.hold]
  * 保持蒙层，弹窗 [onHidden] 完全收回后调用 [CouiRowMaskHold.release] 才淡出；
  * 若点击因忙碌没真正弹窗（hold 一直未置位），则按 COUI 短按规则退场。
- * 未开启这两个开关时保持 COUI [Item] 原样。
+ * 未开启这两个开关时直接使用 COUI 2.3.0 原生 [ArrowPreference]。
  */
 @Composable
 fun CouiArrowRow(
@@ -198,30 +301,34 @@ fun CouiArrowRow(
     onClick: () -> Unit,
 ) {
     if (!holdMaskOnNav && maskHold == null) {
-        Item(
-            title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-            summary = summary?.let { text ->
-                { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-            },
-            trailing = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    trailing?.invoke()
-                    ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            onClick = onClick,
-            enabled = enabled,
-        )
+        if (trailing != null) {
+            ArrowPreference(
+                title = title,
+                summary = summary,
+                enabled = enabled,
+                endActions = { trailing() },
+                onClick = onClick,
+            )
+        } else {
+            ArrowPreference(
+                title = title,
+                summary = summary,
+                enabled = enabled,
+                onClick = onClick,
+            )
+        }
         return
     }
 
+    val scheme = COUITheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val navScope = LocalNavTransitionScope.current
     val scope = rememberCoroutineScope()
     val pressState = remember { CouiRowPressState() }
+    val gestureSeq = remember { intArrayOf(0) }
     var holdMask by remember { mutableStateOf(false) }
     val heldBySheet = maskHold?.held == true
-    val pressTint = Color(if (CouiTheme.isDark) 0x33FFFFFF else 0x1F000000)
+    val pressTint = scheme.press
 
     DisposableEffect(pressState) {
         onDispose { pressState.dispose() }
@@ -232,21 +339,36 @@ fun CouiArrowRow(
         if (!enabled) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val myGesture = ++gestureSeq[0]
             pressState.update(true, scope)
+            var normalUp = false
             try {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    if (change.position.x < 0f || change.position.y < 0f ||
+                    if (!change.pressed) {
+                        normalUp = true
+                        break
+                    }
+                    val consumedMove = change.isConsumed && change.position != change.previousPosition
+                    if (consumedMove || change.position.x < 0f || change.position.y < 0f ||
                         change.position.x > size.width || change.position.y > size.height
                     ) {
                         break
                     }
                 } while (true)
             } finally {
-                // 抬手后若 hold 已置位则保持同一 active 状态；否则走 COUI 最低进度退场
-                pressState.update(holdMask, scope)
+                if (normalUp) {
+                    // 正常抬手先不判退场：clickable.onClick 同步置 holdMask；下一帧仍未 hold 才按短按退场
+                    scope.launch {
+                        withFrameNanos { }
+                        if (gestureSeq[0] == myGesture && !holdMask) {
+                            pressState.update(false, scope)
+                        }
+                    }
+                } else {
+                    pressState.update(false, scope)
+                }
             }
         }
     }
@@ -293,7 +415,7 @@ fun CouiArrowRow(
                 role = Role.Button,
             ) {
                 holdMask = true
-                pressState.update(true, scope)
+                pressState.hold(scope)
                 onClick()
             }
             .padding(
@@ -306,23 +428,36 @@ fun CouiArrowRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(CouiPageDefaults.summarySpacing),
         ) {
-            CouiText(text = title, kind = CouiTextKind.ItemTitle)
+            Text(
+                text = title,
+                style = COUITheme.textStyles.headlineXS,
+                color = if (enabled) scheme.labelPrimary else scheme.disabledNeutral,
+            )
             summary?.let { text ->
-                CouiText(
+                Text(
                     text = text,
-                    kind = CouiTextKind.ItemSummary,
-                    color = CouiTheme.colorScheme.onSurfaceVariant,
+                    style = COUITheme.textStyles.bodyS,
+                    color = if (enabled) scheme.labelSecondary else scheme.disabledNeutral,
                 )
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             trailing?.invoke()
-            ChevronIcon(direction = ChevronDirection.End, color = CouiTheme.colorScheme.onSurfaceVariant)
+            Image(
+                modifier = Modifier
+                    .padding(start = if (trailing != null) 4.dp else 4.dp)
+                    .size(width = 12.dp, height = 24.dp),
+                imageVector = COUIIcons.Basic.ArrowRight,
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(
+                    if (enabled) scheme.labelTertiary else scheme.labelQuaternary,
+                ),
+            )
         }
     }
 }
 
-/** 开关行：整行可点，开关本身只做展示（拖拽关闭，避免点击与拖拽互相抢事件）。 */
+/** 开关行：COUI 2.3.0 原生 SwitchPreference。 */
 @Composable
 fun CouiSwitchRow(
     title: String,
@@ -331,24 +466,16 @@ fun CouiSwitchRow(
     enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Item(
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-        summary = summary?.let { text ->
-            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-        },
-        trailing = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        onClick = { onCheckedChange(!checked) },
+    SwitchPreference(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        title = title,
+        summary = summary,
         enabled = enabled,
     )
 }
 
-/**
- * 下拉选择行：右侧显示当前值 + 上下双箭头，点击弹出 COUI 菜单。
- *
- * COUI [Menu] 是 Popup 实现，没有全屏黑遮罩。行本身仿 COUI 自己的 `TextFieldSelector` 自建：
- * `couiButtonFeedback(list = true, hoverLocked = expanded)`，点击时整行出浅蒙层，
- * 菜单展开期间蒙层保持不消失（与 COUI 演示页一致），关闭后随弹簧退去。
- */
+/** 下拉选择行：保留 COUI 2.3.0 浮层菜单与行样式，但按压蒙层走项目统一状态机（70% 保持）。 */
 @Composable
 fun CouiDropdownRow(
     title: String,
@@ -358,208 +485,177 @@ fun CouiDropdownRow(
     enabled: Boolean = true,
     onSelectedIndexChange: (Int) -> Unit,
 ) {
-    val anchor = rememberCouiMenuAnchor()
-    var expanded by remember { mutableStateOf(false) }
+    val scheme = COUITheme.colorScheme
     val actualEnabled = enabled && items.isNotEmpty()
-    val current = items.getOrNull(selectedIndex) ?: items.firstOrNull().orEmpty()
-    val menuItems = remember(items, selectedIndex) {
-        items.mapIndexed { index, text ->
-            CouiMenuItem(value = index, text = text, selected = index == selectedIndex)
-        }
+    val scope = rememberCoroutineScope()
+    val pressState = remember { CouiRowPressState() }
+    val gestureSeq = remember { intArrayOf(0) }
+    var expanded by remember { mutableStateOf(false) }
+    var menuHeld by remember { mutableStateOf(false) }
+    val preciseClickState = rememberPreciseClickState()
+    val pressTint = scheme.press
+
+    DisposableEffect(pressState) {
+        onDispose { pressState.dispose() }
     }
-    val interaction = remember { MutableInteractionSource() }
-    // 按压态由原始指针驱动（对齐 COUI 2.3.0 OverlayDropdownPreference：BasicComponent 的
-    // couiTouchFeedback 在按下即进入按压态，不等 clickable 的 PressInteraction）；
-    // 抬手、被滚动消费的位移、移出控件矩形时退出。
-    var pressed by remember { mutableStateOf(false) }
+
+    // 与 CouiArrowRow 同构：手指按住期间朝 100% 起蒙层（长按可到 100%）；点击展开时
+// 短按补到 70% 并保持，长按已超过 70% 则保持到 100%；菜单收起才回转淡出。
     val pressObserver = Modifier.pointerInput(actualEnabled) {
         if (!actualEnabled) return@pointerInput
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            pressed = true
+            val myGesture = ++gestureSeq[0]
+            pressState.update(true, scope)
+            var normalUp = false
             try {
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Final)
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    val consumedMove = change.pressed && change.isConsumed && change.position != change.previousPosition
-                    val outside = change.position.x < 0f || change.position.y < 0f ||
+                    if (!change.pressed) {
+                        normalUp = true
+                        break
+                    }
+                    val consumedMove = change.isConsumed && change.position != change.previousPosition
+                    if (consumedMove || change.position.x < 0f || change.position.y < 0f ||
                         change.position.x > size.width || change.position.y > size.height
-                    if (!change.pressed || consumedMove || outside) break
+                    ) {
+                        break
+                    }
                 } while (true)
             } finally {
-                pressed = false
+                if (normalUp) {
+                    scope.launch {
+                        withFrameNanos { }
+                        if (gestureSeq[0] == myGesture && !menuHeld) {
+                            pressState.update(false, scope)
+                        }
+                    }
+                } else {
+                    pressState.update(false, scope)
+                }
             }
         }
     }
-    val dark = CouiTheme.isDark
-    // 按压与展开共用同一个蒙层进度：抬手瞬间 pressed → expanded 接续为真，进度不回退，
-    // 不会出现「按压蒙层退去、展开蒙层补上」交叉时的闪一下。颜色取 COUI 列表按压同款。
-    val maskProgress by animateFloatAsState(
-        targetValue = if (actualEnabled && (pressed || expanded)) 1f else 0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 438.65f),
-        label = "couiDropdownRowMask",
-    )
-    val pressTint = Color(if (dark) 0x33FFFFFF else 0x1F000000)
 
-    Box(modifier = Modifier.couiMenuAnchor(anchor)) {
-        Row(
+    val entry = DropdownEntry(
+        items = items.mapIndexed { index, text ->
+            DropdownItem(
+                text = text,
+                selected = index == selectedIndex,
+                onClick = { onSelectedIndexChange(index) },
+            )
+        },
+    )
+    val selectedText = items.getOrNull(selectedIndex)
+    val actionColor = if (actualEnabled) scheme.labelTertiary else scheme.labelQuaternary
+    val valueColor = if (actualEnabled) scheme.labelSecondary else scheme.labelTertiary
+    val noIndication = remember { CouiRowNoIndication() }
+
+    CompositionLocalProvider(LocalIndication provides noIndication) {
+        BasicComponent(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = CouiPageDefaults.rowMinHeight)
+                .preciseClickAnchor(preciseClickState)
                 .then(pressObserver)
                 .drawBehind {
-                    if (maskProgress > 0f) {
-                        drawRect(pressTint.copy(alpha = pressTint.alpha * maskProgress))
+                    val progress = pressState.value
+                    if (progress > 0f) {
+                        drawRect(pressTint.copy(alpha = pressTint.alpha * progress))
                     }
-                }
-                .clickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = actualEnabled,
-                    role = Role.DropdownList,
-                ) {
-                    // 走 anchor.open 才会把触点位置交给菜单，弹出位置跟着手指
-                    anchor.open { expanded = true }
-                }
-                .padding(
-                    horizontal = CouiPageDefaults.rowPadding,
-                    vertical = CouiPageDefaults.contentPadding,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(CouiPageDefaults.summarySpacing),
-            ) {
-                CouiText(text = title, kind = CouiTextKind.ItemTitle)
-                summary?.let { text ->
-                    CouiText(
-                        text = text,
-                        kind = CouiTextKind.ItemSummary,
-                        color = CouiTheme.colorScheme.onSurfaceVariant,
+                },
+            title = title,
+            summary = summary,
+            endActions = {
+                if (!selectedText.isNullOrBlank()) {
+                    Text(
+                        text = selectedText,
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .align(Alignment.CenterVertically)
+                            .weight(1f, fill = false),
+                        style = COUITheme.textStyles.bodyS,
+                        color = valueColor,
+                        textAlign = TextAlign.End,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CouiText(
-                    text = current,
-                    kind = CouiTextKind.ItemValue,
-                    color = if (actualEnabled) {
-                        CouiTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                DropdownArrowEndAction(actionColor = actionColor)
+                OverlayDropdownPopup(
+                    entry = entry,
+                    show = expanded,
+                    onDismiss = {
+                        expanded = false
+                        // 菜单刚开始收起就让蒙层同步退场，不等收起动画结束
+                        menuHeld = false
+                        pressState.update(false, scope)
                     },
-                )
-                CouiArrowUpDownIcon(
-                    color = if (actualEnabled) {
-                        CouiTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    onDismissFinished = {
+                        expanded = false
+                        menuHeld = false
+                        pressState.update(false, scope)
+                        preciseClickState.clear()
                     },
-                    modifier = Modifier.padding(start = 4.dp),
+                    maxHeight = null,
+                    dropdownColors = DropdownDefaults.dropdownColors(),
+                    renderInRootScaffold = true,
+                    collapseOnSelection = true,
+                    preciseClickState = preciseClickState,
                 )
-            }
-        }
-        if (actualEnabled) {
-            Menu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                items = menuItems,
-                onItemClick = { item ->
+            },
+            onClick = {
+                if (!expanded) {
+                    menuHeld = true
+                    pressState.hold(scope)
+                    expanded = true
+                } else {
                     expanded = false
-                    onSelectedIndexChange(item.value)
-                },
-                anchor = anchor,
-                showSelectionCheckmark = true,
-            )
-        }
+                }
+            },
+            role = Role.DropdownList,
+            enabled = actualEnabled,
+        )
     }
 }
 
-/**
- * 下拉行尾指示：COUI 正式版 `COUIIcons.Basic.ArrowUpDown` 1:1 路径
- * （14x24dp 视口，两条 1.4dp 圆头描边上下箭头，对应 ColorOS coui_pop_up_next_normal.xml）。
- */
-@Composable
-private fun CouiArrowUpDownIcon(
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier = modifier.size(width = 14.dp, height = 24.dp)) {
-        val s = size.width / 14f
-        val stroke = Stroke(width = 1.4f * s, cap = StrokeCap.Round)
-        val up = Path().apply {
-            moveTo(4.199f * s, 10f * s)
-            lineTo(8.328f * s, 5.413f * s)
-            cubicTo(8.526f * s, 5.192f * s, 8.872f * s, 5.192f * s, 9.071f * s, 5.413f * s)
-            lineTo(13.199f * s, 10f * s)
-        }
-        val down = Path().apply {
-            moveTo(13.199f * s, 14f * s)
-            lineTo(9.071f * s, 18.587f * s)
-            cubicTo(8.872f * s, 18.808f * s, 8.526f * s, 18.808f * s, 8.328f * s, 18.587f * s)
-            lineTo(4.199f * s, 14f * s)
-        }
-        drawPath(path = up, color = color, style = stroke)
-        drawPath(path = down, color = color, style = stroke)
-    }
+/** 下拉行关闭后再淡出：禁用 BasicComponent 自带指示，避免先冲 100% 再回落 70%。 */
+private class CouiRowNoIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        object : Modifier.Node() {}
+
+    override fun equals(other: Any?): Boolean = this === other
+
+    override fun hashCode(): Int = System.identityHashCode(this)
 }
 
-/** 滑杆行：标题行 + 下方滑杆（COUI 设置页里滑杆独占一行内容）。 */
+/** 滑杆行：COUI 2.3.0 原生 SliderPreference。 */
 @Composable
 fun CouiSliderRow(
     title: String,
     summary: String? = null,
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
+    steps: Int = 0,
     enabled: Boolean = true,
     valueText: String? = null,
     onValueChange: (Float) -> Unit,
     onValueChangeFinished: () -> Unit = {},
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = 10.dp,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.padding(end = 12.dp)) {
-                CouiText(text = title, kind = CouiTextKind.ItemTitle)
-                summary?.let {
-                    CouiText(
-                        text = it,
-                        kind = CouiTextKind.ItemSummary,
-                        color = CouiTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            valueText?.let {
-                CouiText(
-                    text = it,
-                    kind = CouiTextKind.ItemValue,
-                    color = CouiTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Slider(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            enabled = enabled,
-            onValueChangeFinished = onValueChangeFinished,
-        )
-    }
+    SliderPreference(
+        value = value,
+        onValueChange = onValueChange,
+        title = title,
+        summary = summary,
+        valueText = valueText,
+        enabled = enabled,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChangeFinished = onValueChangeFinished,
+    )
 }
 
-/**
- * 排序行：右侧一对上/下箭头按钮。
- * 用箭头而不是胶囊按钮：COUI 按钮最小高度 44dp，两个并排会把 48dp 行撑高、还会挤掉标题。
- */
+/** 排序行：右侧一对上/下箭头按钮。 */
 @Composable
 fun CouiReorderRow(
     title: String,
@@ -569,12 +665,10 @@ fun CouiReorderRow(
     onMoveUp: () -> Unit,
     onMoveDown: () -> Unit,
 ) {
-    Item(
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-        summary = summary?.let { text ->
-            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-        },
-        trailing = {
+    BasicComponent(
+        title = title,
+        summary = summary,
+        endActions = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ChevronButton(
                     direction = ChevronDirection.Top,
@@ -600,24 +694,22 @@ fun CouiTextActionRow(
     enabled: Boolean = true,
     onAction: () -> Unit,
 ) {
-    val actionColor = if (enabled) {
-        CouiTheme.colorScheme.accent
-    } else {
-        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    }
-    Item(
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-        summary = summary?.let { text ->
-            { CouiText(text = text, kind = CouiTextKind.ItemSummary, color = CouiTheme.colorScheme.onSurfaceVariant) }
-        },
-        trailing = {
+    val scheme = COUITheme.colorScheme
+    BasicComponent(
+        title = title,
+        summary = summary,
+        endActions = {
             Box(
                 modifier = Modifier
                     .clickable(enabled = enabled, role = Role.Button, onClick = onAction)
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CouiText(text = actionText, kind = CouiTextKind.ItemValue, color = actionColor)
+                Text(
+                    text = actionText,
+                    style = COUITheme.textStyles.bodyM,
+                    color = if (enabled) scheme.primary else scheme.disabledNeutral,
+                )
             }
         },
     )
@@ -626,13 +718,13 @@ fun CouiTextActionRow(
 /** 只读信息行：左侧标题、右侧一行值，不可点击。 */
 @Composable
 fun CouiInfoRow(title: String, value: String) {
-    Item(
-        title = { CouiText(text = title, kind = CouiTextKind.ItemTitle) },
-        trailing = {
-            CouiText(
+    BasicComponent(
+        title = title,
+        endActions = {
+            Text(
                 text = value,
-                kind = CouiTextKind.ItemValue,
-                color = CouiTheme.colorScheme.onSurfaceVariant,
+                style = COUITheme.textStyles.bodyM,
+                color = COUITheme.colorScheme.labelSecondary,
             )
         },
     )
@@ -647,11 +739,8 @@ private fun ChevronButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val color = if (enabled) {
-        CouiTheme.colorScheme.accent
-    } else {
-        CouiTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-    }
+    val scheme = COUITheme.colorScheme
+    val color = if (enabled) scheme.primary else scheme.disabledNeutral
     Box(
         modifier = Modifier
             .size(32.dp)
@@ -661,6 +750,7 @@ private fun ChevronButton(
         ChevronIcon(direction = direction, color = color)
     }
 }
+
 /** 自绘小箭头：COUI 行尾统一用细描边 V 形，不额外引入图标依赖。 */
 @Composable
 private fun ChevronIcon(
