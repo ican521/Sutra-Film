@@ -242,6 +242,7 @@ import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.ChevronBackward
+import io.github.suqi8.coui.kmp.basic.IconButton as CouiIconButton
 import com.ican.tvplay.ui.theme.BrandPink
 import com.ican.tvplay.ui.theme.DarkDialogRow
 import com.ican.tvplay.ui.theme.DarkDialogRowText
@@ -5744,7 +5745,7 @@ private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
     )
 }
 
-/** 播放页叠在视频上的纯图标按钮：无普通态底色，按压时显示指定直径的圆形半透明深色底 */
+/** 播放页叠在视频上的纯图标按钮：用 COUI IconButton 原生按压蒙层（COUIIndication），无普通态底色 */
 @Composable
 private fun PlayerOverlayIconButton(
     icon: ImageVector,
@@ -5755,32 +5756,22 @@ private fun PlayerOverlayIconButton(
     iconSize: Dp,
     pressCircleSize: Dp,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val pressFill by animateColorAsState(
-        targetValue = if (pressed) Color(0x4D000000) else Color.Transparent,
-        animationSpec = tween(90),
-        label = "playerOverlayPressFill",
-    )
-    Box(
-        modifier = modifier
-            .size(boxSize)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
+    CouiSettingsTheme {
         Box(
-            modifier = Modifier
-                .size(pressCircleSize)
-                .clip(CircleShape)
-                .background(pressFill, CircleShape),
+            modifier = modifier.size(boxSize),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, desc, tint = Color.White, modifier = Modifier.size(iconSize))
+            CouiIconButton(
+                onClick = onClick,
+                modifier = Modifier.size(pressCircleSize),
+                material = false,
+                backgroundColor = Color.Unspecified,
+                cornerRadius = pressCircleSize / 2,
+                minWidth = pressCircleSize,
+                minHeight = pressCircleSize,
+            ) {
+                Icon(icon, desc, tint = Color.White, modifier = Modifier.size(iconSize))
+            }
         }
     }
 }
