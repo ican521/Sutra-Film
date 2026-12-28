@@ -144,7 +144,7 @@ fun SearchHomeScreen(
                             },
                             modifier = Modifier.size(Spacing.circleButton),
                             material = LocalCOUIMaterialEffectEnabled.current,
-                            backgroundColor = COUITheme.colorScheme.secondaryContainer,
+                            backgroundColor = COUITheme.colorScheme.bar,
                             cornerRadius = Spacing.circleButton / 2f,
                         )
                     }
@@ -187,7 +187,7 @@ fun SearchHomeScreen(
                                     .padding(start = Spacing.topBarItemGap)
                                     .size(Spacing.circleButton),
                                 material = LocalCOUIMaterialEffectEnabled.current,
-                                backgroundColor = COUITheme.colorScheme.secondaryContainer,
+                                backgroundColor = COUITheme.colorScheme.bar,
                                 cornerRadius = Spacing.circleButton / 2f,
                             ) {
                                 Icon(
