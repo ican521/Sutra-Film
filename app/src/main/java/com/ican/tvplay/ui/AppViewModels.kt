@@ -73,8 +73,10 @@ class AppViewModel(container: AppContainer) : ViewModel() {
     val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
     /** 「合并收藏与历史」：底栏只留一个「我的」入口（与上一项互斥） */
     val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
-    /** 个性化：顶栏/底栏模糊 */
+    /** 个性化：底栏模糊 */
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
+    /** 个性化：顶栏毛玻璃 */
+    val topBarBlurEnabled: StateFlow<Boolean> = settings.topBarBlurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
@@ -955,8 +957,10 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     val bottomBarHistory: StateFlow<Boolean> = settings.bottomBarHistory
     /** 「合并收藏与历史」：底栏只留一个「我的」入口（与上一项互斥） */
     val mergeRecords: StateFlow<Boolean> = settings.mergeRecords
-    /** 个性化：顶栏/底栏模糊 */
+    /** 个性化：底栏模糊 */
     val blurEnabled: StateFlow<Boolean> = settings.blurEnabled
+    /** 个性化：顶栏毛玻璃 */
+    val topBarBlurEnabled: StateFlow<Boolean> = settings.topBarBlurEnabled
     /** 个性化：底栏液态玻璃 */
     val glassEnabled: StateFlow<Boolean> = settings.glassEnabled
     /** 检查更新开关（默认开，关掉后不请求更新信息） */
@@ -997,6 +1001,7 @@ class SettingsViewModel(container: AppContainer) : ViewModel() {
     fun setBottomBarHistory(enabled: Boolean) = settings.setBottomBarHistory(enabled)
     fun setMergeRecords(enabled: Boolean) = settings.setMergeRecords(enabled)
     fun setBlurEnabled(enabled: Boolean) = settings.setBlurEnabled(enabled)
+    fun setTopBarBlurEnabled(enabled: Boolean) = settings.setTopBarBlurEnabled(enabled)
     fun setGlassEnabled(enabled: Boolean) = settings.setGlassEnabled(enabled)
     fun setCheckUpdateEnabled(enabled: Boolean) = settings.setCheckUpdateEnabled(enabled)
     fun setDoubanShelfOrder(order: List<String>) = settings.setDoubanShelfOrder(order)

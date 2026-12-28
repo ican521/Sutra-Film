@@ -70,6 +70,7 @@ fun PersonalizationScreen(
     onColorPaletteClick: () -> Unit,
 ) {
     val viewModel = appViewModel { SettingsViewModel(this) }
+    val topBarBlurEnabled by viewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val blurEnabled by viewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by viewModel.glassEnabled.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
@@ -160,9 +161,21 @@ fun PersonalizationScreen(
             item {
                 CouiSettingsGroup {
                     CouiSwitchRow(
-                        title = "顶栏与底栏模糊",
+                        title = "顶栏毛玻璃",
                         summary = if (blurSupported) {
-                            "顶栏和底栏背景做毛玻璃，内容滚动时透出模糊底色"
+                            "只作用于顶部栏和二级页顶栏背景，内容滚动时透出模糊底色"
+                        } else {
+                            "当前系统版本不支持（需要 Android 13 及以上）"
+                        },
+                        checked = topBarBlurEnabled,
+                        enabled = blurSupported,
+                        onCheckedChange = { viewModel.setTopBarBlurEnabled(it) },
+                    )
+                    CouiSettingsDivider()
+                    CouiSwitchRow(
+                        title = "底栏模糊",
+                        summary = if (blurSupported) {
+                            "只作用于底栏背景；开启液态玻璃时底栏优先走玻璃"
                         } else {
                             "当前系统版本不支持（需要 Android 13 及以上）"
                         },

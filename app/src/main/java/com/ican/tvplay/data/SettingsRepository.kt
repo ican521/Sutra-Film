@@ -108,13 +108,28 @@ class SettingsRepository(context: Context) {
         _mergeRecords.value = enabled
     }
 
-    /** 个性化：顶栏/底栏模糊（默认关，关掉时与原视觉完全一致） */
+    /** 个性化：底栏模糊（默认关，关掉时与原视觉完全一致） */
     private val _blurEnabled = MutableStateFlow(prefs.getBoolean(KEY_BLUR_ENABLED, false))
     val blurEnabled: StateFlow<Boolean> = _blurEnabled.asStateFlow()
 
     fun setBlurEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_BLUR_ENABLED, enabled).apply()
         _blurEnabled.value = enabled
+    }
+
+    /** 个性化：顶栏毛玻璃（独立开关；首次升级沿用旧「模糊」开关的状态） */
+    private val _topBarBlurEnabled = MutableStateFlow(
+        if (prefs.contains(KEY_TOP_BAR_BLUR_ENABLED)) {
+            prefs.getBoolean(KEY_TOP_BAR_BLUR_ENABLED, false)
+        } else {
+            prefs.getBoolean(KEY_BLUR_ENABLED, false)
+        },
+    )
+    val topBarBlurEnabled: StateFlow<Boolean> = _topBarBlurEnabled.asStateFlow()
+
+    fun setTopBarBlurEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TOP_BAR_BLUR_ENABLED, enabled).apply()
+        _topBarBlurEnabled.value = enabled
     }
 
     /** 个性化：液态玻璃（底栏胶囊折射 + 高光，依赖模糊；默认关） */
@@ -901,6 +916,7 @@ class SettingsRepository(context: Context) {
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
         const val KEY_MERGE_RECORDS = "merge_records"
         const val KEY_BLUR_ENABLED = "blur_enabled"
+        const val KEY_TOP_BAR_BLUR_ENABLED = "top_bar_blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
         const val KEY_DOUBAN_SHELF_ORDER = "douban_shelf_order"
         const val KEY_CHECK_UPDATE = "check_update_enabled"

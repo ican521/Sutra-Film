@@ -111,7 +111,8 @@ fun AppRoot() {
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
     // 底栏入口自定义：「合并收藏与历史」（与上一项互斥；合并后底栏只留一个「我的」）
     val mergeRecords by appViewModel.mergeRecords.collectAsStateWithLifecycle()
-    // 个性化：顶栏/底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
+    // 个性化：顶栏毛玻璃、底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
+    val topBarBlurEnabled by appViewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
     val glassEnabled by appViewModel.glassEnabled.collectAsStateWithLifecycle()
     // 检查更新开关（默认开；关掉后启动时不请求任何更新信息）
@@ -241,7 +242,7 @@ fun AppRoot() {
         // 不提供则深色模式下导入配置弹窗输入文字为黑色
         CompositionLocalProvider(
             LocalContentColor provides MiuixTheme.colorScheme.onBackground,
-            LocalBarBlurEnabled provides blurEnabled,
+            LocalBarBlurEnabled provides topBarBlurEnabled,
         ) {
 
         // 通知栏点击 → 恢复播放页（后台续播场景）：播放页是独立 Activity，直接启动
