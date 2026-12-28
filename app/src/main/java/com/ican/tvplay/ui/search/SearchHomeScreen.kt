@@ -170,11 +170,17 @@ fun SearchHomeScreen(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             Box {
+                // 毛玻璃背景单独一层，不把前景控件录进它的裁剪层，
+                // 否则搜索栏材质阴影会在顶栏底缘被硬裁出一条分界线
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .barBlurBackground(barColor),
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .barBlurBackground(barColor, shadowOverflow = 39.dp)
                         .padding(topBarPadding())
                         // 状态栏下缘 → 搜索栏顶 16dp（与首页搜索栏一致）；
                         // 搜索栏底 → 顶栏底 16dp，顶栏底缘直接贴下方内容
