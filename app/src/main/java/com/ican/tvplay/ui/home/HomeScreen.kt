@@ -138,7 +138,8 @@ import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
-import com.ican.tvplay.ui.components.LocalBarBlurEnabled
+import com.ican.tvplay.ui.components.barBackdropLayer
+import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
 import com.ican.tvplay.ui.components.dialogBottomMargin
 import com.ican.tvplay.ui.components.pageHorizontalPadding
@@ -146,12 +147,7 @@ import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topLevelContentPadding
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
-import com.ican.tvplay.ui.coui.CouiTopBarGlow
-import com.ican.tvplay.ui.coui.CouiTopBarGlowExtraHeight
-import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
-import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import io.github.suqi8.coui.kmp.theme.COUITheme
-import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.SelectionFillAlpha
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.SquircleShape
@@ -438,9 +434,6 @@ fun HomeScreen(
     }
 
     val density = LocalDensity.current
-    val barColor = barContainerColor()
-    val isDark = LocalDarkTheme.current
-    val couiBackdrop = rememberCouiPageBackdrop(LocalBarBlurEnabled.current, barColor)
 
     // 搜索行滚动折叠（严格 glued：折叠量 = 列表滚动量）：
     // 上滑列表滚多少收多少、下滑滚多少展多少，卡片始终贴着搜索行底缘，栏无任何自主运动；
@@ -463,8 +456,6 @@ fun HomeScreen(
             (Spacing.categoryTabVertical * 2 + TabRowHeight).toPx()
     }.roundToInt().toFloat()
     var searchRowCollapsePx by remember { mutableFloatStateOf(0f) }
-    // 下拉刷新过界进度：顶栏完全展开后继续下拉/松手回弹期间保持渐进模糊，回到顶部静止后再淡出
-    val pullProgress = remember { mutableFloatStateOf(0f) }
     // 折叠量的「非 State 快照」：滑动时 searchRowCollapsePx 每帧都在变，只有必须在组合阶段
     // 一次性取初值的地方（新建 LazyGridState 的初始滚动位置）才读它。
     // 若在页面组合里直接读该 state，折叠量一变整页内容 lambda 就重组 —— LazyGrid 的 item 内容 lambda
@@ -472,25 +463,6 @@ fun HomeScreen(
     val collapseSnapshotPx = remember { intArrayOf(0) }
     // 各页网格状态表：切页时用于把目标页滚动位置对齐折叠量
     val gridStates = remember { mutableStateMapOf<Int, LazyGridState>() }
-    // 渐进模糊显隐只看列表是否真的回到最顶部，不能跟折叠量走：
-    // 折叠量封顶后往下滑 64px 就会归零展开，但列表还在很深位置，跟着走会提前变纯色
-    val topBarGlowTarget by remember {
-        derivedStateOf {
-            val grid = gridStates[pagerState.currentPage]
-            val listNotAtTop = if (grid != null) {
-                grid.firstVisibleItemIndex > 0 || grid.firstVisibleItemScrollOffset > 0
-            } else {
-                searchRowCollapsePx > 0f
-            }
-            listNotAtTop || pullProgress.floatValue > 0f
-        }
-    }
-    // 只把 State 交给 graphicsLayer 读取，避免淡出动画每帧重组整页
-    val topBarGlowAlphaState = animateFloatAsState(
-        targetValue = if (topBarGlowTarget) 1f else 0f,
-        animationSpec = tween(durationMillis = if (topBarGlowTarget) 120 else 300),
-        label = "homeTopBarGlowAlpha",
-    )
     // 网格写串行锁：三个钩子（数据装载 / 横向逐帧同步 / settle 对齐）对同一页网格的
     // scrollToItem 串行化，杜绝互相打断滚动中间态，导致某页「网格 offset 与折叠量脱钩」
     val gridLock = remember { Mutex() }
@@ -645,12 +617,10 @@ fun HomeScreen(
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
 
         // 内容层（切站源时与顶部 Tab 一起淡出旧卡片，新内容就绪后一起淡入）
-        // 顶栏渐进模糊：内容层登记给页面级 backdrop 采样
+        // 毛玻璃：这一层同时登记给顶区 backdrop 采样（首页顶区是通栏毛玻璃，内容从下面滚过）
         Box(
             modifier = Modifier
-                .then(
-                    if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier,
-                )
+                .barBackdropLayer()
                 .then(
                     if (contentFading) {
                         Modifier.graphicsLayer { alpha = contentSwitchAlpha }
@@ -1142,7 +1112,6 @@ fun HomeScreen(
                     },
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = with(density) { topBarHeightPx.toDp() }),
-                    onPullProgress = { pullProgress.floatValue = it },
                     refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
                 ) {
                     LazyVerticalGrid(
@@ -1397,7 +1366,6 @@ fun HomeScreen(
                 },
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = with(density) { topBarHeightPx.toDp() }),
-                onPullProgress = { pullProgress.floatValue = it },
                 refreshTexts = listOf("下拉刷新", "松开刷新", "正在刷新", "刷新完成"),
             ) {
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
@@ -1444,49 +1412,36 @@ fun HomeScreen(
         val collapsiblePx = searchRowMaxCollapsePx + gapPx * 2 + tabRowPx
         val collapsibleDp = with(density) { collapsiblePx.toDp() }
 
-        val glowExtraPx = with(density) { CouiTopBarGlowExtraHeight.toPx() }.roundToInt()
-        // 渐变模糊层独立于前景裁剪：高度 = 当前可见顶栏 + 24dp 溢出带，
-        // 不再被顶栏自身的 clipToBounds 裁在底边；前景搜索行/Tab 仍按可见高度裁剪
-        Layout(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(barColor),
-            content = {
-                if (couiBackdrop != null) {
-                    // 与设置页/收藏页同源：滚动前不绘制，开始滚动后从顶部渐显
-                    CouiTopBarGlow(
-                        backdrop = couiBackdrop,
-                        scrollOffsetPx = { searchRowCollapsePx },
-                        isDark = isDark,
-                        baseColor = barColor,
-                        modifier = Modifier.fillMaxSize(),
-                        alphaOverride = { topBarGlowAlphaState.value },
+                // 裁剪必须排在 Modifier.layout 之外（先于它）：clipToBounds 只按「自身尺寸」裁，
+                // 而 Modifier.layout 只改「上报给父级的高度」、不改子节点尺寸 ——
+                // 若把裁剪放在 layout 内侧，裁到的是定高的玻璃层（等于没裁），
+                // 玻璃会一直保持展开态高度，表现为「顶栏不收缩、留一大块空白」
+                .clipToBounds()
+                .layout { measurable, constraints ->
+                    // 玻璃层按展开态高度测量：尺寸恒定，模糊图层不会被反复重建
+                    val placeable = measurable.measure(
+                        Constraints(
+                            maxWidth = constraints.maxWidth,
+                            maxHeight = bandHeightPx,
+                        ),
                     )
-                }
-                Box(
+                    // 可见高度 = 展开态高度 - 折叠量：只在 measure 阶段读 state
+                    val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
+                        .coerceIn(0, placeable.height)
+                    layout(constraints.maxWidth, visible) { placeable.place(0, 0) }
+                },
+        ) {
+            Box {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        // 裁剪必须排在 Modifier.layout 之外（先于它）：clipToBounds 只按「自身尺寸」裁，
-                        // 而 Modifier.layout 只改「上报给父级的高度」、不改子节点尺寸
-                        .clipToBounds()
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(
-                                Constraints(
-                                    maxWidth = constraints.maxWidth,
-                                    maxHeight = bandHeightPx,
-                                ),
-                            )
-                            // 可见高度 = 展开态高度 - 折叠量：只在 measure 阶段读 state
-                            val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
-                                .coerceIn(0, placeable.height)
-                            layout(constraints.maxWidth, visible) { placeable.place(0, 0) }
-                        },
+                        .height(bandHeightDp)
+                        // 顶区毛玻璃：与底栏毛玻璃同一套参数（vibrancy 1.5 + blur 4dp + 85% 底色）
+                        .barBlurBackground(barContainerColor()),
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(bandHeightDp),
-                    ) {
                     // 状态栏固定占位：不随折叠收起，收起后 Tab 行停在状态栏下缘而非屏幕最顶端
                     Spacer(Modifier.height(contentPadding.calculateTopPadding() - Spacing.pageTop))
 
@@ -1574,26 +1529,7 @@ fun HomeScreen(
                         }
                     }
                 }
-                }
-            },
-        ) { measurables, constraints ->
-            val visible = (bandHeightPx - searchRowCollapsePx.roundToInt())
-                .coerceIn(0, bandHeightPx)
-            val glowPlaceable = if (couiBackdrop != null) {
-                measurables.first().measure(
-                    Constraints.fixed(constraints.maxWidth, visible + glowExtraPx),
-                )
-            } else {
-                null
             }
-            val barPlaceable = measurables.last().measure(
-                Constraints(maxWidth = constraints.maxWidth),
-            )
-            layout(constraints.maxWidth, visible) {
-                glowPlaceable?.placeRelative(0, 0)
-                barPlaceable.placeRelative(0, 0)
-            }
-        }
         }
         }
     }

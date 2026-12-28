@@ -372,7 +372,7 @@ fun AppRoot() {
                     ) { page ->
                         BarBlurHost(
                             // 页面级采样层只服务顶栏毛玻璃；底栏玻璃另有一份登记在 Pager 上
-                            enabled = blurEnabled || glassEnabled,
+                            enabled = topBarBlurEnabled,
                         ) {
                         when (mainPagerPages[page].route) {
                             "home" -> HomeScreen(
