@@ -86,7 +86,7 @@ fun SearchHomeScreen(
     var queryText by remember {
         mutableStateOf(initialQuery.ifBlank { multiVm.query.value })
     }
-    // 首页搜索胶囊进入本页即展开（miuix 展开态会自动聚焦并弹键盘，省掉再点一次搜索栏）；
+    // 首页搜索胶囊进入本页即展开（COUI 展开态会自动聚焦并弹键盘，省掉再点一次搜索栏）；
     // 从热词/卡片直达结果时保持收起，不弹键盘
     var expanded by remember {
         mutableStateOf(initialQuery.isBlank() && multiVm.query.value.isBlank())
@@ -110,9 +110,10 @@ fun SearchHomeScreen(
     fun submit(keyword: String) {
         val q = keyword.trim()
         if (q.isEmpty()) return
-        // 提交即离开输入态：先收起输入法，再切换到结果态
+        // 提交即离开输入态：先收起输入法，再切换到结果态。
+        // 不能把 expanded 置 false：COUI InputField 收起时会自动清空 query，
+        // 回调 onQueryChange("") 会把 editing 重新设回 true，导致闪回搜索页。
         focusManager.clearFocus()
-        expanded = false
         vm.addHistory(q)
         queryText = q
         editing = false
@@ -182,7 +183,7 @@ fun SearchHomeScreen(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .padding(start = Spacing.topBarItemGap)
-                                .size(Spacing.circleButton)
+                                .size(40.dp)
                                 .tvCardEffect(
                                     onClick = { multiVm.toggleCardStyle() },
                                     shape = CircleShape,
