@@ -84,18 +84,12 @@ fun SearchHomeScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val multiVm = appViewModel { MultiSourceSearchViewModel(context) }
 
-    var queryText by remember {
-        mutableStateOf(initialQuery.ifBlank { multiVm.query.value })
-    }
-    // 首页搜索胶囊进入本页即展开（COUI 展开态会自动聚焦并弹键盘，省掉再点一次搜索栏）；
-    // 从热词/卡片直达结果时保持收起，不弹键盘
-    var expanded by remember {
-        mutableStateOf(initialQuery.isBlank() && multiVm.query.value.isBlank())
-    }
+    var queryText by remember { mutableStateOf(initialQuery) }
+    // 首页搜索胶囊进入本页即展开并弹键盘（空白搜索框）；从热词/卡片直达结果时保持收起，不弹键盘
+    val startEditing = initialQuery.isBlank()
+    var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
-    var editing by remember {
-        mutableStateOf(initialQuery.isBlank() && multiVm.query.value.isBlank())
-    }
+    var editing by remember { mutableStateOf(startEditing) }
 
     // 输入时点击搜索栏以外区域（含历史/推荐词）收起输入法：清焦点（InputField 收起态不自接管外部点击）
     val focusManager = LocalFocusManager.current

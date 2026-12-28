@@ -116,7 +116,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -137,6 +136,7 @@ import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
+import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.MiuixBottomSheetDialog
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
@@ -1986,34 +1986,15 @@ private fun HomeTopBar(
             )
         }
 
-        // 胶囊搜索框：自绘假胶囊（视觉照搬 KernelSU SearchBarFake：左 16dp 起 20dp 放大镜 + 8dp 间距占位字），
-        // 点击进入搜索页；胶囊底不渐隐，仅内部占位文字与放大镜按 contentAlpha 渐隐。
-        // 搜索胶囊按压统一走 tvCardEffect 的 COUI 动态缩放（长条 aspect 会自动减小缩放量）
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .tvCardEffect(onClick = onSearchClick, shape = CircleShape, focusedScale = 1.1f, glow = false)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                .padding(start = Spacing.chipPaddingH),
-        ) {
-            Icon(
-                // 与搜索页搜索栏（miuix 官方 Search 图标）保持一致：图标、颜色、尺寸完全对齐
-                imageVector = MiuixIcons.Basic.Search,
-                contentDescription = null,
-                tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "搜索影片、剧集",
-                color = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-                fontSize = 16.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        // 首页搜索栏与搜索页共用同一个 COUI 输入框组件（只读假输入态，点击跳搜索页并触发输入）
+        MiuixSearchInput(
+            query = "",
+            onQueryChange = {},
+            onSearch = {},
+            label = "搜索影片、剧集",
+            onClick = onSearchClick,
+            modifier = Modifier.weight(1f),
+        )
 
         // 历史按钮：圆形底不渐隐，仅图标按 contentAlpha 渐隐；移到底栏开关开启时不渲染
         if (showHistory) {

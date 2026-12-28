@@ -88,6 +88,9 @@
     `everExpanded + query 非空` 保持内部展开态，防止提交后搜索词被清掉、结果态被打回编辑态，用户点清除按钮仍可正常清空。
     搜索页 `submit()` 只 `clearFocus()` 收键盘，不把 `expanded` 置 false；搜索页顶栏搜索栏、左侧返回钮、
     结果态右上角卡片样式切换钮统一 `48dp`，避免搜索页 / 结果页来回切换时顶栏高度跳动。
+    首页顶部搜索栏与搜索页共用 `MiuixSearchInput`：首页传 `onClick` 走只读假输入态（同款 48dp COUI 输入框视觉 +
+    tvCardEffect 点击缩放），点首页搜索进搜索页时 queryText 固定从空开始（空 `initialQuery` 不回填旧搜索词）、
+    `expanded/editing` 初始 true 自动聚焦弹键盘；热词/卡片带 `initialQuery` 进入仍直达结果页。
 
 - **版本号日期一律按东八区生成，构建脚本里必须显式传 `ZoneId.of("Asia/Shanghai")`**
   （`app/build.gradle.kts` 的 `buildDate` / `buildTime`）。GitHub runner 默认 UTC，
