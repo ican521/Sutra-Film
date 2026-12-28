@@ -67,7 +67,7 @@ import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
-import io.github.suqi8.coui.kmp.basic.TabRowWithContour
+import io.github.suqi8.coui.kmp.basic.SegmentButton
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
@@ -143,7 +143,7 @@ fun FavoritesScreen(
 
 /**
  * 合并页「我的」（「合并收藏与历史」开关打开时顶替单独的收藏页 / 历史页）：
- * 顶栏原来那行居中大标题换成 COUI [TabRowWithContour] 胶囊分段标签栏（收藏 / 历史），两个 Tab 的列表内容直接复用
+ * 顶栏原来那行居中大标题换成 COUI [SegmentButton] 胶囊分段标签栏（收藏 / 历史，支持点击与跟手拖动切换），两个 Tab 的列表内容直接复用
  * [FavoritesContent] / [HistoryContent]（两者本来就是按「Tab 内复用」写的，顶部留白传内边距即可）。
  *
  * 用不跨越页序的 HorizontalPager 承载：切 Tab 不重建列表、不丢滚动位置，左右滑动也能切。
@@ -175,14 +175,18 @@ fun RecordsScreen(
                     .padding(top = 16.dp, bottom = 16.dp),
             ) {
                 CouiSettingsTheme {
-                    TabRowWithContour(
-                        tabs = tabs,
-                        selectedTabIndex = selected,
-                        onTabSelected = { index ->
+                    SegmentButton(
+                        items = tabs,
+                        selectedIndex = selected,
+                        onSelectedIndexChange = { index ->
                             selected = index
                             scope.launch { pagerState.animateScrollToPage(index) }
                         },
-                        modifier = Modifier.padding(horizontal = Spacing.pageHorizontal),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.pageHorizontal),
+                        materialEffect = false,
+                        responsiveWidthEnabled = false,
                     )
                 }
             }

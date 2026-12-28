@@ -71,8 +71,8 @@
     渲染成 `RecordsScreen`，底栏那一项标题改「我的」、图标改 `AppIcons.Mine`
     （= `MiuixIcons.Normal.ListView`，与 `AppIcons.Favorite` 的 `Normal.FavoritesFill` 同字重）。
     标签是「我的」不是「记录」，图标是清单不是心形/时钟——主人逐个比过，别再改。
-  - 合并页顶栏 = COUI `TabRowWithContour` 胶囊分段标签栏（收藏 / 历史）：默认高 `40dp`、圆角 `16dp`、
-    容器与滑块间距 `4dp`、最小段宽 `52dp`，接在 COUI 2.3.0 主题 `CouiSettingsTheme` 内；
+  - 合并页顶栏 = COUI `SegmentButton` 胶囊分段标签栏（收藏 / 历史，支持点击与跟手拖动切换）：默认高 `40dp`、
+    内缩 `4dp`、最小段宽 `52dp`，接在 COUI 2.3.0 主题 `CouiSettingsTheme` 内；关闭 `materialEffect` 与响应式宽度上限；
     上下各留 `16dp`（共 `72dp`），左右按 `Spacing.pageHorizontal`（16dp）铺满，两段平分宽度。
     内容直接复用 `FavoritesContent` / `HistoryContent`（顶部留白传 `innerPadding.top`），用
     `HorizontalPager` 承载，切 Tab 不重建列表、不丢滚动位置。
