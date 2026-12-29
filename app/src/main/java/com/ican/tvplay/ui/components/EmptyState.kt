@@ -11,6 +11,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.Spacing
 import io.github.suqi8.coui.kmp.basic.EmptyState as CouiEmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
@@ -31,15 +32,18 @@ fun EmptyState(
     onActionClick: (() -> Unit)? = null,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
-        CouiEmptyState(
-            title = text,
-            subtitle = subtitle,
-            actionText = actionText,
-            onActionClick = onActionClick,
-            sizeType = sizeType,
-            modifier = Modifier.fillMaxSize(),
-            illustration = { EmptyIllustration() },
-        )
+        // 页面级空态不在 CouiSettingsTheme 内，COUITheme 缺省会退回浅色色板，深色模式下文字变黑不可见
+        CouiSettingsTheme {
+            CouiEmptyState(
+                title = text,
+                subtitle = subtitle,
+                actionText = actionText,
+                onActionClick = onActionClick,
+                sizeType = sizeType,
+                modifier = Modifier.fillMaxSize(),
+                illustration = { EmptyIllustration() },
+            )
+        }
         if (action != null) {
             Box(
                 modifier = Modifier
