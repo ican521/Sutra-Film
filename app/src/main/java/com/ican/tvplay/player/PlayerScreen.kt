@@ -6200,7 +6200,8 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(1.0f),
                 magnetThreshold = 0f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
-                modifier = Modifier.fillMaxWidth(),
+                // 左右各留 28dp：容纳 COUI Slider 拖动时最大跟手位移，避免被侧栏内容区裁切
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
             )
             }
             SideSheetSectionTitle(
@@ -6241,7 +6242,8 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(0f),
                 magnetThreshold = 0f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
-                modifier = Modifier.fillMaxWidth(),
+                // 左右各留 28dp：容纳 COUI Slider 拖动时最大跟手位移，避免被侧栏内容区裁切
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
             )
             }
             }
@@ -6404,7 +6406,9 @@ private fun SubtitleStyleSliderRow(
         onValueChange = onChange,
         valueRange = 0f..1f,
         steps = 19,
-        modifier = Modifier.fillMaxWidth(),
+        // 隐藏步进刻度点，保留 5% 步进取值
+        showKeyPoints = false,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
     )
     }
 }
