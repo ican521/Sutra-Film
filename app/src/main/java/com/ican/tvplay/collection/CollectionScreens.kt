@@ -61,6 +61,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.Scaffold as CouiScaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
@@ -103,7 +104,7 @@ fun FavoritesScreen(
     // 固定居中大标题顶栏（不透明 surface 底色）
     val barColor = barContainerColor()
 
-    Scaffold(
+    CouiScaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             Box {
