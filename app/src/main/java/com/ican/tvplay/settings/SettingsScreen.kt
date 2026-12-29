@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -88,7 +89,10 @@ import io.github.suqi8.coui.kmp.utils.couiTouchFeedback
 import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
 import io.github.suqi8.coui.kmp.basic.IconButton
+import io.github.suqi8.coui.kmp.basic.InputView
 import io.github.suqi8.coui.kmp.basic.TopAppBar
+import io.github.suqi8.coui.kmp.theme.COUITheme
+import io.github.suqi8.coui.kmp.theme.LocalContentColor
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
@@ -754,14 +758,16 @@ private fun ConfigImportDialog(
         onDismiss = onDismiss,
         onHideStart = onHideStart,
     ) {
-        top.yukonga.miuix.kmp.basic.TextField(
-            value = url,
-            onValueChange = { url = it },
-            label = "输入配置链接（http/https）…",
-            useLabelAsPlaceholder = true,
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        // COUITheme(colors = ...) 重载不提供 LocalContentColor，输入文字默认取它，深色下会保持黑色
+        CompositionLocalProvider(LocalContentColor provides COUITheme.colorScheme.labelPrimary) {
+            InputView(
+                value = url,
+                onValueChange = { url = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = "输入配置链接（http/https）…",
+                singleLine = true,
+            )
+        }
         // 历史配置：只放加载成功过的链接（失败的不入历史）。点整行 = 回填到输入框，
         // 右侧圆形叉按钮删除单条；列表超高内部滚动，不把弹窗顶出屏幕
         if (history.isNotEmpty()) {
