@@ -36,9 +36,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import io.github.suqi8.coui.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.tv.material3.Icon
 import com.ican.tvplay.ui.SettingsViewModel

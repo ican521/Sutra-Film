@@ -31,7 +31,7 @@ import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.theme.Spacing
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 每周更新日选项：索引即存储值（0=不配置，1..7=周一..周日） */

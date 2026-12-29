@@ -47,7 +47,7 @@ import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
 import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.theme.Spacing
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 模糊 / 液态玻璃依赖 miuix-blur 的 RuntimeShader（Android 13 起） */

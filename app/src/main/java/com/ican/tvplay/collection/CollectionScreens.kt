@@ -60,7 +60,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.Scaffold
 import io.github.suqi8.coui.kmp.basic.Scaffold as CouiScaffold
 import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -160,7 +159,7 @@ fun RecordsScreen(
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(pagerState.currentPage) { selected = pagerState.currentPage }
 
-    Scaffold(
+    CouiScaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             // 顶栏高度 = COUI 胶囊标签栏 40dp + 上下各 16dp 留白（共 72dp）
@@ -556,7 +555,7 @@ fun HistoryScreen(
         ),
     )
 
-    Scaffold(
+    CouiScaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
             Box {

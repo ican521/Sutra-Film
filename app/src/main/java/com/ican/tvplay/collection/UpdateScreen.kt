@@ -66,7 +66,7 @@ import com.ican.tvplay.ui.theme.SquircleShape
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Scaffold
+import io.github.suqi8.coui.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
