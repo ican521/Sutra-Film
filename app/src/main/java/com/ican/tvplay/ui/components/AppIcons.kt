@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.BrandBlue
 import com.ican.tvplay.ui.theme.BrightnessOrange
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.ListView
@@ -88,8 +87,6 @@ object AppIcons {
             "c.12-.22.07-.47-.12-.61z" +
             "M12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z",
     )
-
-    val Back: ImageVector = MiuixIcons.Regular.ChevronBackward
 
     val Play: ImageVector = vector("play", "M8 5v14l11-7z")
 

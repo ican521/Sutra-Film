@@ -4936,7 +4936,7 @@ private fun FullscreenPlayLayout(
                         .fillMaxWidth()
                         .padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 24.dp),
                 ) {
-                    PlainTopBtn(AppIcons.Back, "返回") { onExitFullscreen() }
+                    PlainTopBtn(COUIIcons.ChevronBackward, "返回", iconSize = 32.dp) { onExitFullscreen() }
                     // 标题 = 仅当前集标题（剔除网盘类选集的 [2.8GB] 等体积前缀），不再拼片名；
                     // 集标题为空（部分站源无集名）时留空，不回退剧名
                     val epTitle = cleanEpisodeTitle(lineEpisodes.getOrNull(episodeIndex)?.title.orEmpty())
@@ -5696,6 +5696,8 @@ private fun ControlChip(text: String, onClick: () -> Unit) {
 private fun PlainTopBtn(
     icon: ImageVector,
     desc: String,
+    // 图标绘制尺寸：默认 24dp；返回用 COUI 细线 ChevronBackward 时单独放大以匹配同行视觉大小
+    iconSize: Dp = 24.dp,
     // 按压反馈：tvCardEffect 的 COUI 动态缩放；默认关闭，投屏等按钮保持现状无反馈
     pressEffect: Boolean = false,
     onClick: () -> Unit,
@@ -5711,7 +5713,7 @@ private fun PlainTopBtn(
                 pressEffect = pressEffect,
             ),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, desc, tint = Color.White, modifier = Modifier.size(24.dp)) }
+    ) { Icon(icon, desc, tint = Color.White, modifier = Modifier.size(iconSize)) }
 }
 
 /** 预览小窗中部控制按钮（fongmi: shape_control 40/48dp 圆形 + 30% 黑底 + 32dp 白图标），按压用 tvCardEffect 变浅灰 */
