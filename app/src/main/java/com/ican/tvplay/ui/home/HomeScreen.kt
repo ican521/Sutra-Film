@@ -136,6 +136,7 @@ import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
+import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.barBackdropLayer
@@ -1806,11 +1807,13 @@ fun SitePickerDialog(
             )
             Spacer(modifier = Modifier.height(Spacing.dialogTitleGap))
             if (sites.isEmpty()) {
-                Text(
+                EmptyState(
                     text = "未获取到可用站点",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    modifier = Modifier.padding(bottom = Spacing.dialogContentMargin),
+                    subtitle = "请检查接口配置后重试",
+                    sizeType = EmptyStateSizeType.Small,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp),
                 )
             } else {
                 // 打开即定位到当前已选站源（不从头开始滚，长列表也不用找）；

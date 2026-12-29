@@ -80,12 +80,14 @@ import com.ican.tvplay.ui.coui.CouiDropdownRow
 import com.ican.tvplay.ui.coui.CouiTopBarGlow
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
+import com.ican.tvplay.ui.components.EmptyState
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiTopBarGlowExtraHeight
 import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.coui.rememberCouiRowMaskHold
 import io.github.suqi8.coui.kmp.utils.couiTouchFeedback
 import io.github.suqi8.coui.kmp.basic.BasicComponent
+import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
 import io.github.suqi8.coui.kmp.basic.IconButton
 import io.github.suqi8.coui.kmp.basic.TopAppBar
@@ -556,19 +558,17 @@ fun SettingsScreen(
     ) {
         val storageReady = com.ican.tvplay.data.BackupManager.storageReady()
         if (restoreList.isEmpty()) {
-            Text(
-                text = if (storageReady) "「鼠条备份」里还没有备份文件"
+            EmptyState(
+                text = if (storageReady) "还没有备份文件" else "无法读取本机备份",
+                subtitle = if (storageReady) "「鼠条备份」里还没有备份文件"
                 else "需要「所有文件访问」权限才能读取本机备份",
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                modifier = Modifier.padding(vertical = 12.dp),
+                sizeType = EmptyStateSizeType.Small,
+                actionText = if (storageReady) null else "去授权",
+                onActionClick = if (storageReady) null else ({ requestStorageAccess() }),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(140.dp),
             )
-            if (!storageReady) {
-                CouiActionButton(
-                    text = "去授权",
-                    onClick = { requestStorageAccess() },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
         } else {
             Column(
                 modifier = Modifier
@@ -934,11 +934,23 @@ private fun FavoriteSyncDialog(
                     }
                 }
                 devices.isEmpty() -> {
-                    Text(
-                        "未发现设备，请确保其他设备已打开本应用",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(vertical = Spacing.deviceListEmptyPaddingV),
+                    EmptyState(
+                        text = "未发现设备",
+                        subtitle = "请确保其他设备已打开本应用",
+                        sizeType = EmptyStateSizeType.Small,
+                        actionText = "重新扫描",
+                        onActionClick = {
+                            if (!scanning) {
+                                scope.launch {
+                                    scanning = true
+                                    viewModel.rescanDevices(context)
+                                    scanning = false
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
                     )
                 }
                 else -> {

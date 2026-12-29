@@ -13,6 +13,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.Spacing
 import io.github.suqi8.coui.kmp.basic.EmptyState as CouiEmptyState
+import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
@@ -24,11 +25,18 @@ fun EmptyState(
     text: String,
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null,
+    subtitle: String? = "还没有添加任何内容",
+    sizeType: EmptyStateSizeType = EmptyStateSizeType.Auto,
+    actionText: String? = null,
+    onActionClick: (() -> Unit)? = null,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
         CouiEmptyState(
             title = text,
-            subtitle = "还没有添加任何内容",
+            subtitle = subtitle,
+            actionText = actionText,
+            onActionClick = onActionClick,
+            sizeType = sizeType,
             modifier = Modifier.fillMaxSize(),
             illustration = { EmptyIllustration() },
         )
