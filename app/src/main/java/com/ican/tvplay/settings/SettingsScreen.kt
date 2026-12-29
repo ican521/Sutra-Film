@@ -204,7 +204,7 @@ fun SettingsScreen(
     }
 
     // 固定 COUI 大顶栏：展开高度 68dp，不随滚动折叠、标题始终保持 32sp；
-    // 标题底部到栏底约 16dp，配合首个分组顶部 0dp，实现标题到第一张卡片 16dp。
+    // 标题基线到栏底 16dp，配合首个分组顶部 0dp，实现标题到第一张卡片 16dp。
     // 顶部渐进模糊按当前 68dp 栏体对齐，并带 COUI 原生 24dp 溢出渐隐带，
     // 透明端落在栏底下方 24dp。
     val barColor = barContainerColor()
@@ -243,7 +243,7 @@ fun SettingsScreen(
                                 largeTitleColor = MiuixTheme.colorScheme.onBackground,
                                 expandedHeight = 68.dp,
                                 largeTitleFontSize = settingsTitleFontSize,
-                                largeTitleBottomMargin = 24.dp,
+                                largeTitleBottomMargin = 16.dp,
                                 showDivider = false,
                             )
                         },
@@ -265,7 +265,7 @@ fun SettingsScreen(
                         largeTitleColor = MiuixTheme.colorScheme.onBackground,
                         expandedHeight = 68.dp,
                         largeTitleFontSize = settingsTitleFontSize,
-                        largeTitleBottomMargin = 24.dp,
+                        largeTitleBottomMargin = 16.dp,
                         showDivider = false,
                     )
                 }
