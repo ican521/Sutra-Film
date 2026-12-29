@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,14 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.theme.Spacing
-import io.github.suqi8.coui.kmp.basic.TextField
-import io.github.suqi8.coui.kmp.theme.COUITheme
-import io.github.suqi8.coui.kmp.theme.LocalContentColor
+import top.yukonga.miuix.kmp.basic.TextField
 
 /**
- * 链接解析输入框（COUI 风格）：
+ * 链接解析输入框（MIUIX 风格）：
  * 打开时自动读取剪贴板内容填入输入框，支持视频直链与 TVBox 剧集格式。
- * 通过 [show] 控制显隐，容器走 [CouiBottomSheetDialog]。
+ * 通过 [show] 控制显隐，遮罩走 miuix OverlayDialog 自带 windowDim（瞬现瞬消）。
  */
 @Composable
 fun UrlPlayDialog(
@@ -45,18 +42,15 @@ fun UrlPlayDialog(
         title = "链接解析播放",
         onDismiss = onDismiss,
     ) {
-        // COUITheme(colors = ...) 重载不提供 LocalContentColor，TextField 文字默认取它，深色下会保持黑色
-        CompositionLocalProvider(LocalContentColor provides COUITheme.colorScheme.labelPrimary) {
-            TextField(
-                value = input,
-                onValueChange = { input = it },
-                label = "粘贴视频链接或剧集文本…",
-                useLabelAsPlaceholder = true,
-                singleLine = false,
-                maxLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
+        TextField(
+            value = input,
+            onValueChange = { input = it },
+            label = "粘贴视频链接或剧集文本…",
+            useLabelAsPlaceholder = true,
+            singleLine = false,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Row(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.padding(top = Spacing.dialogTitleGap),
