@@ -35,6 +35,7 @@ import com.ican.tvplay.ui.components.CouiDialogTheme
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.TvPlayTheme
 import com.ican.tvplay.ui.theme.appMiuixColors
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -130,6 +131,7 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
             val container = appContainer()
             val themeMode by container.settingsRepository.themeMode.collectAsStateWithLifecycle()
             val themeColor by container.settingsRepository.themeColor.collectAsStateWithLifecycle()
+            val couiMaterialEffectsEnabled by container.settingsRepository.couiMaterialEffectsEnabled.collectAsStateWithLifecycle()
             TvPlayTheme(themeMode = themeMode, themeColor = themeColor) {
                 val isDark = LocalDarkTheme.current
                 MiuixTheme(
@@ -137,6 +139,7 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
                 ) {
                     CompositionLocalProvider(
                         LocalContentColor provides MiuixTheme.colorScheme.onBackground,
+                        LocalCOUIMaterialEffectEnabled provides couiMaterialEffectsEnabled,
                     ) {
                         // miuix 根 Scaffold（与 AppRoot 同款）：播放页的 OptionDialog/字幕弹窗等
                         // OverlayDialog 均为 renderInRootScaffold=true，必须渲染在根 Scaffold

@@ -194,6 +194,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.basic.SliderDefaults
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import com.ican.tvplay.data.BACKGROUND_OFF
@@ -6205,6 +6206,7 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(1.0f),
                 magnetThreshold = 0.02f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
+                material = LocalCOUIMaterialEffectEnabled.current,
                 modifier = Modifier.fillMaxWidth(),
             )
             }
@@ -6245,6 +6247,7 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(0f),
                 magnetThreshold = 0.02f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
+                material = LocalCOUIMaterialEffectEnabled.current,
                 modifier = Modifier.fillMaxWidth(),
             )
             }
@@ -6412,6 +6415,7 @@ private fun SubtitleStyleSliderRow(
         steps = steps,
         // 隐藏步进/关键点刻度
         showKeyPoints = false,
+        material = LocalCOUIMaterialEffectEnabled.current,
         modifier = Modifier.fillMaxWidth(),
     )
     }
