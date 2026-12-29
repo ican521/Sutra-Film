@@ -6090,6 +6090,7 @@ private fun SubtitleSettingSideSheet(
                     title = "文字透明度",
                     value = subtitleStyle.textOpacity,
                     display = "${(subtitleStyle.textOpacity * 100).roundToInt()}%",
+                    steps = 0,
                     onChange = { opacity ->
                         settings.setSubtitleStyle(subtitleStyle.copy(textOpacity = opacity))
                     },
@@ -6131,6 +6132,7 @@ private fun SubtitleSettingSideSheet(
                         title = "描边透明度",
                         value = subtitleStyle.edgeOpacity,
                         display = "${(subtitleStyle.edgeOpacity * 100).roundToInt()}%",
+                        steps = 0,
                         onChange = { opacity ->
                             settings.setSubtitleStyle(subtitleStyle.copy(edgeOpacity = opacity))
                         },
@@ -6197,11 +6199,11 @@ private fun SubtitleSettingSideSheet(
                     settings.setSubtitleScale(raw)
                 },
                 valueRange = SUBTITLE_MIN_SCALE..SUBTITLE_MAX_SCALE,
-                steps = ((SUBTITLE_MAX_SCALE - SUBTITLE_MIN_SCALE) / 0.05f).toInt() - 1,
-                // 只在默认 100% 处显示刻度点，不做吸附
+                // 连续拖动，仅在默认 100% 关键点附近磁吸
+                steps = 0,
                 showKeyPoints = true,
                 keyPoints = listOf(1.0f),
-                magnetThreshold = 0f,
+                magnetThreshold = 0.02f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -6228,21 +6230,20 @@ private fun SubtitleSettingSideSheet(
             Slider(
                 value = subtitlePosition,
                 onValueChange = { raw ->
-                    val snapped = snapSubtitlePosition(raw)
-                    val atKeyPoint = snapped == 0f
+                    val atKeyPoint = raw == 0f
                     if (atKeyPoint && !positionAtKeyPoint) {
                         // 使用系统触感反馈，不自行定制震动时长/振幅
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     }
                     positionAtKeyPoint = atKeyPoint
-                    settings.setSubtitlePosition(snapped)
+                    settings.setSubtitlePosition(raw)
                 },
                 valueRange = SUBTITLE_MIN_POSITION..SUBTITLE_MAX_POSITION,
-                steps = (SUBTITLE_MAX_POSITION - SUBTITLE_MIN_POSITION).toInt() - 1,
-                // 默认 0（居中）处显示刻度点，进入吸附区时吸住并震动
+                // 连续拖动，仅在默认 0 关键点附近磁吸
+                steps = 0,
                 showKeyPoints = true,
                 keyPoints = listOf(0f),
-                magnetThreshold = 0f,
+                magnetThreshold = 0.02f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -6379,13 +6380,14 @@ private fun SubtitleColorSwatches(
 }
 
 /**
- * 字幕样式里的百分比滑杆行（标题 + 当前值 + 滑杆），步进 5%。
+ * 字幕样式里的百分比滑杆行（标题 + 当前值 + 滑杆），默认 5% 步进，可传 0 切换为无级调节。
  */
 @Composable
 private fun SubtitleStyleSliderRow(
     title: String,
     value: Float,
     display: String,
+    steps: Int = 19,
     onChange: (Float) -> Unit,
 ) {
     SideSheetSectionTitle(
@@ -6407,8 +6409,8 @@ private fun SubtitleStyleSliderRow(
         value = value,
         onValueChange = onChange,
         valueRange = 0f..1f,
-        steps = 19,
-        // 隐藏步进刻度点，保留 5% 步进取值
+        steps = steps,
+        // 隐藏步进/关键点刻度
         showKeyPoints = false,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -6497,15 +6499,6 @@ private fun OffsetAdjustRow(offsetMs: Long, modifier: Modifier = Modifier) {
 private fun formatSubtitleOffsetInput(offsetMs: Long): String {
     val seconds = if (abs(offsetMs) < 50) 0f else offsetMs / 1000f
     return String.format(java.util.Locale.getDefault(), "%+.1f", seconds)
-}
-
-/** 字幕位置吸附区：默认 0 附近 ±2% 内吸住 */
-private const val SUBTITLE_POSITION_SNAP_DELTA = 2f
-
-/** 字幕位置：默认点磁吸，其余按 1% 粒度取整 */
-private fun snapSubtitlePosition(raw: Float): Float {
-    if (abs(raw) <= SUBTITLE_POSITION_SNAP_DELTA) return 0f
-    return raw.roundToInt().toFloat().coerceIn(SUBTITLE_MIN_POSITION, SUBTITLE_MAX_POSITION)
 }
 
 @Composable
