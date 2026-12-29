@@ -192,8 +192,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SliderDefaults
+import io.github.suqi8.coui.kmp.basic.Slider
+import io.github.suqi8.coui.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import com.ican.tvplay.data.BACKGROUND_OFF
@@ -240,6 +240,7 @@ import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.components.CouiDialogTheme
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.ChevronBackward
 import io.github.suqi8.coui.kmp.basic.IconButton as CouiIconButton
@@ -6180,6 +6181,7 @@ private fun SubtitleSettingSideSheet(
                     .fillMaxWidth()
                     .padding(top = Spacing.titleToValueGap),
             )
+            CouiDialogTheme(forceDark = true) {
             Slider(
                 value = subtitleScale,
                 onValueChange = { raw ->
@@ -6200,6 +6202,7 @@ private fun SubtitleSettingSideSheet(
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
             SideSheetSectionTitle(
                 text = "字幕位置（正值上移）",
                 modifier = Modifier
@@ -6218,6 +6221,7 @@ private fun SubtitleSettingSideSheet(
                     .fillMaxWidth()
                     .padding(top = Spacing.titleToValueGap),
             )
+            CouiDialogTheme(forceDark = true) {
             Slider(
                 value = subtitlePosition,
                 onValueChange = { raw ->
@@ -6239,6 +6243,7 @@ private fun SubtitleSettingSideSheet(
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
             }
             if (subtitleTab == 2) {
             SideSheetSectionTitle("字幕偏移")
@@ -6393,6 +6398,7 @@ private fun SubtitleStyleSliderRow(
             .fillMaxWidth()
             .padding(top = Spacing.titleToValueGap),
     )
+    CouiDialogTheme(forceDark = true) {
     Slider(
         value = value,
         onValueChange = onChange,
@@ -6400,6 +6406,7 @@ private fun SubtitleStyleSliderRow(
         steps = 19,
         modifier = Modifier.fillMaxWidth(),
     )
+    }
 }
 
 /**
