@@ -5958,14 +5958,17 @@ private fun SubtitleSettingSideSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                 ) {}
-                // 左右边距 = 全局弹窗内容边距；顶部内边距不再放在滚动容器上
-                //（放上去会在面板上方形成一条硬截断带，内容永远滑不到面板最顶端），
-                // 改由标题自身带上顶部留白，内容可一直滚到面板顶缘。
-                // 底部边距移到 verticalScroll 之后随内容滚动：列表可滑到面板最底缘，不再被固定内边距遮挡
-                .padding(horizontal = Spacing.dialogContentMargin)
+                // 滚动视口占满整个面板宽度：不在左右 16dp 内容边距处裁剪，滑块拖动跟手位移可从面板边缘借位
                 .verticalScroll(rememberScrollState())
+                // 底部边距移到 verticalScroll 之后随内容滚动：列表可滑到面板最底缘，不再被固定内边距遮挡
                 .padding(bottom = Spacing.dialogContentMargin),
         ) {
+            // 普通内容保留全局弹窗左右边距；外层滚动视口仍为整面板宽，供滑块拖动位移溢出
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.dialogContentMargin),
+            ) {
             // 面板不再单独铺色：文字直接压在整屏「右浓左淡」渐变暗场上（面板区域仍 ≥90% 黑），
             // 内部强制深色档色板；强调色跟随用户选的主题色，与同页其他弹窗同色
             val sheetThemeColor by settings.themeColor.collectAsStateWithLifecycle()
@@ -6200,8 +6203,7 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(1.0f),
                 magnetThreshold = 0f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
-                // 左右各留 28dp：容纳 COUI Slider 拖动时最大跟手位移，避免被侧栏内容区裁切
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
             }
             SideSheetSectionTitle(
@@ -6242,8 +6244,7 @@ private fun SubtitleSettingSideSheet(
                 keyPoints = listOf(0f),
                 magnetThreshold = 0f,
                 hapticEffect = SliderDefaults.SliderHapticEffect.None,
-                // 左右各留 28dp：容纳 COUI Slider 拖动时最大跟手位移，避免被侧栏内容区裁切
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+                modifier = Modifier.fillMaxWidth(),
             )
             }
             }
@@ -6261,6 +6262,7 @@ private fun SubtitleSettingSideSheet(
             )
             }
         }
+            }
     }
     }
 }
@@ -6408,7 +6410,7 @@ private fun SubtitleStyleSliderRow(
         steps = 19,
         // 隐藏步进刻度点，保留 5% 步进取值
         showKeyPoints = false,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp),
+        modifier = Modifier.fillMaxWidth(),
     )
     }
 }
