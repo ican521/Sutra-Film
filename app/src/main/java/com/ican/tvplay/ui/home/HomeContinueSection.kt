@@ -165,7 +165,9 @@ private fun ContinueCard(
         }
         PosterCaption(
             title = history.title,
-            subtitle = continueSubtitle(history),
+            // 没有副标题时用空白占位，保证所有卡片总高一致：
+            // 横滑到无副标题的条目时整条横滑区高度不变，下方榜单不会被挤动
+            subtitle = continueSubtitle(history) ?: " ",
             titleColor = MiuixTheme.colorScheme.onSurface,
             subtitleColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             horizontalPadding = 0.dp,

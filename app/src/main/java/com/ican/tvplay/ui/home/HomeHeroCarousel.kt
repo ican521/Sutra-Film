@@ -1,6 +1,7 @@
 package com.ican.tvplay.ui.home
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,6 +24,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -34,6 +39,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -50,7 +56,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.ContentScale
@@ -62,6 +70,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,10 +82,14 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
-import io.github.suqi8.coui.kmp.basic.Banner
-import io.github.suqi8.coui.kmp.basic.BannerType
+import io.github.suqi8.coui.kmp.basic.BannerDefaults
+import io.github.suqi8.coui.kmp.basic.PageIndicator
+import io.github.suqi8.coui.kmp.squircle.squircleClip
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
+import kotlin.math.floor
 
 /** hero 自动切换停留时长：7 秒（熊猫 `--hero-interval`） */
 private const val HERO_INTERVAL_MS = 7_000f
@@ -234,12 +247,10 @@ private fun HeroBanner(
             }
         }
 
-        Banner(
+        HeroLoopBanner(
             pageCount = items.size,
             modifier = Modifier.fillMaxSize(),
-            type = BannerType.Pager,
             autoLoop = multiple,
-            infiniteLoop = multiple,
             showIndicator = multiple,
             loopDurationMillis = HERO_INTERVAL_MS.toLong(),
             cornerRadius = Spacing.corner,
@@ -312,6 +323,166 @@ private fun HeroBanner(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+private const val HERO_LOOP_CYCLES = 10_000
+
+private val HeroBannerScrollEasing = CubicBezierEasing(0.2f, 0f, 0.1f, 1f)
+
+/** 照搬 COUI `COUIScalePageTransformer.transformPage` 的缩放曲线。 */
+private fun heroBannerPageScale(position: Float): Float {
+    val min = BannerDefaults.MinPageScale
+    return when {
+        position < -1f || position > 1f -> min
+        position < 0f -> (1f - min) * (position + 1f) + min
+        else -> (1f - min) * (1f - position) + min
+    }
+}
+
+/** 照搬 COUI `COUIScalePageTransformer.transformPage` 的缩放轴心。 */
+private fun heroBannerPagePivotX(position: Float): Float = when {
+    position < -1f -> 1f
+    position > 1f -> 0f
+    position < 0f -> -position * 0.5f + 0.5f
+    else -> (1f - position) * 0.5f
+}
+
+@Composable
+private fun HeroLoopIndicator(
+    pagerState: PagerState,
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    val value = pagerState.currentPage + pagerState.currentPageOffsetFraction
+    val virtualIndex = floor(value).toInt()
+    val fraction = value - virtualIndex
+    val realIndex = ((virtualIndex % pageCount) + pageCount) % pageCount
+    PageIndicator(
+        pageCount = pageCount,
+        currentPage = realIndex,
+        modifier = modifier,
+        currentPageOffsetFraction = fraction,
+        animated = false,
+        colors = BannerDefaults.indicatorColors(),
+    )
+}
+
+/**
+ * COUI `Banner` Pager 形态的本地版：视觉、缩放、指示器、自动轮播与按住暂停全部照 COUI，
+ * 只把无限循环从「首尾各 1 张虚拟复制页 + 停稳后瞬移」改成超大页码取模，
+ * 快速连续左右滑不会撞到首尾边界，也不会被瞬移吞掉手势。
+ */
+@Composable
+private fun HeroLoopBanner(
+    pageCount: Int,
+    modifier: Modifier = Modifier,
+    autoLoop: Boolean = true,
+    showIndicator: Boolean = true,
+    loopDurationMillis: Long = BannerDefaults.LoopDurationMillis,
+    scrollDurationMillis: Int = BannerDefaults.ScrollDurationMillis,
+    cornerRadius: Dp = BannerDefaults.CornerRadius,
+    pageMargin: Dp = BannerDefaults.PageMargin,
+    startItemWidth: Dp = 0.dp,
+    endItemWidth: Dp = 0.dp,
+    scalePages: Boolean = false,
+    pageContent: @Composable (page: Int) -> Unit,
+) {
+    if (pageCount <= 0) return
+    key(pageCount) {
+        val totalPages = pageCount * HERO_LOOP_CYCLES
+        val initialPage = (HERO_LOOP_CYCLES / 2) * pageCount
+        val pagerState = rememberPagerState(initialPage = initialPage) { totalPages }
+        var touching by remember { mutableStateOf(false) }
+        var autoScrolling by remember { mutableStateOf(false) }
+        val scrollScope = rememberCoroutineScope()
+        val multiple = pageCount > 1
+
+        if (autoLoop && multiple && !touching) {
+            LaunchedEffect(pagerState, pageCount, loopDurationMillis, scrollDurationMillis) {
+                while (true) {
+                    delay(loopDurationMillis + scrollDurationMillis)
+                    if (autoScrolling || pagerState.isScrollInProgress) continue
+                    scrollScope.launch {
+                        if (pagerState.isScrollInProgress) return@launch
+                        autoScrolling = true
+                        try {
+                            pagerState.animateScrollToPage(
+                                page = pagerState.currentPage + 1,
+                                animationSpec = tween(
+                                    durationMillis = scrollDurationMillis,
+                                    easing = HeroBannerScrollEasing,
+                                ),
+                            )
+                        } finally {
+                            autoScrolling = false
+                        }
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = modifier.pointerInput(Unit) {
+                // 照 COUI dispatchTouchEvent：只观察按下/抬起，不抢 pager 的手势
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    touching = true
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (event.changes.any { it.pressed })
+                    } finally {
+                        touching = false
+                    }
+                }
+            },
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(
+                    start = startItemWidth + pageMargin,
+                    end = endItemWidth + pageMargin,
+                ),
+                pageSpacing = pageMargin,
+                beyondViewportPageCount = 2,
+            ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            if (scalePages) {
+                                Modifier.graphicsLayer {
+                                    val position = page - (pagerState.currentPage +
+                                        pagerState.currentPageOffsetFraction)
+                                    val scale = heroBannerPageScale(position)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    transformOrigin = TransformOrigin(
+                                        heroBannerPagePivotX(position),
+                                        0.5f,
+                                    )
+                                }
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .squircleClip(cornerRadius),
+                ) {
+                    pageContent(page % pageCount)
+                }
+            }
+            if (showIndicator) {
+                HeroLoopIndicator(
+                    pagerState = pagerState,
+                    pageCount = pageCount,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = BannerDefaults.IndicatorBottomMargin),
+                )
             }
         }
     }

@@ -1183,7 +1183,10 @@ fun HomeScreen(
                                 HomeRankSection(
                                     boards = pageRankBoards,
                                     onItemClick = onRankTitleClick,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    // 与下方分类板块的 32dp 板块间距保持一致（网格项间距 16 + 这里 16）
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = Spacing.pageHorizontal),
                                 )
                             }
                         }
