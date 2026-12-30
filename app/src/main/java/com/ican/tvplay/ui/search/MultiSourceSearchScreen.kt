@@ -137,15 +137,20 @@ fun MultiSourceSearchResults(
             }
     }
 
-    // 站源胶囊按压回弹时会短暂超出列表可视宽度；左侧列表四周留出溢出余量，
-    // 避免 LazyColumn 边界把胶囊左右圆角裁掉。胶囊可视位置/宽度和右侧网格位置保持不变。
+    // 站源胶囊按压回弹时会短暂超出列表可视宽度；两侧列表/网格四周都留出溢出余量，
+    // 避免 LazyColumn / LazyVerticalGrid 的边界把按压缩放的圆角裁掉。
+    // 可视位置、宽度和右侧网格列数保持不变。
     val siteListBleed = 6.dp
+    val cardGridBleed = 6.dp
 
     // ========== 主体：左站源列表 + 右卡片网格（左右边距与顶栏同一基准）==========
     Row(
         modifier = modifier
             .fillMaxHeight()
-            .padding(start = pageHorizontalPadding() - siteListBleed, end = pageHorizontalPadding()),
+            .padding(
+                start = pageHorizontalPadding() - siteListBleed,
+                end = pageHorizontalPadding() - cardGridBleed,
+            ),
     ) {
             // 左侧站源列表（纵向；与右侧网格第一行卡片顶部齐平）
             // 左右通过 contentPadding 留出边距，列表本身不充当裁剪容器
@@ -192,8 +197,8 @@ fun MultiSourceSearchResults(
                 }
             }
 
-            // 站源列表与卡片网格之间的间距（扣除列表两侧溢出余量，网格起点保持不变）
-            Spacer(modifier = Modifier.width(Spacing.searchGridGap - siteListBleed))
+            // 站源列表与卡片网格之间的间距（扣除左右两侧溢出余量，网格起点保持不变）
+            Spacer(modifier = Modifier.width(Spacing.searchGridGap - siteListBleed - cardGridBleed))
 
             // 右侧卡片网格：竖版海报（手机强制 2 列，大屏自适应）／长条横卡（按剩余宽度自适应列数）
             BoxWithConstraints(
@@ -208,12 +213,14 @@ fun MultiSourceSearchResults(
                     posterColumnsLand,
                     posterColumnsPort,
                 )
+                // 可视宽（扣除左右溢出余量）用于列数分档，避免网格外扩后列数变化
+                val gridWidth = maxWidth - cardGridBleed * 2
                 val columns = when {
                     // 长条横卡：手机右侧剩余宽度约 244dp → 1 列；平板自动 2 列
                     wideCards -> GridCells.Adaptive(minSize = 248.dp)
                     posterOverride != null -> GridCells.Fixed(posterOverride)
-                    maxWidth < 480.dp -> GridCells.Fixed(2)
-                    maxWidth < 700.dp -> GridCells.Fixed(3)
+                    gridWidth < 480.dp -> GridCells.Fixed(2)
+                    gridWidth < 700.dp -> GridCells.Fixed(3)
                     else -> GridCells.Adaptive(minSize = 160.dp)
                 }
 
@@ -225,7 +232,12 @@ fun MultiSourceSearchResults(
                         columns = columns,
                         // imePadding：键盘弹出时网格底部内容不被遮挡，可滚动到键盘上方
                         modifier = Modifier.fillMaxSize().imePadding(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(top = topPadding, bottom = Spacing.contentBottomInset),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = cardGridBleed,
+                            end = cardGridBleed,
+                            top = topPadding,
+                            bottom = Spacing.contentBottomInset,
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.searchGridGap),
                         // 横卡与海报网格统一用 16dp 行距（卡片纵向间距与横向、右边距同基准）
                         verticalArrangement = Arrangement.spacedBy(Spacing.searchGridGap),
