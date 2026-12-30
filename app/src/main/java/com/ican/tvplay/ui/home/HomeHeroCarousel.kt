@@ -206,8 +206,8 @@ private fun HeroBanner(
         loopDurationMillis = HERO_INTERVAL_MS.toLong(),
         cornerRadius = Spacing.corner,
         pageMargin = 8.dp,
-        startItemWidth = 8.dp,
-        endItemWidth = 8.dp,
+        startItemWidth = 16.dp,
+        endItemWidth = 16.dp,
         scalePages = true,
     ) { index ->
         val item = items[index.coerceIn(0, items.lastIndex)]

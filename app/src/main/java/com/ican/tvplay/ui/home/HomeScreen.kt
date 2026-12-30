@@ -16,11 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.animateScrollBy
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.gestures.scrollBy
@@ -69,9 +65,7 @@ import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
-import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
-import top.yukonga.miuix.kmp.utils.pagerGestureOverride
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -571,8 +565,8 @@ fun HomeScreen(
         }
     }
 
-    // hero 大卡在窗口里的矩形（由卡片布局后上报），给下面的「手势闸门」判断按下点是否落在卡内。
-    // 没上报（还没布局 / 当前分类没有 hero）时为 null，闸门一律不介入，切 Tab 完全不受影响。
+    // hero 大卡在窗口里的矩形（由卡片布局后上报），给分类 pager 的横滑拦截判断按下点。
+    // 没上报（还没布局 / 当前分类没有 hero）时按不在 hero 内处理，切 Tab 完全不受影响。
     var heroWindowRect by remember { mutableStateOf<Rect?>(null) }
     // 本节点在窗口里的原点：指针事件坐标是节点本地坐标，换算成窗口坐标才能和 hero 矩形比较
     var selfOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -581,40 +575,7 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MiuixTheme.colorScheme.surface)
-            .onGloballyPositioned { selfOrigin = it.boundsInWindow().topLeft }
-            // 手势闸门：只在「按在 hero 大卡上」时介入。横向位移超过 touchSlop 就 consume，
-            // 让 miuix 的 CrossAxisInterceptor 看到 isConsumed 后放弃切 Tab（它内部有这段判断），
-            // 卡内横滑才能只翻卡片；竖向先到阈值就直接退出，把滚动完整让给首页列表。
-            .pointerInput(Unit) {
-                val slop = viewConfiguration.touchSlop
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val rect = heroWindowRect ?: return@awaitEachGesture
-                    if (!rect.contains(down.position + selfOrigin)) return@awaitEachGesture
-                    var dx = 0f
-                    var dy = 0f
-                    var blocking = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        // 用未消费位移：这里本身就可能是被上游消费过的串（例如别的识别器）
-                        dx += change.positionChangeIgnoreConsumed().x
-                        dy += change.positionChangeIgnoreConsumed().y
-                        if (!blocking) {
-                            val ax = abs(dx)
-                            val ay = abs(dy)
-                            if (ax > slop && ax > ay) {
-                                blocking = true
-                            } else if (ay > slop) {
-                                // 竖向意图：让列表接管
-                                break
-                            }
-                        }
-                        if (blocking) change.consume()
-                    }
-                }
-            },
+            .onGloballyPositioned { selfOrigin = it.boundsInWindow().topLeft },
     ) {
         // 禁用分类 Tab 栏 + 内容 Pager 的边界 overscroll 回弹效果
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
@@ -636,15 +597,18 @@ fun HomeScreen(
         // 内容区 pager：相邻页预渲染（beyondViewportPageCount=1）；
         // 每页数据完全独立于 selectedCategory（按 page index 从 categories 直接取对应分类 + 独立缓存），
         // 不再等 settle 同步后才更新 — 避免「目标页先显示旧内容再刷新」
-        // 手势：分类切页仍用 miuix 跨轴拦截（CrossAxisInterceptor）识别横滑，保留「横滑切 Tab」；
-        // 但页面根节点上还有一道闸门（heroShield）——手指按在首页 hero 大卡上时由闸门先消费，
-        // 识别器检测到 change.isConsumed 就自动放弃，于是卡内横滑只翻卡片、不切 Tab
+        // 手势：分类切页横滑拦截与 miuix CrossAxisInterceptor 同逻辑，
+        // 但按下点在 hero 大卡内时不拦截，让 COUI Banner / HeroPager 自己跟手拖动；卡外继续横滑切 Tab。
         val pagerFling = PagerDefaults.flingBehavior(pagerState, snapAnimationSpec = PagerNavigationSpringSpec)
         HorizontalPager(
             state = pagerState,
             modifier = Modifier
                 .fillMaxSize()
-                .pagerGestureOverride(pagerState, PagerInterceptionMode.CrossAxisInterceptor),
+                .heroAwareHomePagerSwipe(
+                    pagerState = pagerState,
+                    heroRect = { heroWindowRect },
+                    rootOrigin = { selfOrigin },
+                ),
             beyondViewportPageCount = 0,
             userScrollEnabled = false,
             flingBehavior = pagerFling,
@@ -1142,9 +1106,17 @@ fun HomeScreen(
                                     sidePlaceholder = heroSidePlaceholder,
                                     onItemClick = onRankTitleClick,
                                     onSideItemClick = onRankTitleClick,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    // 上报卡片窗口矩形：根节点的手势闸门据此判断「按在卡上」，
-                                    // 让卡内横滑优先于分类切页
+                                    // 竖屏 hero 通栏铺到屏幕左右边缘，其他卡片仍保留网格 16dp 边距
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (!heroSideSlot) {
+                                                Modifier.fullBleedPageHorizontal()
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                    // 上报卡片窗口矩形：分类 pager 横滑据此判断是否让给 hero 内部轮播
                                     onBoundsChanged = { heroWindowRect = it },
                                 )
                             }
@@ -2395,5 +2367,26 @@ private fun DoubanShelfHeader(title: String, onMoreClick: (() -> Unit)? = null) 
                 maxLines = 1,
             )
         }
+    }
+}
+
+/** 列表项本身仍按网格原宽度占位，但内容向左右各溢出 [bleed]，铺到屏幕边缘（用于竖屏首页 hero 通栏）。 */
+private fun Modifier.fullBleedPageHorizontal(
+    bleed: Dp = Spacing.pageHorizontal,
+): Modifier = layout { measurable, constraints ->
+    if (!constraints.hasBoundedWidth) {
+        val placeable = measurable.measure(constraints)
+        return@layout layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+    val bleedPx = bleed.roundToPx()
+    val fullWidth = constraints.maxWidth + bleedPx * 2
+    val placeable = measurable.measure(
+        constraints.copy(
+            minWidth = fullWidth,
+            maxWidth = fullWidth,
+        ),
+    )
+    layout(constraints.maxWidth, placeable.height) {
+        placeable.place(-bleedPx, 0)
     }
 }
