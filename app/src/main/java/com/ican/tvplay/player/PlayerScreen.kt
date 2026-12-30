@@ -236,6 +236,9 @@ import com.ican.tvplay.ui.appContainer
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
+import com.ican.tvplay.ui.components.couiCardClip
+import com.ican.tvplay.ui.components.couiCardShape
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.tvCardEffect
@@ -4152,7 +4155,7 @@ private fun LineSection(
     ) {
         items(v.playSources, key = { it.flag }, contentType = { "line" }) { source ->
             val selected = source.flag == lineFlag
-            val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
+            val shape = couiCardShape()
             val selectedFill = MiuixTheme.colorScheme.primary
             val selectedText = MiuixTheme.colorScheme.onPrimary
             val unselectedFill = if (darkMode) Color(0x1AFFFFFF) else Color(0x14000000)
@@ -4167,11 +4170,11 @@ private fun LineSection(
                         shape = shape, focusedScale = 1.05f, glow = false,
                         // 线路列表自带选中态：整列表统一去掉按压/点击蒙层，选中色即反馈
                         pressEffect = false,
+                        clipContent = false,
                     )
-                    .background(
+                    .couiCardSurface(
                         // COUI Chip：选中 primary 实底；未选中 container8
                         if (selected) selectedFill else unselectedFill,
-                        shape,
                     )
                     .padding(12.dp),
             ) {
@@ -4244,7 +4247,7 @@ private fun QualityRow(
     ) {
         itemsIndexed(qualities, key = { idx, q -> "$idx|${q.name}|${q.url.take(40)}" }, contentType = { _, _ -> "quality" }) { idx, q ->
             val selected = idx == qualityPosition
-            val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
+            val shape = couiCardShape()
             val selectedFill = MiuixTheme.colorScheme.primary
             val selectedText = MiuixTheme.colorScheme.onPrimary
             val unselectedFill = if (darkMode) Color(0x1AFFFFFF) else Color(0x14000000)
@@ -4257,10 +4260,10 @@ private fun QualityRow(
                         onClick = { if (idx != qualityPosition) userScrolled = true; onQualityChange(idx) },
                         shape = shape, focusedScale = 1.05f, glow = false,
                         pressEffect = false,
+                        clipContent = false,
                     )
-                    .background(
+                    .couiCardSurface(
                         if (selected) selectedFill else unselectedFill,
-                        shape,
                     )
                     .padding(12.dp),
             ) {
@@ -5413,7 +5416,7 @@ private fun EpisodeChip(
     // 文本对齐：选集网格里长标题折行时居中（默认 Start 会让折行文字贴左边）；其他场景保持左对齐
     textAlign: TextAlign = TextAlign.Start,
 ) {
-    val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
+    val shape = couiCardShape()
     val darkMode = LocalDarkTheme.current
     val selectedFill = MiuixTheme.colorScheme.primary
     val selectedText = MiuixTheme.colorScheme.onPrimary
@@ -5428,11 +5431,10 @@ private fun EpisodeChip(
                 minHeight = if (enforceMinHeight) Spacing.episodeChipHeight else 0.dp,
             )
             // 选集列表自带选中态：整列表（含未选中项）统一不要按压/点击蒙层，选中色即反馈
-            .tvCardEffect(onClick = onClick, shape = shape, focusedScale = 1.05f, glow = false, pressEffect = false)
+            .tvCardEffect(onClick = onClick, shape = shape, focusedScale = 1.05f, glow = false, pressEffect = false, clipContent = false)
             // COUI Chip：选中 primary 实底；未选中 container8（浅 8% 黑 / 深 10% 白）
-            .background(
+            .couiCardSurface(
                 fill ?: if (selected) selectedFill else unselectedFill,
-                shape,
             )
             .padding(12.dp),
     ) {
@@ -5638,16 +5640,14 @@ private fun EpisodeSideSheet(
                 ) {
                     itemsIndexed(episodes, key = { _, ep -> ep.index }, contentType = { _, _ -> "episode" }) { idx, ep ->
                         val selected = idx == currentIndex
-                        val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 // 行高对齐选集 chip（episodeChipHeight 48dp），与底部弹窗条目同一密度
                                 .heightIn(min = Spacing.episodeChipHeight)
-                                .clip(shape)
                                 // 选中/未选中统一浅灰胶囊底（白 10%），仅文字区分选中态
-                                .background(Color.White.copy(alpha = SideSheetFillAlpha))
+                                .couiCardSurface(Color.White.copy(alpha = SideSheetFillAlpha))
                                 // 选集列表自带选中态：去掉按压/点击涟漪，选中色即反馈
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -5818,7 +5818,6 @@ private fun <T> OptionDialog(
             options.forEach { opt ->
                 val selected = opt == current
                 val itemEnabled = enabled(opt)
-                val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
@@ -5831,8 +5830,8 @@ private fun <T> OptionDialog(
                             indication = null,
                         ) { onSelect(opt) }
                         // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
-                        .background(
-                            if (selected) scheme.primary else rowFill, shape,
+                        .couiCardSurface(
+                            if (selected) scheme.primary else rowFill,
                         )
                         .padding(Spacing.dialogItemPadding),
                 ) {
@@ -6007,8 +6006,7 @@ private fun SubtitleSettingSideSheet(
                 Box(
                     modifier = Modifier
                         .height(40.dp)
-                        .clip(SquircleShape(Spacing.corner))
-                        .background(Color.White.copy(alpha = SideSheetFillAlpha))
+                        .couiCardSurface(Color.White.copy(alpha = SideSheetFillAlpha))
                         .combinedClickable(
                             // 对齐 fongmi：短按重置当前 Tab
                             onClick = {
@@ -6452,12 +6450,12 @@ private fun OffsetAdjustRow(offsetMs: Long, modifier: Modifier = Modifier) {
             // 读取最新状态而非组合时快照：输入框先提交时也能基于新值步进
             Players.setSubtitleOffset(Players.state.value.subtitleOffsetMs - SUBTITLE_OFFSET_STEP_MS)
         }
-        val inputShape = SquircleShape(Spacing.corner)
+        val inputShape = couiCardShape(Spacing.corner)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .weight(1f)
-                .clip(inputShape)
+                .couiCardClip(Spacing.corner)
                 .border(1.dp, Color.White.copy(alpha = 0.15f), inputShape)
                 .padding(horizontal = 12.dp),
         ) {
@@ -6507,12 +6505,12 @@ private fun formatSubtitleOffsetInput(offsetMs: Long): String {
 
 @Composable
 private fun OffsetStepButton(text: String, onClick: () -> Unit) {
-    val shape = SquircleShape(Spacing.corner)
+    val shape = couiCardShape()
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(width = 44.dp, height = 42.dp)
-            .clip(shape)
+            .couiCardClip()
             .border(1.dp, Color.White.copy(alpha = 0.15f), shape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -6525,12 +6523,11 @@ private fun OffsetStepButton(text: String, onClick: () -> Unit) {
 
 @Composable
 private fun SubInfoRow(label: String, value: String) {
-    val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surfaceContainer, shape)
+            .couiCardSurface(MiuixTheme.colorScheme.surfaceContainer)
             .padding(Spacing.dialogItemPadding),
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
@@ -6549,7 +6546,6 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
     val scheme = io.github.suqi8.coui.kmp.theme.COUITheme.colorScheme
     val rowFill = if (scheme.isDark) scheme.card else scheme.background
     val rowText = scheme.labelPrimary
-    val shape = SquircleShape(com.ican.tvplay.ui.theme.Spacing.corner)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -6559,8 +6555,8 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
                 indication = null,
             ) { onClick() }
             // 选中：COUI accent 底 + onAccent 字；未选中：COUI 卡片/底色
-            .background(
-                if (selected) scheme.primary else rowFill, shape,
+            .couiCardSurface(
+                if (selected) scheme.primary else rowFill,
             )
             .padding(Spacing.dialogItemPadding),
     ) {

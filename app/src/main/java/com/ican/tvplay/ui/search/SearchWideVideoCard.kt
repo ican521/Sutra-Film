@@ -20,11 +20,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.ui.components.PosterImage
+import com.ican.tvplay.ui.components.couiCardShape
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -51,13 +51,17 @@ fun SearchWideVideoCard(
             .height(height)
             .tvCardEffect(
                 onClick = onClick,
-                shape = SquircleShape(corner),
+                shape = couiCardShape(corner),
                 glow = false,
                 clipContent = false,
             ),
         cornerRadius = corner,
         insideMargin = PaddingValues(0.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
+        colors = CardDefaults.defaultColors(
+            color = MiuixTheme.colorScheme.surfaceContainer,
+            contentColor = MiuixTheme.colorScheme.onSurface,
+            pressedColor = MiuixTheme.colorScheme.surfaceContainer,
+        ),
     ) {
         Row(modifier = Modifier.fillMaxWidth().height(height)) {
             // 左侧海报：3:4 竖版、满高贴边；左侧两角由 Card 统一裁剪，这里只补右侧两个内圆角，

@@ -47,7 +47,6 @@ import com.ican.tvplay.data.model.Video
 import com.ican.tvplay.ui.theme.PosterCaptionText
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
 import com.ican.tvplay.util.posterModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -97,9 +96,9 @@ fun VideoCard(
      */
     titleOverlay: Boolean = false,
 ) {
-    // 全局统一 16dp 连续曲率角（SquircleShape，与 miuix Card/弹窗同曲线风格，全 API 生效）
+    // 全局统一 16dp COUI 超椭圆圆角（Card 内部 squircleSurface，weight = Normal.Weight）
     val corner = Spacing.corner
-    val shape = SquircleShape(corner)
+    val shape = couiCardShape(corner)
     // 卡片底色：Card 背景色，兼作海报加载占位色
     val cardColor = MiuixTheme.colorScheme.surfaceContainer
     // 底部标题条：与搜索胶囊完全同源 —— 底 = surfaceContainerHigh（搜索胶囊底色），

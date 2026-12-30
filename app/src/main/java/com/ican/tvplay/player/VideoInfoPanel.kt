@@ -16,8 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import com.ican.tvplay.player.core.Players
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
 import java.util.Locale
 
 /**
@@ -84,8 +84,7 @@ fun VideoInfoPanel(
 
     Column(
         modifier = modifier
-            .clip(SquircleShape(Spacing.corner))
-            .background(Color(0xCC000000))
+            .couiCardSurface(Color(0xCC000000))
             .padding(
                 start = Spacing.cardInnerPadding,
                 end = Spacing.cardInnerPadding,

@@ -98,6 +98,8 @@ import com.ican.tvplay.R
 import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
+import com.ican.tvplay.ui.components.couiCardShape
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.components.tvCardEffect
@@ -757,8 +759,7 @@ private fun MusicSettingsSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Spacing.corner))
-                    .background(rowFill)
+                    .couiCardSurface(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Row(
@@ -793,14 +794,14 @@ private fun MusicSettingsSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Spacing.corner))
                     .tvCardEffect(
                         onClick = onCast,
-                        shape = RoundedCornerShape(Spacing.corner),
+                        shape = couiCardShape(Spacing.corner),
                         focusedScale = 1.02f,
                         glow = false,
+                        clipContent = false,
                     )
-                    .background(rowFill)
+                    .couiCardSurface(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Row(
@@ -857,8 +858,7 @@ private fun MusicTimerSheet(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(Spacing.corner))
-                    .background(rowFill)
+                    .couiCardSurface(rowFill)
                     .padding(Spacing.dialogItemPadding),
             ) {
                 Text(
@@ -1915,8 +1915,7 @@ private fun MusicTipOverlay(
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
+                .couiCardSurface(scheme.surfaceContainerHigh.copy(alpha = 0.94f))
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

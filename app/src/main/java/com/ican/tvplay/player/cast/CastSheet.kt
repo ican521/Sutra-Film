@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ican.tvplay.ui.components.AppIcons
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
 import io.github.suqi8.coui.kmp.theme.COUITheme
 
 /**
@@ -120,7 +120,7 @@ fun CastSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(rowFill, SquircleShape(Spacing.corner))
+                        .couiCardSurface(rowFill)
                         .padding(Spacing.dialogItemPadding),
                 ) {
                     CircularProgressIndicator(
@@ -169,7 +169,7 @@ fun CastSheet(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) { video?.let { CastManager.cast(it, device) { onCasted(device) } } }
-                            .background(rowFill, SquircleShape(Spacing.corner))
+                            .couiCardSurface(rowFill)
                             .padding(Spacing.dialogItemPadding),
                     ) {
                         Icon(

@@ -86,8 +86,8 @@ import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.theme.CenteredTopBarTitleStyle
 import com.ican.tvplay.ui.theme.PosterActionScrim
 import com.ican.tvplay.ui.theme.PosterBadgeScrim
+import com.ican.tvplay.ui.components.couiCardShape
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -434,7 +434,7 @@ private fun FavoriteCard(
                 // COUI 动态按压缩放统一由 tvCardEffect 提供
                 .tvCardEffect(
                     onClick = onClick,
-                    shape = SquircleShape(corner),
+                    shape = couiCardShape(corner),
                     focusedScale = 1.03f,
                     glow = false,
                     onLongClick = onLongClick,
@@ -798,12 +798,7 @@ private fun HistoryCard(
     // 进度条高度与「胶囊到进度条」的间距：4dp 条高 + 8dp 常规叠加层边距
     val progressBarHeight = 4.dp
     val corner = Spacing.corner
-    // shape / 渐变 Brush / 按压指示器 / 卡片配色 / 内边距 / 胶囊圆角 全部缓存：
-    // 滚动时卡片会反复重组，每次新建实例都会让对应修饰符节点失效重配，属于纯开销
-    // shape 用圆角矩形而不是 Squircle：Card 自身已按同一半径裁掉了海报，这层 clip 只用来
-    // 把聚焦描边裁出圆角；而 RoundedCornerShape 的 outline 走 HWUI 的 clipRRect 快路径，
-    // squircle 的自定义 Path 只能走 stencil，逐卡裁剪是滚动里的实打实开销
-    val cardShape = remember(corner) { RoundedCornerShape(corner) }
+    // Card 自身已按 COUI 超椭圆裁剪海报；tvCardEffect 不再叠加第二层圆角裁剪
     val badgeShape = remember { RoundedCornerShape(percent = 50) }
     val zeroMargin = remember { PaddingValues(0.dp) }
     // 卡片配色只能在组合里取（CardDefaults.defaultColors 是 @Composable），无法 remember
@@ -819,11 +814,11 @@ private fun HistoryCard(
                 // COUI 动态按压缩放统一由 tvCardEffect 提供
                 .tvCardEffect(
                     onClick = onClick,
-                    // shape 缓存：每次重组新建会让裁剪路径无法复用（滚动时反复构建 Squircle 路径）
-                    shape = cardShape,
+                    shape = couiCardShape(corner),
                     focusedScale = 1.03f,
                     glow = false,
                     onLongClick = onLongClick,
+                    clipContent = false,
                 ),
             cornerRadius = corner,
             insideMargin = zeroMargin,

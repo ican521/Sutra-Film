@@ -73,6 +73,8 @@ import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.CouiConfirmDialog
 import com.ican.tvplay.ui.components.SegmentedTabs
+import com.ican.tvplay.ui.components.couiCardClip
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.components.defaultPosterColumns
 import com.ican.tvplay.ui.components.defaultWideColumns
 import com.ican.tvplay.ui.coui.CouiArrowRow
@@ -100,7 +102,6 @@ import io.github.suqi8.coui.kmp.icon.basic.Close
 import io.github.suqi8.coui.kmp.icon.basic.Reset
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import androidx.tv.material3.Icon
@@ -790,9 +791,9 @@ private fun ConfigImportDialog(
                             color = MiuixTheme.colorScheme.onBackground,
                             modifier = Modifier
                                 .weight(1f)
-                                // 缩小版搜索框：按压水波纹裁成 Squircle 圆角（底色沿用默认按压反馈，不改色），
+                                // 缩小版搜索框：按压水波纹裁成 COUI 超椭圆圆角（底色沿用默认按压反馈，不改色），
                                 // 靠左右 12dp 内衬让高亮区域像一个小输入框，而不是整条方形高亮
-                                .clip(SquircleShape(Spacing.corner))
+                                .couiCardClip(Spacing.corner)
                                 .clickable { url = item }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                         )
@@ -962,11 +963,9 @@ private fun FavoriteSyncDialog(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(SquircleShape(Spacing.corner))
-                                    .background(
+                                    .couiCardSurface(
                                         // 与站源选择列表的未选中项同色（secondaryVariant：深 #434343 / 浅 #F0F0F0）
                                         MiuixTheme.colorScheme.secondaryVariant,
-                                        SquircleShape(Spacing.corner),
                                     )
                                     .clickable(
                                         interactionSource = interactionSource,

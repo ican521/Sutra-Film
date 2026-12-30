@@ -142,6 +142,8 @@ import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
+import com.ican.tvplay.ui.components.couiCardShape
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.siteShortName
 import com.ican.tvplay.ui.components.topLevelContentPadding
@@ -150,7 +152,8 @@ import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import com.ican.tvplay.ui.theme.SelectionFillAlpha
 import com.ican.tvplay.ui.theme.Spacing
-import com.ican.tvplay.ui.theme.SquircleShape
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
@@ -1647,7 +1650,6 @@ private fun QuickMenuRow(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    val shape = SquircleShape(Spacing.corner)
     // 不可点：底色压暗 + 文字转次要在弱化（与站源弹窗里锁定开关的观感一致）
     val titleColor = if (enabled) MiuixTheme.colorScheme.onSurface
     else MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.45f)
@@ -1659,15 +1661,15 @@ private fun QuickMenuRow(
             .fillMaxWidth()
             .tvCardEffect(
                 onClick = onClick,
-                shape = shape,
+                shape = couiCardShape(Spacing.corner),
                 focusedScale = 1.03f,
                 glow = false,
                 enabled = enabled,
+                clipContent = false,
             )
-            .background(
+            .couiCardSurface(
                 if (enabled) MiuixTheme.colorScheme.secondaryVariant
                 else MiuixTheme.colorScheme.secondaryVariant.copy(alpha = 0.45f),
-                shape,
             )
             .padding(Spacing.dialogItemPadding),
     ) {
@@ -1838,7 +1840,6 @@ fun SitePickerDialog(
                 ) {
                     items(sites, key = { it.key }, contentType = { "site" }) { site ->
                         val isCurrent = site.key == currentKey
-                        val shape = SquircleShape(Spacing.corner)
                         // toggleVersion 仅作重组触发key：开关切换后重读开关状态刷新图标着色
                         val searchOn = remember(site.key, toggleVersion) { isSearchable(site) }
                         val changeOn = remember(site.key, toggleVersion) { isChangeable(site) }
@@ -1848,16 +1849,16 @@ fun SitePickerDialog(
                                 .fillMaxWidth()
                                 .tvCardEffect(
                                     onClick = { onSelect(site) },
-                                    shape = shape,
+                                    shape = couiCardShape(Spacing.corner),
                                     focusedScale = 1.03f,
                                     glow = false,
+                                    clipContent = false,
                                 )
-                                .background(
+                                .couiCardSurface(
                                     // 当前项高亮用主题色 primary（与搜索页站源胶囊选中态一致，对比度高于 primaryContainer）；
                                     // 未选中项 = secondaryVariant（与导入配置弹窗取消按钮同色：深 #434343 / 浅 #F0F0F0，与弹窗底形成分层）
                                     if (isCurrent) MiuixTheme.colorScheme.primary
                                     else MiuixTheme.colorScheme.secondaryVariant,
-                                    shape,
                                 )
                                 // 项内边距：四边统一 16dp；上下项间距由 LazyColumn 的 8dp 负责
                                 .padding(Spacing.dialogItemPadding),
@@ -2269,15 +2270,17 @@ private fun DriveRowItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    top.yukonga.miuix.kmp.basic.Card(
+    Card(
         modifier = modifier
             .fillMaxWidth()
             .height(64.dp)
             .semantics(mergeDescendants = true) {}
-            .tvCardEffect(onClick = onClick, shape = SquircleShape(Spacing.corner), glow = false, clipContent = false),
+            .tvCardEffect(onClick = onClick, shape = couiCardShape(Spacing.corner), glow = false, clipContent = false),
         insideMargin = PaddingValues(0.dp),
-        colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
+        colors = CardDefaults.defaultColors(
             color = MiuixTheme.colorScheme.surfaceContainer,
+            contentColor = MiuixTheme.colorScheme.onSurface,
+            pressedColor = MiuixTheme.colorScheme.surfaceContainer,
         ),
     ) {
         Row(
