@@ -36,15 +36,17 @@ import kotlin.math.sign
 
 /**
  * 首页分类 pager 的横滑切页手势，行为与 miuix `CrossAxisInterceptor` 一致，
- * 唯一区别是：按下点落在 hero 矩形内时不拦截，让内部 COUI Banner / HeroPager 自己处理拖动。
+ * 唯一区别是：按下点落在 hero / 继续观看横滑区矩形内时不拦截，让内部组件自己处理拖动。
  */
 @Composable
 fun Modifier.heroAwareHomePagerSwipe(
     pagerState: PagerState,
     heroRect: () -> Rect?,
+    historyRect: () -> Rect? = { null },
     rootOrigin: () -> Offset,
 ): Modifier {
     val currentHeroRect by rememberUpdatedState(heroRect)
+    val currentHistoryRect by rememberUpdatedState(historyRect)
     val currentRootOrigin by rememberUpdatedState(rootOrigin)
     val layoutDirection = LocalLayoutDirection.current
     val minFlingVelocity = with(LocalDensity.current) { 400.dp.toPx() }
@@ -54,9 +56,11 @@ fun Modifier.heroAwareHomePagerSwipe(
             var motionJob: Job? = null
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val rect = currentHeroRect()
-                if (rect != null && rect.contains(down.position + currentRootOrigin())) {
-                    // hero 内：不消费，交给内部轮播
+                val point = down.position + currentRootOrigin()
+                val hero = currentHeroRect()
+                val history = currentHistoryRect()
+                if ((hero != null && hero.contains(point)) || (history != null && history.contains(point))) {
+                    // hero / 继续观看横滑区内：不消费，交给内部组件
                     return@awaitEachGesture
                 }
 

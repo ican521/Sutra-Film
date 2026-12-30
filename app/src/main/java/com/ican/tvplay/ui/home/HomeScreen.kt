@@ -1,5 +1,6 @@
 package com.ican.tvplay.ui.home
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -124,6 +125,7 @@ import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.data.remote.DoubanFeedSource
 import com.ican.tvplay.data.remote.TvBoxSite
 import com.ican.tvplay.data.remote.VodStyle
+import com.ican.tvplay.player.core.Players
 import com.ican.tvplay.ui.HomeViewModel
 import com.ican.tvplay.ui.appViewModel
 import com.ican.tvplay.ui.components.AppIcons
@@ -234,6 +236,9 @@ fun HomeScreen(
     onSearchClick: () -> Unit,
     onHistoryClick: () -> Unit,
     onUrlPlayClick: () -> Unit,
+    /** 首页「继续观看」卡片点击：走跟历史页一致的续播准备流程后进入播放器 */
+    onHistoryPlay: (videoId: String, episodeIndex: Int, flag: String, preInit: Boolean) -> Unit =
+        { _, _, _, _ -> },
     /** 榜单条目点击：把片名交给跨站源搜索页（榜单是豆瓣元数据，片源要现搜） */
     onRankTitleClick: (String) -> Unit = {},
     /** 历史按钮是否显示在首页顶栏：「历史按钮移到底栏」开启时为 false，搜索胶囊自动向右拓宽 */
@@ -248,6 +253,8 @@ fun HomeScreen(
     LaunchedEffect(collectionPrefetch) {
         collectionPrefetch.favorites.first()
     }
+    val histories by collectionPrefetch.histories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val continueHistories = remember(histories) { continuingHistory(histories) }
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -568,6 +575,8 @@ fun HomeScreen(
     // hero 大卡在窗口里的矩形（由卡片布局后上报），给分类 pager 的横滑拦截判断按下点。
     // 没上报（还没布局 / 当前分类没有 hero）时按不在 hero 内处理，切 Tab 完全不受影响。
     var heroWindowRect by remember { mutableStateOf<Rect?>(null) }
+    // 继续观看横滑条的窗口矩形：分类 pager 横滑同样要让给卡片条
+    var historyWindowRect by remember { mutableStateOf<Rect?>(null) }
     // 本节点在窗口里的原点：指针事件坐标是节点本地坐标，换算成窗口坐标才能和 hero 矩形比较
     var selfOrigin by remember { mutableStateOf(Offset.Zero) }
 
@@ -607,6 +616,7 @@ fun HomeScreen(
                 .heroAwareHomePagerSwipe(
                     pagerState = pagerState,
                     heroRect = { heroWindowRect },
+                    historyRect = { historyWindowRect },
                     rootOrigin = { selfOrigin },
                 ),
             beyondViewportPageCount = 0,
@@ -1119,6 +1129,44 @@ fun HomeScreen(
                                     // 上报卡片窗口矩形：分类 pager 横滑据此判断是否让给 hero 内部轮播
                                     onBoundsChanged = { heroWindowRect = it },
                                 )
+                            }
+                            // 继续观看（历史播放）横向卡片条：位于 hero 下方、豆瓣榜单上方；
+                            // 没有可续播记录时整块不渲染
+                            if (continueHistories.isNotEmpty()) {
+                                item(
+                                    key = "home_continue",
+                                    contentType = "continue",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                ) {
+                                    HomeContinueSection(
+                                        items = continueHistories,
+                                        onItemClick = { history ->
+                                            scope.launch {
+                                                val prepared = collectionPrefetch.prepareHistoryPlay(history)
+                                                if (prepared == null) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "视频加载失败，站源可能已失效",
+                                                        Toast.LENGTH_SHORT,
+                                                    ).show()
+                                                } else {
+                                                    Players.cacheVideo(
+                                                        prepared.video,
+                                                        prepared.siteKey,
+                                                        prepared.site,
+                                                        prepared.jarSpec,
+                                                    )
+                                                    onHistoryPlay(prepared.video.id, 0, prepared.firstFlag, false)
+                                                }
+                                            }
+                                        },
+                                        onMoreClick = onHistoryClick,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .fullBleedPageHorizontal(),
+                                        onBoundsChanged = { historyWindowRect = it },
+                                    )
+                                }
                             }
                         }
                         // 内置「首页」插入豆瓣三榜（剧集/电影/动漫）：整块占满一行，目录页与站源分类不显示。
@@ -2340,7 +2388,7 @@ private fun BreathingDots(modifier: Modifier = Modifier) {
  * [onMoreClick] 非空时在右侧显示「更多 ›」（仅「豆瓣（内置）」站源下提供）。
  */
 @Composable
-private fun DoubanShelfHeader(title: String, onMoreClick: (() -> Unit)? = null) {
+internal fun DoubanShelfHeader(title: String, onMoreClick: (() -> Unit)? = null) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,12 +27,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
@@ -55,6 +57,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,8 +67,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
-import coil3.compose.AsyncImagePainter
-import coil3.compose.rememberAsyncImagePainter
 import com.ican.tvplay.data.remote.HeroItem
 import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.ui.components.PosterImage
@@ -201,145 +202,198 @@ private fun HeroBanner(
     }
     val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
     val multiple = items.size > 1
-    // 图片 painter 提前按条目创建并缓存在 Banner 外层：首尾无限循环瞬移到真实页时，
-    // 新页面直接复用已加载的 painter，不会重建 AsyncImage 闪空帧，也不会顿一下
     val context = LocalContext.current
-    val painters = items.map { item ->
-        key(item.id) {
-            val backdropModel = remember(context, item.backdrop) {
-                item.backdrop.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
-            }
-            val posterModel = remember(context, item.poster) {
-                item.poster.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
-            }
-            val backdropPainter = rememberAsyncImagePainter(model = backdropModel)
-            val posterPainter = rememberAsyncImagePainter(model = posterModel)
-            HeroImagePainters(
-                backdrop = if (backdropModel != null) backdropPainter else null,
-                poster = if (posterModel != null) posterPainter else null,
-            )
-        }
+    val retainedUrls = remember(items) {
+        items.flatMap { listOf(it.backdrop, it.poster) }.filter { it.isNotBlank() }.toSet()
     }
-    Banner(
-        pageCount = items.size,
-        modifier = modifier,
-        type = BannerType.Pager,
-        autoLoop = multiple,
-        infiniteLoop = multiple,
-        showIndicator = multiple,
-        loopDurationMillis = HERO_INTERVAL_MS.toLong(),
-        cornerRadius = Spacing.corner,
-        pageMargin = 8.dp,
-        startItemWidth = 16.dp,
-        endItemWidth = 16.dp,
-        scalePages = true,
-    ) { index ->
-        val item = items[index.coerceIn(0, items.lastIndex)]
-        val imagePainters = painters[index.coerceIn(0, painters.lastIndex)]
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                ) { onItemClick(item.title) },
-        ) {
-            HeroBannerBackdrop(
-                painter = imagePainters,
-                contentDescription = item.title,
-                modifier = Modifier.fillMaxSize(),
-            )
+    LaunchedEffect(retainedUrls) { HeroImageCache.retain(retainedUrls) }
+    BoxWithConstraints(modifier = modifier) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
+        val heightPx = with(density) { maxHeight.roundToPx().coerceAtLeast(1) }
+        // 进程级缓存 + 按卡片实际像素尺寸预加载：所有页的图都在这里统一加载，
+        // Banner 首尾瞬移或切页回来时直接同步拿已解码位图，不再重建 AsyncImage 等加载
+        val primaryStates = items.map { item ->
+            key(item.id) {
+                val primaryUrl = item.backdrop.takeIf { it.isNotBlank() }
+                    ?: item.poster.takeIf { it.isNotBlank() }
+                val state by produceState<HeroBitmapState>(
+                    initialValue = primaryUrl?.let { url ->
+                        HeroImageCache.peek(url)?.let { HeroBitmapState.Ready(it) } ?: HeroBitmapState.Loading
+                    } ?: HeroBitmapState.Failed,
+                    primaryUrl, widthPx, heightPx,
+                ) {
+                    value = if (primaryUrl == null) {
+                        HeroBitmapState.Failed
+                    } else {
+                        val bitmap = HeroImageCache.load(context, primaryUrl, widthPx, heightPx)
+                        if (bitmap != null) HeroBitmapState.Ready(bitmap) else HeroBitmapState.Failed
+                    }
+                }
+                state
+            }
+        }
 
-            // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
+        Banner(
+            pageCount = items.size,
+            modifier = Modifier.fillMaxSize(),
+            type = BannerType.Pager,
+            autoLoop = multiple,
+            infiniteLoop = multiple,
+            showIndicator = multiple,
+            loopDurationMillis = HERO_INTERVAL_MS.toLong(),
+            cornerRadius = Spacing.corner,
+            pageMargin = 8.dp,
+            startItemWidth = 16.dp,
+            endItemWidth = 16.dp,
+            scalePages = true,
+        ) { index ->
+            val item = items[index.coerceIn(0, items.lastIndex)]
+            val primaryState = primaryStates[index.coerceIn(0, primaryStates.lastIndex)]
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            0.00f to Color.Transparent,
-                            0.30f to Color.Transparent,
-                            0.64f to Color.Black.copy(alpha = 0.45f),
-                            1.00f to Color.Black.copy(alpha = 0.88f),
-                        ),
-                    ),
-            )
-
-            // 文案：手机左右/底 14dp，平板 22/18dp；底距保持 16dp，正好让开 Banner 底部指示器
-            Column(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(
-                        start = Spacing.pageHorizontal,
-                        end = Spacing.pageHorizontal,
-                        bottom = Spacing.pageHorizontal,
-                    ),
+                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) { onItemClick(item.title) },
             ) {
-                Text(
-                    text = item.title,
-                    fontSize = if (wide) 22.sp else 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                HeroBannerBackdrop(
+                    primaryState = primaryState,
+                    primaryIsBackdrop = item.backdrop.isNotBlank(),
+                    posterUrl = item.poster.takeIf { it.isNotBlank() },
+                    widthPx = widthPx,
+                    heightPx = heightPx,
+                    contentDescription = item.title,
+                    modifier = Modifier.fillMaxSize(),
                 )
-                if (item.subtitle.isNotBlank()) {
+
+                // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.00f to Color.Transparent,
+                                0.30f to Color.Transparent,
+                                0.64f to Color.Black.copy(alpha = 0.45f),
+                                1.00f to Color.Black.copy(alpha = 0.88f),
+                            ),
+                        ),
+                )
+
+                // 文案：手机左右/底 14dp，平板 22/18dp；底距保持 16dp，正好让开 Banner 底部指示器
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(
+                            start = Spacing.pageHorizontal,
+                            end = Spacing.pageHorizontal,
+                            bottom = Spacing.pageHorizontal,
+                        ),
+                ) {
                     Text(
-                        text = item.subtitle,
-                        modifier = Modifier.padding(top = 4.dp),
-                        fontSize = if (wide) 13.sp else 12.sp,
-                        color = Color.White.copy(alpha = 0.8f),
+                        text = item.title,
+                        fontSize = if (wide) 22.sp else 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    if (item.subtitle.isNotBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            modifier = Modifier.padding(top = 4.dp),
+                            fontSize = if (wide) 13.sp else 12.sp,
+                            color = Color.White.copy(alpha = 0.8f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private class HeroImagePainters(
-    val backdrop: AsyncImagePainter?,
-    val poster: AsyncImagePainter?,
-)
+private sealed interface HeroBitmapState {
+    data object Loading : HeroBitmapState
+    data class Ready(val bitmap: ImageBitmap) : HeroBitmapState
+    data object Failed : HeroBitmapState
+}
 
 @Composable
-private fun HeroBannerBackdrop(
-    painter: HeroImagePainters,
+private fun HeroAmbientImage(
+    bitmap: ImageBitmap,
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    val backdrop = painter.backdrop
-    if (backdrop != null) {
-        val state by backdrop.state.collectAsState()
-        if (state !is AsyncImagePainter.State.Error) {
-            Image(
-                painter = backdrop,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = modifier,
-            )
-            return
+    Image(
+        bitmap = bitmap,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        alignment = BiasAlignment(0.5f, -0.4f),
+        colorFilter = ColorFilter.colorMatrix(HeroAmbientSaturation),
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = HERO_AMBIENT_SCALE
+                scaleY = HERO_AMBIENT_SCALE
+            }
+            .blur(HeroAmbientBlur),
+    )
+}
+
+@Composable
+private fun HeroBannerBackdrop(
+    primaryState: HeroBitmapState,
+    primaryIsBackdrop: Boolean,
+    posterUrl: String?,
+    widthPx: Int,
+    heightPx: Int,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    when (val state = primaryState) {
+        is HeroBitmapState.Ready -> {
+            if (primaryIsBackdrop) {
+                Image(
+                    bitmap = state.bitmap,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = modifier,
+                )
+            } else {
+                HeroAmbientImage(
+                    bitmap = state.bitmap,
+                    contentDescription = contentDescription,
+                    modifier = modifier,
+                )
+            }
         }
-    }
-    val poster = painter.poster
-    if (poster != null) {
-        val state by poster.state.collectAsState()
-        if (state !is AsyncImagePainter.State.Error) {
-            Image(
-                painter = poster,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                alignment = BiasAlignment(0.5f, -0.4f),
-                colorFilter = ColorFilter.colorMatrix(HeroAmbientSaturation),
-                modifier = modifier
-                    .graphicsLayer {
-                        scaleX = HERO_AMBIENT_SCALE
-                        scaleY = HERO_AMBIENT_SCALE
-                    }
-                    .blur(HeroAmbientBlur),
-            )
+        is HeroBitmapState.Failed -> {
+            if (primaryIsBackdrop && posterUrl != null) {
+                val context = LocalContext.current
+                val initial = remember(posterUrl) {
+                    HeroImageCache.peek(posterUrl)?.let { HeroBitmapState.Ready(it) } ?: HeroBitmapState.Loading
+                }
+                val fallback by produceState<HeroBitmapState>(
+                    initialValue = initial,
+                    posterUrl, widthPx, heightPx,
+                ) {
+                    val bitmap = HeroImageCache.load(context, posterUrl, widthPx, heightPx)
+                    value = if (bitmap != null) HeroBitmapState.Ready(bitmap) else HeroBitmapState.Failed
+                }
+                (fallback as? HeroBitmapState.Ready)?.let { ready ->
+                    HeroAmbientImage(
+                        bitmap = ready.bitmap,
+                        contentDescription = contentDescription,
+                        modifier = modifier,
+                    )
+                }
+            }
         }
+        else -> Unit
     }
 }
 

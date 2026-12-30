@@ -397,6 +397,11 @@ fun AppRoot() {
                                 // 不再绕到跨站源搜索页
                                 onRankTitleClick = { title -> openDoubanTitle(title) },
                                 onHistoryClick = { navigator.push(Route.History) },
+                                onHistoryPlay = { videoId, episodeIndex, flag, preInit ->
+                                    if (guardConfig()) {
+                                        openPlayer(videoId, episodeIndex, flag, preInit)
+                                    }
+                                },
                                 onUrlPlayClick = { showUrlDialog = true },
                                 // 「历史按钮移到底栏」或「合并收藏与历史」开启时首页顶部历史圆钮不渲染，
                                 // 搜索胶囊自动拓宽（两个开关互斥，任一开着历史都已不在这里）
