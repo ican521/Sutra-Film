@@ -115,7 +115,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Slider
+import io.github.suqi8.coui.kmp.basic.Slider
+import io.github.suqi8.coui.kmp.basic.SliderDefaults
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -777,11 +779,12 @@ private fun MusicSettingsSheet(
                 }
                 Slider(
                     value = lyricScale,
-                    onValueChange = { raw ->
-                        onLyricScaleChange((raw * 10f).roundToInt() / 10f)
-                    },
+                    onValueChange = onLyricScaleChange,
                     valueRange = 0.7f..1.8f,
-                    steps = 10,
+                    steps = 0,
+                    showKeyPoints = false,
+                    hapticEffect = SliderDefaults.SliderHapticEffect.None,
+                    material = LocalCOUIMaterialEffectEnabled.current,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
