@@ -67,6 +67,8 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
+import io.github.suqi8.coui.kmp.basic.Banner
+import io.github.suqi8.coui.kmp.basic.BannerType
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
@@ -161,7 +163,9 @@ fun HomeHeroCarousel(
             }
         }
     } else {
-        HeroPager(
+        // 竖屏（手机竖屏 / 平板竖屏）走 COUI 原生 Banner：中间大卡 + 两侧缩小露出；
+        // 横屏带右侧榜单时仍保留原单卡 HeroPager。
+        HeroBanner(
             items = items,
             onItemClick = onItemClick,
             modifier = modifier
@@ -169,6 +173,102 @@ fun HomeHeroCarousel(
                 .then(if (phone) Modifier.aspectRatio(16f / 9f) else Modifier.height(HeroTabletHeight))
                 .onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) },
         )
+    }
+}
+
+/**
+ * 竖屏 hero：COUI 原生 `Banner` 的 Pager 形态，`scalePages` 让当前页居中为 1.0，
+ * 左右相邻页缩到 0.85 并在两侧露出；圆角、指示器、自动轮播与触摸暂停都直接走 COUI 实现。
+ */
+@Composable
+private fun HeroBanner(
+    items: List<HeroItem>,
+    onItemClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) {
+        // 空海报占位：只有底色，不画任何文字/指示器（数据没到或没网时保持位置不跳）
+        Box(
+            modifier = modifier
+                .couiCardSurface(MiuixTheme.colorScheme.surfaceContainerHigh),
+        )
+        return
+    }
+    val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
+    val multiple = items.size > 1
+    Banner(
+        pageCount = items.size,
+        modifier = modifier,
+        type = BannerType.Pager,
+        autoLoop = multiple,
+        infiniteLoop = multiple,
+        showIndicator = multiple,
+        loopDurationMillis = HERO_INTERVAL_MS.toLong(),
+        cornerRadius = Spacing.corner,
+        pageMargin = 8.dp,
+        startItemWidth = 8.dp,
+        endItemWidth = 8.dp,
+        scalePages = true,
+    ) { index ->
+        val item = items[index.coerceIn(0, items.lastIndex)]
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onItemClick(item.title) },
+        ) {
+            HeroBackdrop(
+                item = item,
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.00f to Color.Transparent,
+                            0.30f to Color.Transparent,
+                            0.64f to Color.Black.copy(alpha = 0.45f),
+                            1.00f to Color.Black.copy(alpha = 0.88f),
+                        ),
+                    ),
+            )
+
+            // 文案：手机左右/底 14dp，平板 22/18dp；底距保持 16dp，正好让开 Banner 底部指示器
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(
+                        start = Spacing.pageHorizontal,
+                        end = Spacing.pageHorizontal,
+                        bottom = Spacing.pageHorizontal,
+                    ),
+            ) {
+                Text(
+                    text = item.title,
+                    fontSize = if (wide) 22.sp else 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.subtitle.isNotBlank()) {
+                    Text(
+                        text = item.subtitle,
+                        modifier = Modifier.padding(top = 4.dp),
+                        fontSize = if (wide) 13.sp else 12.sp,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 
