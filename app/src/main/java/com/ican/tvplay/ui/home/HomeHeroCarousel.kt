@@ -64,6 +64,7 @@ import coil3.compose.AsyncImage
 import com.ican.tvplay.data.remote.HeroItem
 import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.ui.components.PosterImage
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.util.posterModel
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -177,11 +178,9 @@ private fun HeroPager(
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainerHigh),
+            .couiCardSurface(MiuixTheme.colorScheme.surfaceContainerHigh),
     ) {
         // 空海报占位：只有底色，不画任何文字/进度条（数据没到或没网时保持位置不跳）
         if (items.isEmpty()) return@Box
@@ -460,13 +459,11 @@ private fun HeroSideBoard(
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val shape = RoundedCornerShape(Spacing.corner)
     // 侧栏底色与设置页卡片/行同色（miuix Card = surfaceContainer），16dp 圆角，不描边不加阴影
     val leaderColor = onSurface.copy(alpha = 0.08f)
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer),
+            .couiCardSurface(MiuixTheme.colorScheme.surfaceContainer),
     ) {
         Column(
             modifier = Modifier
@@ -579,11 +576,9 @@ private fun HeroSideBoard(
  */
 @Composable
 private fun HeroSideBoardPlaceholder(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
-            .clip(shape)
-            .background(MiuixTheme.colorScheme.surfaceContainer),
+            .couiCardSurface(MiuixTheme.colorScheme.surfaceContainer),
     ) {
         Column(
             modifier = Modifier

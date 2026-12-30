@@ -38,6 +38,7 @@ import androidx.tv.material3.Text
 import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.data.remote.RankItem
 import com.ican.tvplay.ui.components.PosterImage
+import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.theme.Spacing
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -95,12 +96,10 @@ private const val RANK_ROWS = 5
 @Composable
 private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
-    val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(cardFill),
+            .couiCardSurface(cardFill),
     ) {
         Column(
             modifier = Modifier
@@ -136,12 +135,10 @@ private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
 @Composable
 private fun TabletRankPlaceholder(slots: Int, modifier: Modifier = Modifier) {
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
-    val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(cardFill)
+            .couiCardSurface(cardFill)
             .padding(Spacing.pageHorizontal),
     ) {
         Row(
@@ -197,13 +194,11 @@ private fun PhoneRankCard(
     val hairline = onSurface.copy(alpha = 0.08f)
     // 手机榜单：底色与设置页卡片/行同色（miuix Card = surfaceContainer，浅色白、深色 #242424），16dp 圆角，不描边
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
-    val shape = RoundedCornerShape(Spacing.corner)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(cardFill),
+            .couiCardSurface(cardFill),
     ) {
         Column(
             modifier = Modifier
@@ -328,12 +323,10 @@ private fun TabletRankColumns(
     // 平板榜单整体包一块方框（剧集榜/电影榜，无侧栏时连动漫榜一起包进来）：
     // 底色与设置页卡片/行同色（surfaceContainer），16dp 圆角，不描边
     val cardFill = MiuixTheme.colorScheme.surfaceContainer
-    val shape = RoundedCornerShape(Spacing.corner)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
-            .background(cardFill)
+            .couiCardSurface(cardFill)
             .padding(Spacing.pageHorizontal),
     ) {
         Row(

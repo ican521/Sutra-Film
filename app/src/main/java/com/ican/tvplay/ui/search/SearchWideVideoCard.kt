@@ -53,20 +53,22 @@ fun SearchWideVideoCard(
                 onClick = onClick,
                 shape = SquircleShape(corner),
                 glow = false,
+                clipContent = false,
             ),
         cornerRadius = corner,
         insideMargin = PaddingValues(0.dp),
         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer),
     ) {
         Row(modifier = Modifier.fillMaxWidth().height(height)) {
-            // 左侧海报：3:4 竖版、满高贴边，四角（含右侧两角）与卡片同圆角
+            // 左侧海报：3:4 竖版、满高贴边；左侧两角由 Card 统一裁剪，这里只补右侧两个内圆角，
+            // 避免和外层 Card 重复裁剪同一圆角区域
             PosterImage(
                 title = video.title,
                 cover = video.cover,
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(height * 3f / 4f)
-                    .clip(RoundedCornerShape(corner))
+                    .clip(RoundedCornerShape(topStart = 0.dp, topEnd = corner, bottomEnd = corner, bottomStart = 0.dp))
                     .background(MiuixTheme.colorScheme.surfaceContainerHigh),
             )
 

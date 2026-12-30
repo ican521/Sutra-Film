@@ -2274,7 +2274,7 @@ private fun DriveRowItem(
             .fillMaxWidth()
             .height(64.dp)
             .semantics(mergeDescendants = true) {}
-            .tvCardEffect(onClick = onClick, shape = SquircleShape(Spacing.corner), glow = false),
+            .tvCardEffect(onClick = onClick, shape = SquircleShape(Spacing.corner), glow = false, clipContent = false),
         insideMargin = PaddingValues(0.dp),
         colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
             color = MiuixTheme.colorScheme.surfaceContainer,

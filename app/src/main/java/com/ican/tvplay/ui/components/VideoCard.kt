@@ -51,14 +51,14 @@ import com.ican.tvplay.ui.theme.SquircleShape
 import com.ican.tvplay.util.posterModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
+import io.github.suqi8.coui.kmp.basic.Card
+import io.github.suqi8.coui.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 首页 / 搜索 / 收藏复用的视频卡片（海报 + 角标 + 标题）。
  *
- * 容器为 miuix `Card`（insideMargin=0，16dp 统一圆角：squircleSurface 曲线裁剪，
+ * 容器为 COUI `Card`（insideMargin=0，16dp 超椭圆圆角：squircleSurface 曲线裁剪，
  * 底色由 Card colors 提供，兼作海报加载占位色）。
  * **实测结论（2026-12-16）**：不要试图用 `Box + clip(SquircleShape)` 替换 Card 的圆角——
  * 自定义路径裁剪（`Outline.Generic`）在 HWUI 上没有快速抗锯齿路径，逐卡逐帧比
@@ -134,7 +134,11 @@ fun VideoCard(
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
-            colors = CardDefaults.defaultColors(color = cardColor),
+            colors = CardDefaults.defaultColors(
+                color = cardColor,
+                contentColor = MiuixTheme.colorScheme.onSurface,
+                pressedColor = cardColor,
+            ),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 // 海报区：占满「整卡高度 - 标题行」，卡片仍是 7:10 整体比例

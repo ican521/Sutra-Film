@@ -438,6 +438,7 @@ private fun FavoriteCard(
                     focusedScale = 1.03f,
                     glow = false,
                     onLongClick = onLongClick,
+                    clipContent = false,
                 ),
             cornerRadius = corner,
             insideMargin = PaddingValues(0.dp),
