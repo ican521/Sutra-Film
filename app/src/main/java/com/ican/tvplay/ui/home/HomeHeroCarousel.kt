@@ -2,6 +2,7 @@ package com.ican.tvplay.ui.home
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -25,7 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
 import com.ican.tvplay.data.remote.HeroItem
 import com.ican.tvplay.data.remote.RankBoard
 import com.ican.tvplay.ui.components.PosterImage
@@ -196,6 +201,25 @@ private fun HeroBanner(
     }
     val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
     val multiple = items.size > 1
+    // 图片 painter 提前按条目创建并缓存在 Banner 外层：首尾无限循环瞬移到真实页时，
+    // 新页面直接复用已加载的 painter，不会重建 AsyncImage 闪空帧，也不会顿一下
+    val context = LocalContext.current
+    val painters = items.map { item ->
+        key(item.id) {
+            val backdropModel = remember(context, item.backdrop) {
+                item.backdrop.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
+            }
+            val posterModel = remember(context, item.poster) {
+                item.poster.takeIf { it.isNotEmpty() }?.let { posterModel(context, it) }
+            }
+            val backdropPainter = rememberAsyncImagePainter(model = backdropModel)
+            val posterPainter = rememberAsyncImagePainter(model = posterModel)
+            HeroImagePainters(
+                backdrop = if (backdropModel != null) backdropPainter else null,
+                poster = if (posterModel != null) posterPainter else null,
+            )
+        }
+    }
     Banner(
         pageCount = items.size,
         modifier = modifier,
@@ -211,6 +235,7 @@ private fun HeroBanner(
         scalePages = true,
     ) { index ->
         val item = items[index.coerceIn(0, items.lastIndex)]
+        val imagePainters = painters[index.coerceIn(0, painters.lastIndex)]
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -220,8 +245,9 @@ private fun HeroBanner(
                     indication = null,
                 ) { onItemClick(item.title) },
         ) {
-            HeroBackdrop(
-                item = item,
+            HeroBannerBackdrop(
+                painter = imagePainters,
+                contentDescription = item.title,
                 modifier = Modifier.fillMaxSize(),
             )
 
@@ -268,6 +294,51 @@ private fun HeroBanner(
                     )
                 }
             }
+        }
+    }
+}
+
+private class HeroImagePainters(
+    val backdrop: AsyncImagePainter?,
+    val poster: AsyncImagePainter?,
+)
+
+@Composable
+private fun HeroBannerBackdrop(
+    painter: HeroImagePainters,
+    contentDescription: String,
+    modifier: Modifier = Modifier,
+) {
+    val backdrop = painter.backdrop
+    if (backdrop != null) {
+        val state by backdrop.state.collectAsState()
+        if (state !is AsyncImagePainter.State.Error) {
+            Image(
+                painter = backdrop,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = modifier,
+            )
+            return
+        }
+    }
+    val poster = painter.poster
+    if (poster != null) {
+        val state by poster.state.collectAsState()
+        if (state !is AsyncImagePainter.State.Error) {
+            Image(
+                painter = poster,
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment(0.5f, -0.4f),
+                colorFilter = ColorFilter.colorMatrix(HeroAmbientSaturation),
+                modifier = modifier
+                    .graphicsLayer {
+                        scaleX = HERO_AMBIENT_SCALE
+                        scaleY = HERO_AMBIENT_SCALE
+                    }
+                    .blur(HeroAmbientBlur),
+            )
         }
     }
 }
