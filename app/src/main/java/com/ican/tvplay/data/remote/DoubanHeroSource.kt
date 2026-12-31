@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -68,6 +70,21 @@ private data class HeroRating(val value: Double = 0.0)
 
 @Serializable
 private data class HeroPhotosResp(val photos: List<HeroPhoto> = emptyList())
+
+@Serializable
+private data class StillSearchResp(val items: List<StillSearchRow> = emptyList())
+
+@Serializable
+private data class StillSearchRow(
+    val target: StillSearchTarget? = null,
+    @SerialName("target_type") val targetType: String = "",
+)
+
+@Serializable
+private data class StillSearchTarget(
+    val id: String = "",
+    val title: String = "",
+)
 
 @Serializable
 private data class HeroPhoto(val image: HeroPhotoImage? = null)
@@ -148,6 +165,14 @@ object DoubanHeroSource {
     /** 单条电影横图地址缓存（含「确实没有」这个结论，避免每次刷新都重打一次 photos） */
     private val backdropCache = ConcurrentHashMap<String, Pair<Long, String>>()
 
+    /** 按片名查到的横版剧照（「继续观看」封面用）：缓存含空结果，避免重复搜 */
+    private val titleBackdropCache = ConcurrentHashMap<String, Pair<Long, String>>()
+
+    /** 豆瓣对并发敏感：继续观看多张卡片同时补横图时串行查，命中缓存后即时返回 */
+    private val titleBackdropMutex = Mutex()
+
+    private const val EMPTY_TTL_MS = 10 * 60_000L
+
     /**
      * 取 hero 列表；[force] = true 时忽略列表缓存（下拉刷新用）。
      * 一条都拿不到返回 null。
@@ -165,7 +190,7 @@ object DoubanHeroSource {
                 // 只有电影那两条要补横图：movie_latest 的条目不携带 photos（照熊猫 enrichHeroBackdrops）
                 val filledMovies = movieItems.map { item ->
                     if (item.backdrop.isNotEmpty()) item
-                    else item.copy(backdrop = backdropOf(item.id))
+                    else item.copy(backdrop = backdropOf("movie", item.id))
                 }
                 tvItems + filledMovies
             }
@@ -187,17 +212,67 @@ object DoubanHeroSource {
         return request(url).let { json.decodeFromString<HeroRecommendResp>(it).items }
     }
 
+    /**
+     * 按片名取横版剧照（对齐熊猫 `detail()` 的 `landscapePhoto`）：
+     * 先查豆瓣搜索拿到 subject id / kind，再拉该条目 photos 选最优 16:9 横图。
+     * 找不到、网络失败、非横图都返回空串；调用方回退海报封面。
+     */
+    suspend fun backdropForTitle(title: String): String {
+        val key = title.trim()
+        if (key.isEmpty()) return ""
+        // hero 缓存里已有同名条目时直接复用（零网络）
+        cache?.second?.firstOrNull { it.title == key && it.backdrop.isNotEmpty() }?.let { return it.backdrop }
+        titleBackdropCache[key]?.let { (at, url) ->
+            val ttl = if (url.isEmpty()) EMPTY_TTL_MS else PHOTO_TTL_MS
+            if (System.currentTimeMillis() - at < ttl) return url
+        }
+        return withContext(Dispatchers.IO) {
+            titleBackdropMutex.withLock {
+                titleBackdropCache[key]?.let { (at, url) ->
+                    val ttl = if (url.isEmpty()) EMPTY_TTL_MS else PHOTO_TTL_MS
+                    if (System.currentTimeMillis() - at < ttl) return@withLock url
+                }
+                val url = runCatching {
+                    val subject = searchSubject(key) ?: return@runCatching ""
+                    backdropOf(subject.second, subject.first)
+                }.onFailure { Log.e(TAG, "title backdrop $key fail", it) }.getOrDefault("")
+                titleBackdropCache[key] = System.currentTimeMillis() to url
+                url
+            }
+        }
+    }
+
+    /** 按片名轻量搜索 subject（只取搜索接口本身，不补详情）；返回 (id, kind) */
+    private suspend fun searchSubject(title: String): Pair<String, String>? {
+        val query = URLEncoder.encode(title, Charsets.UTF_8.name()).replace("+", "%20")
+        val body = request("$BASE/search/movie?q=$query&start=0&count=3")
+        val rows = json.decodeFromString<StillSearchResp>(body).items.mapNotNull { row ->
+            val target = row.target ?: return@mapNotNull null
+            val id = target.id.trim()
+            val name = target.title.trim()
+            if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
+            val kind = row.targetType.ifBlank { "movie" }.let { if (it == "tv") "tv" else "movie" }
+            Triple(name, id, kind)
+        }
+        val pick = rows.firstOrNull { it.first.equals(title, ignoreCase = true) }
+            ?: rows.firstOrNull()
+            ?: return null
+        return pick.second to pick.third
+    }
+
     /** 某条目的横图地址；拿不到返回空串（并缓存这个结论） */
-    private suspend fun backdropOf(id: String): String {
-        backdropCache[id]?.let { (at, url) ->
-            if (System.currentTimeMillis() - at < PHOTO_TTL_MS) return url
+    private suspend fun backdropOf(kind: String, id: String): String {
+        val cacheKey = "$kind:$id"
+        backdropCache[cacheKey]?.let { (at, url) ->
+            val ttl = if (url.isEmpty()) EMPTY_TTL_MS else PHOTO_TTL_MS
+            if (System.currentTimeMillis() - at < ttl) return url
         }
         val url = runCatching {
-            val body = request("$BASE/movie/$id/photos?count=$PHOTO_COUNT")
+            val body = request("$BASE/$kind/$id/photos?count=$PHOTO_COUNT")
             val photos = json.decodeFromString<HeroPhotosResp>(body).photos
             landscapePoster(photos)
-        }.onFailure { Log.e(TAG, "photos $id fail", it) }.getOrDefault("")
-        backdropCache[id] = System.currentTimeMillis() to url
+        }.onFailure { Log.e(TAG, "photos $kind/$id fail", it) }.getOrDefault("")
+        backdropCache[cacheKey] = System.currentTimeMillis() to url
         return url
     }
 

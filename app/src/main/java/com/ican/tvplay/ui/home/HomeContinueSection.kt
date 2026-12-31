@@ -15,7 +15,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -27,6 +31,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.data.EpisodeNumber
 import com.ican.tvplay.data.local.HistoryEntity
+import com.ican.tvplay.data.remote.DoubanHeroSource
+import com.ican.tvplay.data.remote.DoubanRoutePlay
 import com.ican.tvplay.ui.components.PosterCaption
 import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.components.couiCardShape
@@ -121,6 +127,17 @@ private fun ContinueCard(
     } else {
         0f
     }
+    // 豆瓣条目优先换横版剧照（对齐熊猫 wideImage = backdrop ?? poster）；
+    // 普通采集站没有横图数据，仍用历史封面兜底
+    val doubanTitle = remember(history.videoId) { DoubanRoutePlay.titleOf(history.videoId) }
+    var still by remember(history.videoId) { mutableStateOf("") }
+    LaunchedEffect(history.videoId, doubanTitle) {
+        if (doubanTitle.isNotEmpty()) {
+            val fetched = DoubanHeroSource.backdropForTitle(doubanTitle)
+            if (fetched.isNotEmpty()) still = fetched
+        }
+    }
+    val cover = still.ifBlank { history.cover }
 
     Column(modifier = Modifier.width(width)) {
         Card(
@@ -141,7 +158,7 @@ private fun ContinueCard(
             Box(modifier = Modifier.fillMaxSize()) {
                 PosterImage(
                     title = history.title,
-                    cover = history.cover,
+                    cover = cover,
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (history.durationMs > 0) {
