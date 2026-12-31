@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,8 +47,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,6 +93,7 @@ private val SearchOuterButtonToNormalSpring = spring<Float>(
     visibilityThreshold = 0.001f,
 )
 private const val SearchOuterButtonInitScale = 0.5f
+private const val SearchOuterButtonExitEndScale = 0.5f
 private val SearchOuterButtonEnterOffset = 24.dp
 
 /**
@@ -118,11 +123,16 @@ fun SearchHomeScreen(
     var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
-    // COUI SearchBar 外置按钮动画：搜索栏开始收缩的同时，右侧按钮从右侧滑入并从 0.5 倍放大出现
+    // COUI SearchBar 外置按钮动画：搜索栏开始收缩的同时，右侧按钮从右侧滑入并从 0.5 倍放大出现；
+    // 搜索栏由短变长时反向朝右缩小滑出
     val switchSlot = remember { Animatable(if (startEditing) 0f else 1f) }
     val switchScale = remember { Animatable(1f) }
-    var switchVisible by remember { mutableStateOf(!startEditing) }
+    val switchVisibleState = remember { mutableStateOf(!startEditing) }
     var switchAnimInitialized by remember { mutableStateOf(false) }
+    // 结果态点搜索栏时不立即让输入框抢焦点：先等搜索栏变长、切换钮退场动画结束再聚焦，
+    // 避免宽度变化过程中已聚焦的光标手柄（竖条+水滴）反复重排闪烁。
+    var pendingSearchFocus by remember { mutableStateOf(false) }
+    val searchFocusRequester = remember { FocusRequester() }
 
     // 输入时点击搜索栏以外区域（含历史/推荐词）收起输入法：清焦点（InputField 收起态不自接管外部点击）
     val focusManager = LocalFocusManager.current
@@ -141,19 +151,20 @@ fun SearchHomeScreen(
             return@LaunchedEffect
         }
         if (editing) {
-            switchVisible = false
-            if (queryText.isNotEmpty()) {
-                // 结果页已有文字时点搜索栏回编辑态：直接收掉槽位，避免搜索栏宽度弹簧逐帧变化，
-                // 让已聚焦输入框的光标手柄（竖条+水滴）跟着反复重排闪烁。
-                // 清空搜索词的编辑切换仍保留弹簧过渡。
-                switchSlot.snapTo(0f)
-            } else {
-                switchSlot.animateTo(0f, SearchBarStateChangeSpring)
+            // 搜索栏由短变长：右侧切换钮朝右缩小滑出，同时槽位收回让输入框随之变长。
+            // 等退场动画和宽度变化都结束后，再给输入框焦点，光标手柄只出现一次。
+            val slotJob = launch { switchSlot.animateTo(0f, SearchBarStateChangeSpring) }
+            switchScale.animateTo(SearchOuterButtonExitEndScale, SearchBarStateChangeSpring)
+            slotJob.join()
+            switchVisibleState.value = false
+            if (pendingSearchFocus) {
+                pendingSearchFocus = false
+                searchFocusRequester.requestFocus()
             }
         } else {
-            switchVisible = false
+            switchVisibleState.value = false
             switchScale.snapTo(SearchOuterButtonInitScale)
-            switchVisible = true
+            switchVisibleState.value = true
             val slotJob = launch { switchSlot.animateTo(1f, SearchBarStateChangeSpring) }
             switchScale.animateTo(1f, SearchOuterButtonToNormalSpring)
             slotJob.join()
@@ -223,44 +234,68 @@ fun SearchHomeScreen(
                     }
 
                     // COUI 原生胶囊搜索框（左搜索图标 + 输入后右侧清除钮，IME 搜索键提交）
-                    MiuixSearchInput(
-                        query = queryText,
-                        onQueryChange = {
-                            queryText = it
-                            currentVm.onQueryChange(it)
-                            // 输入即回到编辑态（显示历史 + 实时推荐）
-                            editing = true
-                        },
-                        onSearch = { submit(it) },
-                        label = "搜索影片、剧集",
-                        expanded = expanded,
-                        onExpandedChange = {
-                            // API 28+ 收起态也能正常聚焦输入；不把 expanded 置 true，
-                            // 避免 COUI InputField 的 LaunchedEffect(expanded) 再 requestFocus 一次，
-                            // 与点击聚焦叠加导致光标手柄反复闪。旧版系统仍需保持展开以启用输入。
-                            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
-                                expanded = it
-                            }
-                            // 结果态点击搜索栏 → 回到编辑态并保留当前词；
-                            // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名。
-                            // 已在编辑态（重复点/重新聚焦）时不重复触发，避免建议流与搜索框无谓重组
-                            if (it && !editing) {
-                                editing = true
-                                currentVm.onQueryChange(queryText)
-                            }
-                        },
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             // 距返回钮的间距（右侧距屏幕保持 pageHorizontalPadding 16dp 不变）
                             .padding(start = Spacing.topBarItemGap),
-                    )
+                    ) {
+                        MiuixSearchInput(
+                            query = queryText,
+                            onQueryChange = {
+                                queryText = it
+                                currentVm.onQueryChange(it)
+                                // 输入即回到编辑态（显示历史 + 实时推荐）
+                                editing = true
+                            },
+                            onSearch = { submit(it) },
+                            label = "搜索影片、剧集",
+                            expanded = expanded,
+                            onExpandedChange = {
+                                // API 28+ 收起态也能正常聚焦输入；不把 expanded 置 true，
+                                // 避免 COUI InputField 的 LaunchedEffect(expanded) 再 requestFocus 一次，
+                                // 与点击聚焦叠加导致光标手柄反复闪。旧版系统仍需保持展开以启用输入。
+                                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
+                                    expanded = it
+                                }
+                                // 结果态点击搜索栏 → 回到编辑态并保留当前词；
+                                // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名。
+                                // 已在编辑态（重复点/重新聚焦）时不重复触发，避免建议流与搜索框无谓重组
+                                if (it && !editing) {
+                                    editing = true
+                                    currentVm.onQueryChange(queryText)
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester),
+                        )
+                        if (!editing) {
+                            // 结果态盖一层透明点击区（右侧让出 36dp 清除钮）：
+                            // 点搜索栏只先切回编辑态，等搜索栏变长与切换钮退场动画结束再请求焦点，
+                            // 避免输入框在宽度变化过程中持焦导致光标手柄（竖条+水滴）连续闪烁。
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(end = if (queryText.isNotEmpty()) 36.dp else 0.dp)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures {
+                                            pendingSearchFocus = true
+                                            editing = true
+                                            currentVm.onQueryChange(queryText)
+                                        }
+                                    },
+                            )
+                        }
+                    }
 
                     // 右上角：结果卡片样式切换钮（竖版海报网格 ↔ 长条横卡），值持久化到设置
                     // 抄 COUI SearchBar 外置按钮：搜索栏先按状态弹簧让出槽位，槽位完全展开后按钮再从 0.5 倍放大出现；
                     // 动画只改实际尺寸不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑。
                     // 槽位动画收敛在独立子组件里读：弹簧期间只重组这一块，不带着搜索框/输入框每帧重组
                     SearchSwitchSlot(
-                        visible = switchVisible,
+                        visible = switchVisibleState,
+                        exiting = editing,
                         slotProgress = switchSlot,
                         scale = switchScale,
                         multiVm = currentMultiVm,
@@ -368,34 +403,61 @@ fun SearchHomeScreen(
 /**
  * 搜索页右上角样式切换钮的独立槽位：宽高弹簧都在本组件内读取，
  * 避免搜索结果页点搜索栏切换编辑态时整行（含 COUI InputField）跟着每帧重组。
+ * 槽位宽度按 COUI 外置按钮方式收缩让位，按钮本体保持右缘锚定、朝右滑出缩小。
  */
 @Composable
 private fun SearchSwitchSlot(
-    visible: Boolean,
+    visible: State<Boolean>,
+    exiting: Boolean,
     slotProgress: Animatable<Float, AnimationVector1D>,
     scale: Animatable<Float, AnimationVector1D>,
     multiVm: MultiSourceSearchViewModel,
 ) {
+    val isVisible = visible.value
+    val scaleValue = scale.value
+    val buttonSize = Spacing.circleButton * scaleValue
+    val buttonOffset = if (exiting) {
+        val exitProgress = ((1f - scaleValue) / (1f - SearchOuterButtonExitEndScale))
+            .coerceIn(0f, 1f)
+        SearchOuterButtonEnterOffset * exitProgress
+    } else {
+        val enterProgress = ((scaleValue - SearchOuterButtonInitScale) /
+            (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
+        SearchOuterButtonEnterOffset * (1f - enterProgress)
+    }
     Box(
-        modifier = Modifier.width(
-            (Spacing.topBarItemGap + Spacing.circleButton) *
-                slotProgress.value.coerceIn(0f, 1f),
-        ),
-        contentAlignment = Alignment.CenterEnd,
+        modifier = Modifier.layout { measurable, constraints ->
+            if (!isVisible) {
+                return@layout layout(0, 0) {}
+            }
+            val reachPx = (Spacing.topBarItemGap + Spacing.circleButton).roundToPx()
+            val progress = slotProgress.value.coerceIn(0f, 1f)
+            val slotWidth = (reachPx * progress).toInt().coerceIn(0, reachPx)
+            val fullButtonPx = Spacing.circleButton.roundToPx()
+            val buttonCap = if (constraints.hasBoundedWidth) {
+                minOf(fullButtonPx, constraints.maxWidth)
+            } else {
+                fullButtonPx
+            }
+            // 按按钮自身尺寸测量，不随槽位宽度被压窄；槽位只上报收缩后的占位宽度
+            val placeable = measurable.measure(
+                constraints.copy(minWidth = 0, maxWidth = buttonCap, minHeight = 0),
+            )
+            layout(slotWidth, placeable.height) {
+                // 始终把按钮右缘锚定在行尾：槽位左移时按钮不会跟着左移，而是朝右滑出
+                placeable.placeRelative(slotWidth - placeable.width, 0)
+            }
+        },
     ) {
-        if (visible) {
+        if (isVisible) {
             val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
             val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
-            val scaleValue = scale.value
-            val buttonSize = Spacing.circleButton * scaleValue
-            val enterProgress = ((scaleValue - SearchOuterButtonInitScale) /
-                (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
             CouiSettingsTheme {
                 val switchMaterial = LocalCOUIMaterialEffectEnabled.current
                 CouiIconButton(
                     onClick = { multiVm.toggleCardStyle() },
                     modifier = Modifier
-                        .offset(x = SearchOuterButtonEnterOffset * (1f - enterProgress))
+                        .offset(x = buttonOffset)
                         .size(buttonSize),
                     material = switchMaterial,
                     backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
