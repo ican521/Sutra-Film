@@ -1,5 +1,6 @@
 package com.ican.tvplay.ui.search
 
+import android.os.Build
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
@@ -41,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,17 +175,24 @@ fun SearchHomeScreen(
 
     // 固定顶栏（不透明 surface 底色，搜索栏不适合折叠，保持固定高度）
     val barColor = barContainerColor()
+    val currentBarColor by rememberUpdatedState(barColor)
+    val currentOnBack by rememberUpdatedState(onBack)
+    val currentFocusManager by rememberUpdatedState(focusManager)
+    val currentVm by rememberUpdatedState(vm)
+    val currentMultiVm by rememberUpdatedState(multiVm)
 
-    Scaffold(
-        containerColor = MiuixTheme.colorScheme.surface,
-        topBar = {
+    // COUI Scaffold 用 remember(topBar) 缓存顶栏内容；若每次页面重组都传新 lambda，
+    // 顶栏子组合会反复更新，已聚焦的 BasicTextField 会反复重建光标手柄（竖条+水滴连闪）。
+    // 把顶栏 lambda 自身也 remember 住，状态值通过 State 委托读取，始终是最新值。
+    val topBar: @Composable () -> Unit = remember {
+        {
             Box {
                 // 毛玻璃背景单独一层，不把前景控件录进它的裁剪层，
                 // 否则搜索栏材质阴影会在顶栏底缘被硬裁出一条分界线
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .barBlurBackground(barColor),
+                        .barBlurBackground(currentBarColor),
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -202,8 +211,8 @@ fun SearchHomeScreen(
                         CouiBackButton(
                             onClick = {
                                 // 先收键盘再返回，避免键盘跟着页面转场一直留到首页
-                                focusManager.clearFocus()
-                                onBack()
+                                currentFocusManager.clearFocus()
+                                currentOnBack()
                             },
                             modifier = Modifier.size(Spacing.circleButton),
                             material = backMaterial,
@@ -218,7 +227,7 @@ fun SearchHomeScreen(
                         query = queryText,
                         onQueryChange = {
                             queryText = it
-                            vm.onQueryChange(it)
+                            currentVm.onQueryChange(it)
                             // 输入即回到编辑态（显示历史 + 实时推荐）
                             editing = true
                         },
@@ -226,13 +235,18 @@ fun SearchHomeScreen(
                         label = "搜索影片、剧集",
                         expanded = expanded,
                         onExpandedChange = {
-                            expanded = it
+                            // API 28+ 收起态也能正常聚焦输入；不把 expanded 置 true，
+                            // 避免 COUI InputField 的 LaunchedEffect(expanded) 再 requestFocus 一次，
+                            // 与点击聚焦叠加导致光标手柄反复闪。旧版系统仍需保持展开以启用输入。
+                            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
+                                expanded = it
+                            }
                             // 结果态点击搜索栏 → 回到编辑态并保留当前词；
                             // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名。
                             // 已在编辑态（重复点/重新聚焦）时不重复触发，避免建议流与搜索框无谓重组
                             if (it && !editing) {
                                 editing = true
-                                vm.onQueryChange(queryText)
+                                currentVm.onQueryChange(queryText)
                             }
                         },
                         modifier = Modifier
@@ -249,11 +263,16 @@ fun SearchHomeScreen(
                         visible = switchVisible,
                         slotProgress = switchSlot,
                         scale = switchScale,
-                        multiVm = multiVm,
+                        multiVm = currentMultiVm,
                     )
                 }
             }
-        },
+        }
+    }
+
+    Scaffold(
+        containerColor = MiuixTheme.colorScheme.surface,
+        topBar = topBar,
         contentWindowInsets = WindowInsets.systemBars
             .add(WindowInsets.displayCutout)
             .only(WindowInsetsSides.Horizontal),
