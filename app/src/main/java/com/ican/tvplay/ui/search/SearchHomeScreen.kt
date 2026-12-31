@@ -89,7 +89,9 @@ private val SearchBarStateChangeSpring = spring<Float>(
     visibilityThreshold = 0.001f,
 )
 private const val SearchOuterButtonInitScale = 0.5f
-private val SearchOuterButtonOffset = 24.dp
+// 位移量取完整按钮直径：按钮缩到 0.5 倍（24dp）时已滑出右缘 24dp，
+// 弹簧尾部收尾阶段按钮完全在屏幕外，不会以很小的圆在右缘停留
+private val SearchOuterButtonOffset = 48.dp
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
