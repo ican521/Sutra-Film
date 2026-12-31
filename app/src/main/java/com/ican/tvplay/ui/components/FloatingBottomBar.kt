@@ -8,6 +8,7 @@ import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
@@ -56,6 +59,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,6 +69,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
@@ -178,52 +183,143 @@ private fun rememberGravityRotatedHighlight(
     }
 }
 
+@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun RowScope.FloatingBottomBarItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    normalStyle: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scale = LocalFloatingBottomBarTabScale.current
     // 静止时缩放恒为 1f：不挂 graphicsLayer，避免每个 tab 常驻一个 RenderNode 图层每帧参与绘制
     val scaled by remember(scale) { derivedStateOf { scale() != 1f } }
-    Column(
-        modifier
-            .semantics(mergeDescendants = true) {
-                this.selected = selected
-                role = Role.Tab
-                onClick {
-                    onClick()
-                    true
-                }
-            }
-            .onKeyEvent { event ->
-                val activationKey = event.key == Key.Enter ||
-                        event.key == Key.NumPadEnter || event.key == Key.Spacebar
-                if (activationKey) {
-                    if (event.type == KeyEventType.KeyUp) onClick()
-                    true
-                } else false
-            }
-            .focusable()
-            .fillMaxHeight()
-            .weight(1f)
-            .then(
-                if (scaled) {
-                    Modifier.graphicsLayer {
-                        val s = scale()
-                        scaleX = s
-                        scaleY = s
+    val inheritedContentColor = LocalContentColor.current
+    val itemContentColor = if (normalStyle) {
+        if (selected) {
+            MiuixTheme.colorScheme.primary
+        } else {
+            MiuixTheme.colorScheme.onSurfaceVariantSummary
+        }
+    } else {
+        inheritedContentColor
+    }
+    CompositionLocalProvider(LocalContentColor provides itemContentColor) {
+        Column(
+            modifier
+                .semantics(mergeDescendants = true) {
+                    this.selected = selected
+                    role = Role.Tab
+                    onClick {
+                        onClick()
+                        true
                     }
+                }
+                .onKeyEvent { event ->
+                    val activationKey = event.key == Key.Enter ||
+                            event.key == Key.NumPadEnter || event.key == Key.Spacebar
+                    if (activationKey) {
+                        if (event.type == KeyEventType.KeyUp) onClick()
+                        true
+                    } else false
+                }
+                .focusable()
+                .fillMaxHeight()
+                .weight(1f)
+                .then(
+                    if (scaled) {
+                        Modifier.graphicsLayer {
+                            val s = scale()
+                            scaleX = s
+                            scaleY = s
+                        }
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            content = content
+        )
+    }
+}
+
+/** 普通样式底栏：铺满全宽直角矩形、无悬浮胶囊/指示器/滑动高亮，选中态只换主题色。 */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun NormalBottomBar(
+    modifier: Modifier = Modifier,
+    selectedIndex: Int,
+    onSelected: (index: Int) -> Unit,
+    tabsCount: Int,
+    backdrop: Backdrop?,
+    blurEnabled: Boolean,
+    bottomInset: Dp,
+    content: @Composable RowScope.((Int) -> Unit) -> Unit,
+) {
+    val opaqueContainerColor = MiuixTheme.colorScheme.surfaceContainer
+    val frostedBlend = remember(opaqueContainerColor) {
+        listOf(BlendColorEntry(opaqueContainerColor.copy(alpha = 0.6f)))
+    }
+    val frosted = blurEnabled && backdrop != null
+    val onSelectedUpdated by rememberUpdatedState(onSelected)
+    val barHeight = Spacing.bottomBarHeight - Spacing.bottomBarInnerPadding * 2
+
+    fun activateTab(index: Int) {
+        if (index !in 0 until tabsCount) return
+        if (index != selectedIndex) onSelectedUpdated(index)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (frosted) {
+                    Modifier.textureBlur(
+                        backdrop = backdrop!!,
+                        shape = RectangleShape,
+                        blurRadius = 25f,
+                        colors = BlurDefaults.blurColors(blendColors = frostedBlend),
+                        highlight = null,
+                    )
                 } else {
-                    Modifier
+                    Modifier.background(opaqueContainerColor, RectangleShape)
                 },
-            ),
-        verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content
-    )
+            )
+            .padding(bottom = bottomInset),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .selectableGroup()
+                .pointerInput(tabsCount, selectedIndex) {
+                    detectTapGestures { offset ->
+                        if (tabsCount <= 0 || size.width <= 0) return@detectTapGestures
+                        val index = (offset.x / size.width * tabsCount)
+                            .toInt()
+                            .coerceIn(0, tabsCount - 1)
+                        activateTab(index)
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            ) {
+                content(::activateTab)
+            }
+        }
+        // 顶部细分割线：普通安卓底栏的常见边界，直角贴合、不带圆角
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .fillMaxWidth()
+                .height(0.5.dp)
+                .background(MiuixTheme.colorScheme.dividerLine),
+        )
+    }
 }
 
 /**
@@ -245,8 +341,23 @@ fun FloatingBottomBar(
     backdrop: Backdrop? = null,
     blurEnabled: Boolean = false,
     glassEnabled: Boolean = false,
+    normalStyle: Boolean = false,
+    bottomInset: Dp = 0.dp,
     content: @Composable RowScope.((Int) -> Unit) -> Unit
 ) {
+    if (normalStyle) {
+        NormalBottomBar(
+            modifier = modifier,
+            selectedIndex = selectedIndex,
+            onSelected = onSelected,
+            tabsCount = tabsCount,
+            backdrop = backdrop,
+            blurEnabled = blurEnabled,
+            bottomInset = bottomInset,
+            content = content,
+        )
+        return
+    }
     // 用 App 内主题模式的实际深浅色状态，而非系统深浅色（App 内可独立切换浅色/深色）
     val isInDark = LocalDarkTheme.current
     val pillShape = remember { CircleShape }

@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ican.tvplay.data.BottomBarStyle
 import com.ican.tvplay.data.remote.DoubanChannels
 import com.ican.tvplay.ui.SettingsViewModel
 import com.ican.tvplay.ui.appViewModel
@@ -69,6 +70,7 @@ fun PersonalizationScreen(
     val couiMaterialEffectsEnabled by viewModel.couiMaterialEffectsEnabled.collectAsStateWithLifecycle()
     val bottomBarHistory by viewModel.bottomBarHistory.collectAsStateWithLifecycle()
     val mergeRecords by viewModel.mergeRecords.collectAsStateWithLifecycle()
+    val bottomBarStyle by viewModel.bottomBarStyle.collectAsStateWithLifecycle()
     val themeColor by viewModel.themeColor.collectAsStateWithLifecycle()
     val homeLayoutSize by viewModel.homeLayoutSize.collectAsStateWithLifecycle()
     val posterColumnsLand by viewModel.posterColumnsLandscape.collectAsStateWithLifecycle()
@@ -144,6 +146,18 @@ fun PersonalizationScreen(
 
             item {
                 CouiSettingsGroup {
+                    CouiDropdownRow(
+                        title = "底栏样式",
+                        summary = "普通样式：铺满全宽直角底栏，无选中指示器",
+                        items = listOf("悬浮胶囊", "普通样式"),
+                        selectedIndex = if (bottomBarStyle == BottomBarStyle.NORMAL) 1 else 0,
+                        onSelectedIndexChange = { index ->
+                            viewModel.setBottomBarStyle(
+                                if (index == 1) BottomBarStyle.NORMAL else BottomBarStyle.FLOATING,
+                            )
+                        },
+                    )
+                    CouiSettingsDivider()
                     CouiSwitchRow(
                         title = "顶栏毛玻璃",
                         summary = if (blurSupported) {
@@ -171,7 +185,7 @@ fun PersonalizationScreen(
                     CouiSwitchRow(
                         title = "液态玻璃",
                         summary = if (blurSupported) {
-                            "只作用于底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
+                            "只作用于悬浮胶囊底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
                         } else {
                             "当前系统版本不支持（需要 Android 13 及以上）"
                         },

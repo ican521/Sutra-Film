@@ -47,6 +47,7 @@ import androidx.tv.material3.Text
 import com.ican.tvplay.BuildConfig
 import com.ican.tvplay.data.AppUpdateChecker
 import com.ican.tvplay.data.AppUpdateInfo
+import com.ican.tvplay.data.BottomBarStyle
 import com.ican.tvplay.data.FavoriteUpdateItem
 import com.ican.tvplay.ui.collection.FavoritesScreen
 import com.ican.tvplay.ui.collection.HistoryScreen
@@ -113,6 +114,7 @@ fun AppRoot() {
     val bottomBarHistory by appViewModel.bottomBarHistory.collectAsStateWithLifecycle()
     // 底栏入口自定义：「合并收藏与历史」（与上一项互斥；合并后底栏只留一个「我的」）
     val mergeRecords by appViewModel.mergeRecords.collectAsStateWithLifecycle()
+    val bottomBarStyle by appViewModel.bottomBarStyle.collectAsStateWithLifecycle()
     // 个性化：顶栏毛玻璃、底栏模糊、底栏液态玻璃（都默认关，关掉时视觉与加入前一致）
     val topBarBlurEnabled by appViewModel.topBarBlurEnabled.collectAsStateWithLifecycle()
     val blurEnabled by appViewModel.blurEnabled.collectAsStateWithLifecycle()
@@ -161,7 +163,9 @@ fun AppRoot() {
         // （KernelSU MainActivity 的 `Modifier.layerBackdrop(backdrop)`），节点常驻不重建，
         // 不再借用各页 BarBlurHost 的图层。借页面的那份会随页面切换换身份，
         // 指示器一帧采不到就整格空白（主人截图反馈过）。
-        val bottomBarBackdrop = rememberBarBlurBackdrop(blurEnabled || glassEnabled)
+        val bottomBarBackdrop = rememberBarBlurBackdrop(
+            blurEnabled || (glassEnabled && bottomBarStyle == BottomBarStyle.FLOATING),
+        )
 
 
         // 卡片点击防连点：快速连点只响应第一次（600ms 窗口），避免重复 push 叠页面
@@ -459,20 +463,30 @@ fun AppRoot() {
                     // 底栏底距与弹窗共用算法：直接取系统手势热区 / 导航栏高度，底栏底边贴着热区上缘
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                     val bottomPadding = floatingDialogBottomGap(navBottom)
+                    val normalBottomBar = bottomBarStyle == BottomBarStyle.NORMAL
                     // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
                     val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
                         .coerceIn(0, tabPages.lastIndex)
                     FloatingBottomBar(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .pointerInput(Unit) {
-                                detectTapGestures { }
-                            }
-                            .padding(
-                                start = Spacing.bottomBarHorizontalInset,
-                                end = Spacing.bottomBarHorizontalInset,
-                                bottom = bottomPadding,
-                            ),
+                        modifier = if (normalBottomBar) {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .pointerInput(Unit) {
+                                    detectTapGestures { }
+                                }
+                        } else {
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .pointerInput(Unit) {
+                                    detectTapGestures { }
+                                }
+                                .padding(
+                                    start = Spacing.bottomBarHorizontalInset,
+                                    end = Spacing.bottomBarHorizontalInset,
+                                    bottom = bottomPadding,
+                                )
+                        },
                         selectedIndex = currentTab,
                         onSelected = { tab ->
                             // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
@@ -485,6 +499,8 @@ fun AppRoot() {
                         backdrop = bottomBarBackdrop,
                         blurEnabled = blurEnabled,
                         glassEnabled = glassEnabled,
+                        normalStyle = normalBottomBar,
+                        bottomInset = if (normalBottomBar) navBottom else 0.dp,
                     ) { activateTab ->
                         tabPages.forEachIndexed { tab, pageIndex ->
                             val destination = mainPagerPages[pageIndex]
@@ -496,6 +512,7 @@ fun AppRoot() {
                                 selected = mainPagerState.selectedPage == pageIndex,
                                 onClick = { activateTab(tab) },
                                 modifier = Modifier.defaultMinSize(minWidth = 76.dp),
+                                normalStyle = normalBottomBar,
                             ) {
                                 // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
                                 Icon(

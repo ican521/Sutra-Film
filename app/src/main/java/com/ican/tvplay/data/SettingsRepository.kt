@@ -18,6 +18,9 @@ enum class HomeLayoutSize { SMALL, MEDIUM, LARGE }
 /** 跨站源搜索结果卡片样式：POSTER=竖版海报网格（默认）/ WIDE=长条形横卡（左海报 + 右站源/标题/标签，对齐 fongmi adapter_search） */
 enum class SearchCardStyle { POSTER, WIDE }
 
+/** 底栏样式：FLOATING=悬浮胶囊（默认）/ NORMAL=普通样式（铺满全宽直角普通底栏） */
+enum class BottomBarStyle { FLOATING, NORMAL }
+
 /** 后台播放模式（fongmi「后台播放」三态） */
 const val BACKGROUND_OFF = 0 // 关闭：退出播放页即停止（默认）
 const val BACKGROUND_ON = 1  // 开启：后台续播 + 通知栏控制
@@ -106,6 +109,21 @@ class SettingsRepository(context: Context) {
         }
         editor.apply()
         _mergeRecords.value = enabled
+    }
+
+    /** 个性化：底栏样式（默认悬浮胶囊；普通样式铺满全宽直角、无指示器高亮） */
+    private val _bottomBarStyle = MutableStateFlow(
+        runCatching {
+            BottomBarStyle.valueOf(
+                prefs.getString(KEY_BOTTOM_BAR_STYLE, null) ?: BottomBarStyle.FLOATING.name,
+            )
+        }.getOrDefault(BottomBarStyle.FLOATING),
+    )
+    val bottomBarStyle: StateFlow<BottomBarStyle> = _bottomBarStyle.asStateFlow()
+
+    fun setBottomBarStyle(style: BottomBarStyle) {
+        prefs.edit().putString(KEY_BOTTOM_BAR_STYLE, style.name).apply()
+        _bottomBarStyle.value = style
     }
 
     /** 个性化：底栏模糊（默认关，关掉时与原视觉完全一致） */
@@ -867,6 +885,11 @@ class SettingsRepository(context: Context) {
         _themeColor.value = prefs.getInt(KEY_THEME_COLOR, 0)
         _bottomBarHistory.value = prefs.getBoolean(KEY_BOTTOM_BAR_HISTORY, false)
         _mergeRecords.value = prefs.getBoolean(KEY_MERGE_RECORDS, false)
+        _bottomBarStyle.value = runCatching {
+            BottomBarStyle.valueOf(
+                prefs.getString(KEY_BOTTOM_BAR_STYLE, null) ?: BottomBarStyle.FLOATING.name,
+            )
+        }.getOrDefault(BottomBarStyle.FLOATING)
         _doubanShelfOrder.value = DoubanChannels.parseOrder(prefs.getString(KEY_DOUBAN_SHELF_ORDER, null))
         _homeLayoutSize.value = runCatching {
             HomeLayoutSize.valueOf(
@@ -933,6 +956,7 @@ class SettingsRepository(context: Context) {
         const val KEY_THEME_COLOR = "theme_color"
         const val KEY_BOTTOM_BAR_HISTORY = "bottom_bar_history"
         const val KEY_MERGE_RECORDS = "merge_records"
+        const val KEY_BOTTOM_BAR_STYLE = "bottom_bar_style"
         const val KEY_BLUR_ENABLED = "blur_enabled"
         const val KEY_TOP_BAR_BLUR_ENABLED = "top_bar_blur_enabled"
         const val KEY_GLASS_ENABLED = "glass_enabled"
