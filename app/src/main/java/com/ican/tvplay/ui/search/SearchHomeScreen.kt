@@ -6,6 +6,7 @@ import com.ican.tvplay.ui.components.barContainerColor
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -220,8 +221,9 @@ fun SearchHomeScreen(
                         onExpandedChange = {
                             expanded = it
                             // 结果态点击搜索栏 → 回到编辑态并保留当前词；
-                            // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名
-                            if (it) {
+                            // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名。
+                            // 已在编辑态（重复点/重新聚焦）时不重复触发，避免建议流与搜索框无谓重组
+                            if (it && !editing) {
                                 editing = true
                                 vm.onQueryChange(queryText)
                             }
@@ -234,44 +236,14 @@ fun SearchHomeScreen(
 
                     // 右上角：结果卡片样式切换钮（竖版海报网格 ↔ 长条横卡），值持久化到设置
                     // 抄 COUI SearchBar 外置按钮：搜索栏先按状态弹簧让出槽位，槽位完全展开后按钮再从 0.5 倍放大出现；
-                    // 动画只改实际尺寸不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑
-                    Box(
-                        modifier = Modifier.width(
-                            (Spacing.topBarItemGap + Spacing.circleButton) *
-                                switchSlot.value.coerceIn(0f, 1f),
-                        ),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        if (switchVisible) {
-                            val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
-                            val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
-                            val buttonSize = Spacing.circleButton * switchScale.value
-                            val enterProgress = ((switchScale.value - SearchOuterButtonInitScale) /
-                                (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
-                            CouiSettingsTheme {
-                                val switchMaterial = LocalCOUIMaterialEffectEnabled.current
-                                CouiIconButton(
-                                    onClick = { multiVm.toggleCardStyle() },
-                                    modifier = Modifier
-                                        .offset(x = SearchOuterButtonEnterOffset * (1f - enterProgress))
-                                        .size(buttonSize),
-                                    material = switchMaterial,
-                                    backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
-                                    cornerRadius = buttonSize / 2f,
-                                    minWidth = buttonSize,
-                                    minHeight = buttonSize,
-                                ) {
-                                    Icon(
-                                        // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「宽卡」图标
-                                        imageVector = if (wide) COUIIcons.GridView else COUIIcons.ListView,
-                                        contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
-                                        tint = COUITheme.colorScheme.labelPrimary,
-                                        modifier = Modifier.size(20.dp * switchScale.value),
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    // 动画只改实际尺寸不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑。
+                    // 槽位动画收敛在独立子组件里读：弹簧期间只重组这一块，不带着搜索框/输入框每帧重组
+                    SearchSwitchSlot(
+                        visible = switchVisible,
+                        slotProgress = switchSlot,
+                        scale = switchScale,
+                        multiVm = multiVm,
+                    )
                 }
             }
         },
@@ -362,6 +334,57 @@ fun SearchHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            }
+        }
+    }
+}
+
+/**
+ * 搜索页右上角样式切换钮的独立槽位：宽高弹簧都在本组件内读取，
+ * 避免搜索结果页点搜索栏切换编辑态时整行（含 COUI InputField）跟着每帧重组。
+ */
+@Composable
+private fun SearchSwitchSlot(
+    visible: Boolean,
+    slotProgress: Animatable<Float, AnimationVector1D>,
+    scale: Animatable<Float, AnimationVector1D>,
+    multiVm: MultiSourceSearchViewModel,
+) {
+    Box(
+        modifier = Modifier.width(
+            (Spacing.topBarItemGap + Spacing.circleButton) *
+                slotProgress.value.coerceIn(0f, 1f),
+        ),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        if (visible) {
+            val cardStyle by multiVm.cardStyle.collectAsStateWithLifecycle()
+            val wide = cardStyle == com.ican.tvplay.data.SearchCardStyle.WIDE
+            val scaleValue = scale.value
+            val buttonSize = Spacing.circleButton * scaleValue
+            val enterProgress = ((scaleValue - SearchOuterButtonInitScale) /
+                (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
+            CouiSettingsTheme {
+                val switchMaterial = LocalCOUIMaterialEffectEnabled.current
+                CouiIconButton(
+                    onClick = { multiVm.toggleCardStyle() },
+                    modifier = Modifier
+                        .offset(x = SearchOuterButtonEnterOffset * (1f - enterProgress))
+                        .size(buttonSize),
+                    material = switchMaterial,
+                    backgroundColor = if (switchMaterial) Color.Unspecified else COUITheme.colorScheme.bar,
+                    cornerRadius = buttonSize / 2f,
+                    minWidth = buttonSize,
+                    minHeight = buttonSize,
+                ) {
+                    Icon(
+                        // 当前是横卡 → 显示「网格」图标提示可切回海报；反之显示「宽卡」图标
+                        imageVector = if (wide) COUIIcons.GridView else COUIIcons.ListView,
+                        contentDescription = if (wide) "切换为海报网格" else "切换为长条横卡",
+                        tint = COUITheme.colorScheme.labelPrimary,
+                        modifier = Modifier.size(20.dp * scaleValue),
+                    )
+                }
             }
         }
     }
