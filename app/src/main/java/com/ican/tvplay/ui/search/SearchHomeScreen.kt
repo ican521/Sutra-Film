@@ -7,7 +7,6 @@ import com.ican.tvplay.ui.components.barContainerColor
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -96,10 +95,9 @@ private val SearchOuterButtonToNormalSpring = spring<Float>(
     visibilityThreshold = 0.001f,
 )
 private const val SearchOuterButtonInitScale = 0.5f
-private const val SearchOuterButtonExitEndScale = 0.5f
+private const val SearchOuterButtonExitEndScale = 0.8f
 private val SearchOuterButtonEnterOffset = 24.dp
-private val SearchOuterButtonExitOffset = 32.dp
-private const val SearchBarToEditDurationMs = 220
+private val SearchOuterButtonExitOffset = 48.dp
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -135,10 +133,6 @@ fun SearchHomeScreen(
     val switchScale = remember { Animatable(1f) }
     val switchVisibleState = remember { mutableStateOf(!startEditing) }
     var switchAnimInitialized by remember { mutableStateOf(false) }
-    // 结果态点搜索栏时不立即让输入框抢焦点：先等搜索栏变长、切换钮退场动画结束再聚焦，
-    // 避免宽度变化过程中已聚焦的光标手柄（竖条+水滴）反复重排闪烁。
-    var pendingSearchFocus by remember { mutableStateOf(false) }
-    var editTransitionRunning by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
 
     // 输入框内容变化（用户输入/删除）同步到搜索建议与编辑态；程序化填词时跳过，避免提交后闪回编辑态
@@ -180,25 +174,16 @@ fun SearchHomeScreen(
             return@LaunchedEffect
         }
         if (editing) {
-            // 搜索栏由短变长：右侧切换钮朝右缩小滑出，同时槽位收回让输入框随之变长。
-            // 用定长过渡避免弹簧尾部让最小形态的按钮在右缘停留；等宽度变化结束再聚焦，
-            // 光标手柄只出现一次。过渡期间点击由顶栏遮罩接管，不会让输入框中途抢焦点。
-            editTransitionRunning = true
-            val exitSpec = tween<Float>(
-                durationMillis = SearchBarToEditDurationMs,
-                easing = FastOutSlowInEasing,
-            )
-            val slotJob = launch { switchSlot.animateTo(0f, exitSpec) }
-            switchScale.animateTo(SearchOuterButtonExitEndScale, exitSpec)
+            // 搜索栏变长（COUI StateChangeSpring：response 0.5 / bounce 0.25）：
+            // 外置切换钮退场（COUI OuterToEditSpring 同参数）同步开始，朝右滑出并缩到 0.8 倍。
+            // 材质按钮不用离屏 alpha/模糊（会让材质发黑），改为滑出屏幕右侧后隐藏。
+            val slotJob = launch { switchSlot.animateTo(0f, SearchBarStateChangeSpring) }
+            switchScale.animateTo(SearchOuterButtonExitEndScale, SearchBarStateChangeSpring)
             slotJob.join()
             switchVisibleState.value = false
-            editTransitionRunning = false
-            if (pendingSearchFocus) {
-                pendingSearchFocus = false
-                searchFocusRequester.requestFocus()
-            }
         } else {
-            editTransitionRunning = false
+            // 搜索栏变短回结果态：槽位用 StateChangeSpring；切换钮按 COUI 外置按钮规则
+            // 用 OuterToNormalSpring（response 0.4 / bounce 0.3），从 0.5 倍、右侧 24dp 滑入放大。
             switchVisibleState.value = false
             switchScale.snapTo(SearchOuterButtonInitScale)
             switchVisibleState.value = true
@@ -294,21 +279,19 @@ fun SearchHomeScreen(
                             focusRequester = searchFocusRequester,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        if (!editing || editTransitionRunning) {
-                            // 结果态或切回编辑态的过渡期间盖一层透明点击区（右侧让出 36dp 清除钮）：
-                            // 点搜索栏只先切回编辑态，等搜索栏变长与切换钮退场动画结束再请求焦点，
-                            // 避免输入框在宽度变化过程中持焦导致光标手柄（竖条+水滴）连续闪烁；
-                            // 过渡期间重复点击也只记录待聚焦，不会中途抢焦点。
+                        if (!editing) {
+                            // 结果态盖一层透明点击区（右侧让出 36dp 清除钮）：
+                            // 点击搜索栏将光标放到词尾、立即回编辑态并聚焦；搜索栏伸缩与切换钮退场独立同步播放。
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
                                     .padding(end = if (barText.isNotEmpty()) 36.dp else 0.dp)
                                     .pointerInput(Unit) {
                                         detectTapGestures {
-                                            pendingSearchFocus = true
-                                            editing = true
                                             searchFieldState.edit { selection = TextRange(length) }
                                             currentVm.onQueryChange(searchFieldState.text.toString())
+                                            editing = true
+                                            searchFocusRequester.requestFocus()
                                         }
                                     },
                             )
@@ -457,8 +440,9 @@ private fun SearchSwitchSlot(
                 return@layout layout(0, 0) {}
             }
             val reachPx = (Spacing.topBarItemGap + Spacing.circleButton).roundToPx()
-            val progress = slotProgress.value.coerceIn(0f, 1f)
-            val slotWidth = (reachPx * progress).toInt().coerceIn(0, reachPx)
+            // 保留弹簧过冲（COUI 胶囊回弹时宽度会略微过冲），只限制不能为负
+            val progress = slotProgress.value.coerceAtLeast(0f)
+            val slotWidth = (reachPx * progress).toInt().coerceAtLeast(0)
             val fullButtonPx = Spacing.circleButton.roundToPx()
             val buttonCap = if (constraints.hasBoundedWidth) {
                 minOf(fullButtonPx, constraints.maxWidth)
