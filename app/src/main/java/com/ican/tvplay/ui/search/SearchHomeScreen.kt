@@ -140,7 +140,14 @@ fun SearchHomeScreen(
         }
         if (editing) {
             switchVisible = false
-            switchSlot.animateTo(0f, SearchBarStateChangeSpring)
+            if (queryText.isNotEmpty()) {
+                // 结果页已有文字时点搜索栏回编辑态：直接收掉槽位，避免搜索栏宽度弹簧逐帧变化，
+                // 让已聚焦输入框的光标手柄（竖条+水滴）跟着反复重排闪烁。
+                // 清空搜索词的编辑切换仍保留弹簧过渡。
+                switchSlot.snapTo(0f)
+            } else {
+                switchSlot.animateTo(0f, SearchBarStateChangeSpring)
+            }
         } else {
             switchVisible = false
             switchScale.snapTo(SearchOuterButtonInitScale)
