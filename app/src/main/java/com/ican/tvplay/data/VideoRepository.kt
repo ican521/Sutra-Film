@@ -1110,17 +1110,41 @@ class VideoRepository(
         // 内置播放线路（panda_xxx）：不依赖接口配置，直接返回内置采集站。
         // 豆瓣条目点开播过的片会以这些 key 落到收藏/历史里，回放靠这条命中
         com.ican.tvplay.data.remote.PandaRoutes.siteOf(sourceKey)?.let { return it to "" }
+        // 内置豆瓣伪站源同样不依赖接口配置
+        if (sourceKey == BUILTIN_DOUBAN_SITE_KEY) return BUILTIN_DOUBAN_SITE to ""
         val currentUrl = settingsRepository.configUrl.value
         // 记录与当前就是同一份配置（或老数据没有配置信息）时，才允许用「已加载站点」快路径：
         // 两份配置可能都有同名 key 的站点，先命中加载态会把别的站的 api 拿来播
         val sameConfig = recordConfigUrl.isBlank() || recordConfigUrl == currentUrl
-        if (sameConfig) loadedSiteFor(sourceKey)?.let { return it }
+        if (sameConfig) {
+            if (sourceKey.isBlank()) {
+                // 空 sourceKey 的历史记录（首页/搜索播放入口未写缓存）语义就是「当前站源」。
+                // 冷启动时 ensureLoaded 还在后台跑，先把磁盘配置缓存恢复到 _currentSite，
+                // 否则 loadedSiteFor("") 为空会直接落到下面的 null 分支。
+                ensureLoaded()
+                loadedSiteFor("")?.let { return it }
+                val preferred = settingsRepository.siteKey.value
+                if (preferred.isNotBlank() && preferred != BUILTIN_DOUBAN_SITE_KEY) {
+                    siteInCurrentConfig(preferred)?.let { return it }
+                }
+                return null
+            }
+            loadedSiteFor(sourceKey)?.let { return it }
+        }
         // ① 记录属于另一份接口配置：只切配置链接，**不动首页站源（settings.siteKey）**。
         //    切完在新配置里按记录的 sourceKey 取站点给播放页用即可；
         //    首页继续按它自己选中的站源（若是默认档则由 loadHomeSite 自动挑），
         //    不会因为点了别的站的视频就把首页站源顶成那个站。
         if (recordConfigUrl.isNotBlank() && recordConfigUrl != currentUrl) {
             if (!switchConfigUrl(recordConfigUrl)) return null
+            if (sourceKey.isBlank()) {
+                loadedSiteFor("")?.let { return it }
+                val preferred = settingsRepository.siteKey.value
+                if (preferred.isNotBlank() && preferred != BUILTIN_DOUBAN_SITE_KEY) {
+                    siteInCurrentConfig(preferred)?.let { return it }
+                }
+                return null
+            }
             return siteInCurrentConfig(sourceKey) ?: loadedSiteFor(sourceKey)
         }
         // ② 当前配置就是记录所属配置（或老数据没有配置信息）：原地解析，零切换
