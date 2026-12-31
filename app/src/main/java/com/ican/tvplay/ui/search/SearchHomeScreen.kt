@@ -82,22 +82,14 @@ import io.github.suqi8.coui.kmp.theme.COUITheme
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 
-// COUI SearchBar 原版弹簧：搜索栏状态切换 response 0.5 / bounce 0.25；
-// 右侧外置按钮回到常态 response 0.4 / bounce 0.3，从 0.5 倍放大回 1 倍
+// 双向统一用同一套弹簧：搜索栏槽位伸缩与右侧切换钮的缩放、位移共用一个进度，进出完全对称
 private val SearchBarStateChangeSpring = spring<Float>(
     dampingRatio = 0.75f,
     stiffness = (4f * PI.toFloat()).let { it * it },
     visibilityThreshold = 0.001f,
 )
-private val SearchOuterButtonToNormalSpring = spring<Float>(
-    dampingRatio = 0.7f,
-    stiffness = (5f * PI.toFloat()).let { it * it },
-    visibilityThreshold = 0.001f,
-)
 private const val SearchOuterButtonInitScale = 0.5f
-private const val SearchOuterButtonExitEndScale = 0.8f
-private val SearchOuterButtonEnterOffset = 24.dp
-private val SearchOuterButtonExitOffset = 48.dp
+private val SearchOuterButtonOffset = 24.dp
 
 /**
  * 合并后的搜索页（搜索入口与首页热词/卡片直达结果共用）：
@@ -127,10 +119,9 @@ fun SearchHomeScreen(
     val startEditing = initialQuery.isBlank()
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
-    // COUI SearchBar 外置按钮动画：搜索栏开始收缩的同时，右侧按钮从右侧滑入并从 0.5 倍放大出现；
-    // 搜索栏由短变长时反向朝右缩小滑出
+    // 0 = 编辑态（搜索栏长、右侧按钮隐藏），1 = 结果态（搜索栏短、右侧按钮在右侧）
+    // 搜索栏槽位宽度与按钮缩放/偏移都由这一个进度驱动，双向进出完全对称
     val switchSlot = remember { Animatable(if (startEditing) 0f else 1f) }
-    val switchScale = remember { Animatable(1f) }
     val switchVisibleState = remember { mutableStateOf(!startEditing) }
     var switchAnimInitialized by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
@@ -174,22 +165,13 @@ fun SearchHomeScreen(
             return@LaunchedEffect
         }
         if (editing) {
-            // 搜索栏变长（COUI StateChangeSpring：response 0.5 / bounce 0.25）：
-            // 外置切换钮退场（COUI OuterToEditSpring 同参数）同步开始，朝右滑出并缩到 0.8 倍。
-            // 材质按钮不用离屏 alpha/模糊（会让材质发黑），改为滑出屏幕右侧后隐藏。
-            val slotJob = launch { switchSlot.animateTo(0f, SearchBarStateChangeSpring) }
-            switchScale.animateTo(SearchOuterButtonExitEndScale, SearchBarStateChangeSpring)
-            slotJob.join()
+            // 搜索栏变长：槽位和右侧切换钮共用同一个弹簧进度，按钮同步朝右滑出并缩小，结束后隐藏
+            switchSlot.animateTo(0f, SearchBarStateChangeSpring)
             switchVisibleState.value = false
         } else {
-            // 搜索栏变短回结果态：槽位用 StateChangeSpring；切换钮按 COUI 外置按钮规则
-            // 用 OuterToNormalSpring（response 0.4 / bounce 0.3），从 0.5 倍、右侧 24dp 滑入放大。
-            switchVisibleState.value = false
-            switchScale.snapTo(SearchOuterButtonInitScale)
+            // 搜索栏变短回结果态：同一弹簧反向播放，按钮同步从右侧滑入并从 0.5 倍放大到 1 倍
             switchVisibleState.value = true
-            val slotJob = launch { switchSlot.animateTo(1f, SearchBarStateChangeSpring) }
-            switchScale.animateTo(1f, SearchOuterButtonToNormalSpring)
-            slotJob.join()
+            switchSlot.animateTo(1f, SearchBarStateChangeSpring)
         }
     }
 
@@ -299,14 +281,12 @@ fun SearchHomeScreen(
                     }
 
                     // 右上角：结果卡片样式切换钮（竖版海报网格 ↔ 长条横卡），值持久化到设置
-                    // 抄 COUI SearchBar 外置按钮：搜索栏先按状态弹簧让出槽位，槽位完全展开后按钮再从 0.5 倍放大出现；
-                    // 动画只改实际尺寸不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑。
+                    // 双向与搜索栏槽位共用同一个弹簧进度；动画只改实际尺寸与 offset，
+                    // 不套 graphicsLayer，避免 alpha/离屏层让 COUI 材质按钮发黑。
                     // 槽位动画收敛在独立子组件里读：弹簧期间只重组这一块，不带着搜索框/输入框每帧重组
                     SearchSwitchSlot(
                         visible = switchVisibleState,
-                        exiting = editing,
                         slotProgress = switchSlot,
-                        scale = switchScale,
                         multiVm = currentMultiVm,
                     )
                 }
@@ -412,28 +392,20 @@ fun SearchHomeScreen(
 /**
  * 搜索页右上角样式切换钮的独立槽位：宽高弹簧都在本组件内读取，
  * 避免搜索结果页点搜索栏切换编辑态时整行（含 COUI InputField）跟着每帧重组。
- * 槽位宽度按 COUI 外置按钮方式收缩让位，按钮本体保持右缘锚定、朝右滑出缩小。
+ * 槽位宽度与按钮缩放、水平偏移共用同一个 [slotProgress]：结果态为 1（按钮 1 倍、靠右），
+ * 编辑态为 0（按钮 0.5 倍、向右滑出屏幕），双向同一弹簧、完全对称。
  */
 @Composable
 private fun SearchSwitchSlot(
     visible: State<Boolean>,
-    exiting: Boolean,
     slotProgress: Animatable<Float, AnimationVector1D>,
-    scale: Animatable<Float, AnimationVector1D>,
     multiVm: MultiSourceSearchViewModel,
 ) {
     val isVisible = visible.value
-    val scaleValue = scale.value
+    val progress = slotProgress.value
+    val scaleValue = SearchOuterButtonInitScale + (1f - SearchOuterButtonInitScale) * progress
     val buttonSize = Spacing.circleButton * scaleValue
-    val buttonOffset = if (exiting) {
-        val exitProgress = ((1f - scaleValue) / (1f - SearchOuterButtonExitEndScale))
-            .coerceIn(0f, 1f)
-        SearchOuterButtonExitOffset * exitProgress
-    } else {
-        val enterProgress = ((scaleValue - SearchOuterButtonInitScale) /
-            (1f - SearchOuterButtonInitScale)).coerceIn(0f, 1f)
-        SearchOuterButtonEnterOffset * (1f - enterProgress)
-    }
+    val buttonOffset = SearchOuterButtonOffset * (1f - progress)
     Box(
         modifier = Modifier.layout { measurable, constraints ->
             if (!isVisible) {
@@ -441,8 +413,7 @@ private fun SearchSwitchSlot(
             }
             val reachPx = (Spacing.topBarItemGap + Spacing.circleButton).roundToPx()
             // 保留弹簧过冲（COUI 胶囊回弹时宽度会略微过冲），只限制不能为负
-            val progress = slotProgress.value.coerceAtLeast(0f)
-            val slotWidth = (reachPx * progress).toInt().coerceAtLeast(0)
+            val slotWidth = (reachPx * progress.coerceAtLeast(0f)).toInt().coerceAtLeast(0)
             val fullButtonPx = Spacing.circleButton.roundToPx()
             val buttonCap = if (constraints.hasBoundedWidth) {
                 minOf(fullButtonPx, constraints.maxWidth)
