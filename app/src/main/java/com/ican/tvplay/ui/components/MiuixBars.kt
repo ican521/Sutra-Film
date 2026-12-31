@@ -1,17 +1,52 @@
 package com.ican.tvplay.ui.components
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.InputField
 import io.github.suqi8.coui.kmp.basic.SearchBarDefaults
+import io.github.suqi8.coui.kmp.effect.COUIMaterialEffect
+import io.github.suqi8.coui.kmp.effect.COUIMaterialEffect.materialPanel
+import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.basic.Search
+import io.github.suqi8.coui.kmp.squircle.SquircleShape
+import io.github.suqi8.coui.kmp.squircle.isSquircleEnabled
+import io.github.suqi8.coui.kmp.theme.COUIRoundCorner
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.theme.LocalContentColor
 
@@ -87,6 +122,142 @@ fun MiuixSearchInput(
                     enabled = enabled,
                 )
             }
+        }
+    }
+}
+
+/**
+ * 与 COUI InputField 同外观的搜索输入框，但改用 Compose 状态版 BasicTextField（TextFieldState）。
+ * 旧版 String value 重载在点击改变光标位置时容易反复重建光标手柄；状态版同时方便把光标精确放到末尾。
+ */
+@Composable
+fun CouiSearchInputField(
+    state: TextFieldState,
+    onSearch: (String) -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    focusRequester: FocusRequester? = null,
+) {
+    CouiSettingsTheme {
+        // COUITheme 重载不提供 LocalContentColor，输入文字默认取它
+        CompositionLocalProvider(LocalContentColor provides COUITheme.colorScheme.labelPrimary) {
+            val colors = SearchBarDefaults.searchBarColors()
+            val material = LocalCOUIMaterialEffectEnabled.current
+            val interactionSource = remember { MutableInteractionSource() }
+            val clearInteractionSource = remember { MutableInteractionSource() }
+            val shape = if (isSquircleEnabled()) {
+                remember { SquircleShape(COUIRoundCorner.Full, COUIRoundCorner.CapsuleWeight) }
+            } else {
+                CircleShape
+            }
+            val textColor = LocalContentColor.current
+            val inputTextStyle = COUITheme.textStyles.bodyXL
+                .copy(fontSize = SearchBarDefaults.InputFieldFontSize)
+                .copy(color = textColor)
+            val labelStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontSize = SearchBarDefaults.InputFieldFontSize,
+            )
+            val cursorBrush = SolidColor(COUITheme.colorScheme.primary)
+            val query = state.text.toString()
+            val labelText = if (query.isEmpty()) label else ""
+            val hintColor = colors.labelColor
+            val fieldModifier = if (focusRequester != null) {
+                modifier.height(48.dp).focusRequester(focusRequester)
+            } else {
+                modifier.height(48.dp)
+            }
+            BasicTextField(
+                state = state,
+                modifier = fieldModifier,
+                lineLimits = TextFieldLineLimits.SingleLine,
+                textStyle = inputTextStyle,
+                cursorBrush = cursorBrush,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                onKeyboardAction = KeyboardActionHandler { onSearch(state.text.toString()) },
+                interactionSource = interactionSource,
+                decorator = TextFieldDecorator { innerTextField ->
+                    val panelModifier = if (material) {
+                        Modifier.materialPanel(
+                            interactionSource = interactionSource,
+                            cornerRadius = COUIRoundCorner.Full,
+                            motionEnabled = true,
+                            spotLightSuppressed = { false },
+                            shadowProgress = { 1f },
+                        )
+                    } else {
+                        Modifier.background(color = colors.backgroundColor, shape = shape)
+                    }
+                    Box(
+                        modifier = panelModifier,
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.Icon(
+                                imageVector = COUIIcons.Basic.Search,
+                                contentDescription = null,
+                                tint = colors.iconColor,
+                                modifier = Modifier.padding(
+                                    start = SearchBarDefaults.LeadingIconStartPadding,
+                                    end = SearchBarDefaults.LeadingIconEndPadding,
+                                ),
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = SearchBarDefaults.EditTextEndGap)
+                                    .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (labelText.isNotEmpty()) {
+                                    BasicText(
+                                        text = labelText,
+                                        style = labelStyle.copy(color = hintColor),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                innerTextField()
+                            }
+                            if (query.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(SearchBarDefaults.InnerButtonSize)
+                                        .clip(CircleShape)
+                                        .clickable(
+                                            interactionSource = clearInteractionSource,
+                                            indication = null,
+                                            onClick = onClear,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Canvas(modifier = Modifier.size(SearchBarDefaults.ClearButtonVisualSize)) {
+                                        drawCircle(color = colors.clearIconColor)
+                                        val half = 4.1.dp.toPx()
+                                        val stroke = 1.6.dp.toPx()
+                                        drawLine(
+                                            color = Color.White,
+                                            start = Offset(center.x - half, center.y - half),
+                                            end = Offset(center.x + half, center.y + half),
+                                            strokeWidth = stroke,
+                                        )
+                                        drawLine(
+                                            color = Color.White,
+                                            start = Offset(center.x - half, center.y + half),
+                                            end = Offset(center.x + half, center.y - half),
+                                            strokeWidth = stroke,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
         }
     }
 }

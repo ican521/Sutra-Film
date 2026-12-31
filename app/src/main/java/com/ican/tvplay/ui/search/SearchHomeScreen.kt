@@ -1,6 +1,5 @@
 package com.ican.tvplay.ui.search
 
-import android.os.Build
 import com.ican.tvplay.ui.components.barBackdropLayer
 import com.ican.tvplay.ui.components.barBlurBackground
 import com.ican.tvplay.ui.components.barContainerColor
@@ -37,6 +36,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -65,7 +67,7 @@ import androidx.tv.material3.Text
 import com.ican.tvplay.ui.MultiSourceSearchViewModel
 import com.ican.tvplay.ui.SearchViewModel
 import com.ican.tvplay.ui.appViewModel
-import com.ican.tvplay.ui.components.MiuixSearchInput
+import com.ican.tvplay.ui.components.CouiSearchInputField
 import com.ican.tvplay.ui.components.pageHorizontalPadding
 import com.ican.tvplay.ui.components.topBarPadding
 import com.ican.tvplay.ui.components.tvCardEffect
@@ -120,10 +122,11 @@ fun SearchHomeScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val multiVm = appViewModel { MultiSourceSearchViewModel(context) }
 
-    var queryText by remember { mutableStateOf(initialQuery) }
+    val searchFieldState = rememberTextFieldState(initialQuery)
+    val textSyncSuppressed = remember { booleanArrayOf(false) }
+    val queryText = searchFieldState.text.toString()
     // 首页搜索胶囊进入本页即展开并弹键盘（空白搜索框）；从热词/卡片直达结果时保持收起，不弹键盘
     val startEditing = initialQuery.isBlank()
-    var expanded by remember { mutableStateOf(startEditing) }
     // true = 编辑态（历史 + 推荐）；false = 结果态
     var editing by remember { mutableStateOf(startEditing) }
     // COUI SearchBar 外置按钮动画：搜索栏开始收缩的同时，右侧按钮从右侧滑入并从 0.5 倍放大出现；
@@ -137,6 +140,28 @@ fun SearchHomeScreen(
     var pendingSearchFocus by remember { mutableStateOf(false) }
     var editTransitionRunning by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+
+    // 输入框内容变化（用户输入/删除）同步到搜索建议与编辑态；程序化填词时跳过，避免提交后闪回编辑态
+    LaunchedEffect(searchFieldState) {
+        var lastText = searchFieldState.text.toString()
+        snapshotFlow { searchFieldState.text.toString() }.collect { text ->
+            if (text == lastText) return@collect
+            lastText = text
+            if (textSyncSuppressed[0]) {
+                textSyncSuppressed[0] = false
+            } else {
+                vm.onQueryChange(text)
+                editing = true
+            }
+        }
+    }
+
+    // 首页空白搜索入口：进入即聚焦弹键盘
+    LaunchedEffect(Unit) {
+        if (startEditing) {
+            searchFocusRequester.requestFocus()
+        }
+    }
 
     // 输入时点击搜索栏以外区域（含历史/推荐词）收起输入法：清焦点（InputField 收起态不自接管外部点击）
     val focusManager = LocalFocusManager.current
@@ -187,11 +212,15 @@ fun SearchHomeScreen(
         val q = keyword.trim()
         if (q.isEmpty()) return
         // 提交即离开输入态：先收起输入法，再切换到结果态。
-        // 不能把 expanded 置 false：COUI InputField 收起时会自动清空 query，
-        // 回调 onQueryChange("") 会把 editing 重新设回 true，导致闪回搜索页。
         focusManager.clearFocus()
         vm.addHistory(q)
-        queryText = q
+        if (searchFieldState.text.toString() != q) {
+            textSyncSuppressed[0] = true
+            searchFieldState.edit {
+                replace(0, length, q)
+                selection = TextRange(length)
+            }
+        }
         editing = false
         multiVm.searchAll(q)
     }
@@ -209,6 +238,7 @@ fun SearchHomeScreen(
     // 把顶栏 lambda 自身也 remember 住，状态值通过 State 委托读取，始终是最新值。
     val topBar: @Composable () -> Unit = remember {
         {
+            val barText = searchFieldState.text.toString()
             Box {
                 // 毛玻璃背景单独一层，不把前景控件录进它的裁剪层，
                 // 否则搜索栏材质阴影会在顶栏底缘被硬裁出一条分界线
@@ -245,42 +275,24 @@ fun SearchHomeScreen(
                         )
                     }
 
-                    // COUI 原生胶囊搜索框（左搜索图标 + 输入后右侧清除钮，IME 搜索键提交）
+                    // COUI 同款胶囊搜索框（状态版 BasicTextField，避免旧 value 重载点击时光标手柄连闪）
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             // 距返回钮的间距（右侧距屏幕保持 pageHorizontalPadding 16dp 不变）
                             .padding(start = Spacing.topBarItemGap),
                     ) {
-                        MiuixSearchInput(
-                            query = queryText,
-                            onQueryChange = {
-                                queryText = it
-                                currentVm.onQueryChange(it)
-                                // 输入即回到编辑态（显示历史 + 实时推荐）
+                        CouiSearchInputField(
+                            state = searchFieldState,
+                            onSearch = { submit(it) },
+                            onClear = {
+                                searchFieldState.edit { replace(0, length, "") }
+                                currentVm.onQueryChange("")
                                 editing = true
                             },
-                            onSearch = { submit(it) },
                             label = "搜索影片、剧集",
-                            expanded = expanded,
-                            onExpandedChange = {
-                                // API 28+ 收起态也能正常聚焦输入；不把 expanded 置 true，
-                                // 避免 COUI InputField 的 LaunchedEffect(expanded) 再 requestFocus 一次，
-                                // 与点击聚焦叠加导致光标手柄反复闪。旧版系统仍需保持展开以启用输入。
-                                if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.O_MR1) {
-                                    expanded = it
-                                }
-                                // 结果态点击搜索栏 → 回到编辑态并保留当前词；
-                                // 补一次 onQueryChange，让「推荐」区按当前词即时给出相关影片名。
-                                // 已在编辑态（重复点/重新聚焦）时不重复触发，避免建议流与搜索框无谓重组
-                                if (it && !editing) {
-                                    editing = true
-                                    currentVm.onQueryChange(queryText)
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFocusRequester),
+                            focusRequester = searchFocusRequester,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         if (!editing || editTransitionRunning) {
                             // 结果态或切回编辑态的过渡期间盖一层透明点击区（右侧让出 36dp 清除钮）：
@@ -290,12 +302,13 @@ fun SearchHomeScreen(
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .padding(end = if (queryText.isNotEmpty()) 36.dp else 0.dp)
+                                    .padding(end = if (barText.isNotEmpty()) 36.dp else 0.dp)
                                     .pointerInput(Unit) {
                                         detectTapGestures {
                                             pendingSearchFocus = true
                                             editing = true
-                                            currentVm.onQueryChange(queryText)
+                                            searchFieldState.edit { selection = TextRange(length) }
+                                            currentVm.onQueryChange(searchFieldState.text.toString())
                                         }
                                     },
                             )
