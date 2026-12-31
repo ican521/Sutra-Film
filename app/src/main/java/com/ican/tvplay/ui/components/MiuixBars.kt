@@ -182,7 +182,8 @@ fun CouiSearchInputField(
                         Modifier.materialPanel(
                             interactionSource = interactionSource,
                             cornerRadius = COUIRoundCorner.Full,
-                            motionEnabled = true,
+                            // 输入框不能套按压缩放：点击已聚焦的输入框时光标手柄会随缩放层每帧重排而连闪
+                            motionEnabled = false,
                             spotLightSuppressed = { false },
                             shadowProgress = { 1f },
                         )
