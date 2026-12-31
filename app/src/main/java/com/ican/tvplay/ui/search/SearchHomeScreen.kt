@@ -217,11 +217,18 @@ fun SearchHomeScreen(
                         .matchParentSize()
                         .barBlurBackground(currentBarColor),
                 )
+                val barPadding = topBarPadding()
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(topBarPadding())
+                        // 右侧 16dp 内边距交给右侧切换钮槽位统一占位：
+                        // 槽位宽度 = 右侧内边距 + 按钮槽位 × 弹簧进度，弹簧过冲时槽位可短暂小于 16dp，
+                        // 让搜索栏右缘能略微伸出内边距再回弹，把弹簧观感落在搜索栏上
+                        .padding(
+                            top = barPadding.calculateTopPadding(),
+                            start = pageHorizontalPadding(),
+                        )
                         // 状态栏下缘 → 搜索栏顶 16dp（与首页搜索栏一致）；
                         // 搜索栏底 → 顶栏底 16dp，顶栏底缘直接贴下方内容
                         .padding(
@@ -409,14 +416,18 @@ private fun SearchSwitchSlot(
     val scaleValue = SearchOuterButtonInitScale + (1f - SearchOuterButtonInitScale) * progress
     val buttonSize = Spacing.circleButton * scaleValue
     val buttonOffset = SearchOuterButtonOffset * (1f - progress)
+    // 顶栏右侧 16dp 内边距由本槽位统一占位：槽位宽度 = 内边距 + (间距 + 按钮) × 进度，
+    // 进度过冲为负时槽位略窄于内边距，搜索栏右缘短暂多伸出一点再回弹
+    val endPadding = pageHorizontalPadding()
     Box(
         modifier = Modifier.layout { measurable, constraints ->
+            val endPaddingPx = endPadding.roundToPx()
             if (!isVisible) {
-                return@layout layout(0, 0) {}
+                // 按钮隐藏时仍占住右侧内边距，搜索栏保持 16dp 右边距
+                return@layout layout(endPaddingPx, 0) {}
             }
             val reachPx = (Spacing.topBarItemGap + Spacing.circleButton).roundToPx()
-            // 保留弹簧过冲（COUI 胶囊回弹时宽度会略微过冲），只限制不能为负
-            val slotWidth = (reachPx * progress.coerceAtLeast(0f)).toInt().coerceAtLeast(0)
+            val slotWidth = (endPaddingPx + reachPx * progress).toInt().coerceAtLeast(0)
             val fullButtonPx = Spacing.circleButton.roundToPx()
             val buttonCap = if (constraints.hasBoundedWidth) {
                 minOf(fullButtonPx, constraints.maxWidth)
@@ -429,7 +440,7 @@ private fun SearchSwitchSlot(
             )
             layout(slotWidth, placeable.height) {
                 // 始终把按钮右缘锚定在行尾：槽位左移时按钮不会跟着左移，而是朝右滑出
-                placeable.placeRelative(slotWidth - placeable.width, 0)
+                placeable.placeRelative(slotWidth - endPaddingPx - placeable.width, 0)
             }
         },
     ) {
