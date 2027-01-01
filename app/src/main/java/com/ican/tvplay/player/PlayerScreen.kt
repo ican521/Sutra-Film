@@ -6082,7 +6082,8 @@ private fun SubtitleSettingSideSheet(
                 }
             }
             // 顶部三个 Tab（外观/调节/偏移）用胶囊分段选择器（按压缩放 + 水滴拉伸），
-            // 配色适配播放页深色面板：轨道沿用面板 chip 的 white 10%，指示器略亮、选中字保持主题色
+            // 配色适配播放页深色面板：轨道沿用面板 chip 的 white 10%，指示器略亮；
+            // 已有指示器标识选中，选中/未选中文字同色不变色
             CouiDialogTheme(forceDark = true) {
                 PlainSegmentSelector(
                     items = listOf("外观", "调节", "偏移"),
@@ -6093,7 +6094,7 @@ private fun SubtitleSettingSideSheet(
                     colors = SegmentButtonColors(
                         backgroundColor = chipFill,
                         indicatorColor = Color.White.copy(alpha = 0.18f),
-                        selectedTextColor = chipSelectedText,
+                        selectedTextColor = chipUnselectedText,
                         unselectedTextColor = chipUnselectedText,
                         indicatorShadowColor = Color.Black.copy(alpha = 0.10f),
                         indicatorShadowEndColor = Color.Transparent,
