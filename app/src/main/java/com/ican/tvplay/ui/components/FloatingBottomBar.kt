@@ -467,15 +467,17 @@ fun FloatingBottomBar(
     val indicatorRight = remember { Animatable(0f) }
     var indicatorPressed by remember { mutableStateOf(false) }
     var indicatorDragging by remember { mutableStateOf(false) }
+    var indicatorMoved by remember { mutableStateOf(false) }
     var indicatorSettleGeneration by remember { mutableIntStateOf(0) }
     val indicatorPressTarget = if (indicatorHeightPx > 0f) {
         ((indicatorHeightPx - with(density) { 10.dp.toPx() }) / indicatorHeightPx).coerceAtLeast(0.9f)
     } else {
         1f
     }
+    val indicatorScaled = indicatorPressed && !indicatorMoved
     val indicatorScale by animateFloatAsState(
-        targetValue = if (indicatorPressed) indicatorPressTarget else 1f,
-        animationSpec = if (indicatorPressed) IndicatorPressDownSpring else IndicatorPressUpSpring,
+        targetValue = if (indicatorScaled) indicatorPressTarget else 1f,
+        animationSpec = if (indicatorScaled) IndicatorPressDownSpring else IndicatorPressUpSpring,
         label = "bottomBarIndicatorPress",
     )
 
@@ -593,6 +595,7 @@ fun FloatingBottomBar(
                 ).x
                 indicatorPressed = true
                 indicatorDragging = true
+                indicatorMoved = false
                 animationScope.launch { indicatorLeft.animateTo(pressedLeft, IndicatorLeadSpring) }
                 animationScope.launch { indicatorRight.animateTo(pressedLeft + slotWidth, IndicatorTrailSpring) }
                 var grabOffset = Float.NaN
@@ -625,6 +628,7 @@ fun FloatingBottomBar(
                             }
                             // 保留按下时的落点，不跟随还没收敛的弹簧
                             grabOffset = down.position.x - pressedLeft
+                            indicatorMoved = true
                         }
                         val currentWidth = size.width.toFloat()
                         val currentSlot = ((currentWidth - indicatorEdgeInsetPx * 2f) / tabsCount)
@@ -667,6 +671,7 @@ fun FloatingBottomBar(
                 } finally {
                     indicatorPressed = false
                     indicatorDragging = false
+                    indicatorMoved = false
                     indicatorSettleGeneration++
                 }
             }
