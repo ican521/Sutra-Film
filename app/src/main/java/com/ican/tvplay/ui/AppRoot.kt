@@ -513,7 +513,6 @@ fun AppRoot() {
                                 onClick = { activateTab(tab) },
                                 modifier = Modifier.defaultMinSize(minWidth = 76.dp),
                                 normalStyle = normalBottomBar,
-                                tabIndex = tab,
                             ) {
                                 // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
                                 Icon(

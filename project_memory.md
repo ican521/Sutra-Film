@@ -137,18 +137,7 @@
     按下时胶囊 `lerp(1, 1+16dp/宽, p)`、指示器 `scaleX/scaleY` + 速度挤压、tab 内容 `lerp(1, 1.2, p)`。
     静止时 `p = 0` → 指示器只是「浅色黑 10% / 深色白 10%」一层平涂。**不要把 p 写死成 1**，
     那样就是「一直按住」的一帧被冻住（踩过）。因此 `pressFeedbackEnabled = glassActive`：
-    关掉液态玻璃时不再走 KernelSU 那套 `pressProgress` 缩放；纯色/毛玻璃改走单独的 MIUI X 按压（见下）。
-  - **纯色 / 毛玻璃指示器按压与拖动动效对齐 MIUI X 0.9.5 `GlassNavigationBar`（2027-01-01，主人确认只改这两态）**：
-    **外观沿用底栏原有尺寸与配色**（高 56dp、整格宽、静息主题色 15%，不照搬 MIUI X 的 48dp / overhang 5dp / 6% 观感——那样和本底栏不和谐，主人明确批评过）；
-    只借用其动效：按下背景胶囊缩到 0.9（按下 0.99/0.15s、松手 0.99/0.3s），按压填充加深（浅色 26%、深色 30%），
-    手指所在 tab 内容 alpha 降到 0.6（150ms CubicBezier(0.33,0,0.67,1)）。
-    **图标/文字副本必须放在缩放层外**，否则按压缩放时指示器里的图标文字会一起缩放（踩过）。
-    拖动保留按下抓取偏移；同格临界阻尼跟手（1/0.15s）并按 `|位移|*4` 上限 60px 拉伸拖尾（右拖拉长左缘、左拖拉长右缘），
-    跨格清零拖尾、前缘 0.7/0.4s、后缘 0.75/0.5s，越界夹在内容区内。**液态玻璃态不改**，仍逐行对齐 KernelSU 的 `pressProgress`。
-  - 纯色/毛玻璃指示器覆盖层挂在 `IntrinsicSize.Min` 的 Box 里，`Modifier.layout` 在 intrinsic 测量阶段（约束无界）必须返回 0 尺寸，
-    否则会把 `Infinity` 当布局尺寸在启动时直接闪退（踩过，commit `b8449fc`）。
-  - 纯色/毛玻璃的 tab 按压变淡由 `FloatingBottomBarItem(tabIndex)` + `LocalFloatingBottomBarPressedIndex` 驱动，
-    `AppRoot` 调用处必须传 `tabIndex = tab`，否则手指所在 tab 不会变淡。
+    关掉液态玻璃时保持无缩放，开着才吃按压。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
