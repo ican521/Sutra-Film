@@ -422,7 +422,7 @@ fun FloatingBottomBar(
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
     // 纯色态指示器按压反馈（照 MIUI X GlassNavigationIndicator）：只缩背景胶囊到 0.9，
-    // 图标文字不缩放；按下到松手全程保持缩放，松手才回弹；底层挖空范围同步缩放避免透明洞
+    // 图标文字不缩放；按下到松手全程保持缩放，松手才回弹；底层挖空保持整格不随缩放
     val plainBarMode = !glassActive && !frosted
     var plainIndicatorPressed by remember { mutableStateOf(false) }
     val plainIndicatorScaled = plainBarMode && plainIndicatorPressed
@@ -628,26 +628,20 @@ fun FloatingBottomBar(
                             if (tabWidthPx <= 0f) {
                                 this@drawWithContent.drawContent()
                             } else {
-                                // 挖空窗口与指示器同步缩放（纯色态），缩出来的四周仍由底栏底色正常绘制
-                                val cutoutScale = if (frosted) 1f else plainIndicatorScale
-                                val slotCenterX = if (isLtr) {
-                                    dampedDragAnimation.value * tabWidthPx + tabWidthPx * 0.5f
+                                val windowStart = if (isLtr) {
+                                    dampedDragAnimation.value * tabWidthPx
                                 } else {
-                                    size.width - (dampedDragAnimation.value * tabWidthPx + tabWidthPx * 0.5f)
+                                    size.width - dampedDragAnimation.value * tabWidthPx - tabWidthPx
                                 }
-                                val cutoutWidth = tabWidthPx * cutoutScale
-                                val cutoutHeight = size.height * cutoutScale
-                                val windowStart = slotCenterX - cutoutWidth * 0.5f
-                                val windowTop = (size.height - cutoutHeight) * 0.5f
                                 val pill = Path().apply {
                                     addOutline(
                                         pillShape.createOutline(
-                                            Size(cutoutWidth, cutoutHeight),
+                                            Size(tabWidthPx, size.height),
                                             layoutDirection,
                                             this@drawWithContent,
                                         )
                                     )
-                                    translate(Offset(windowStart, windowTop))
+                                    translate(Offset(windowStart, 0f))
                                 }
                                 clipPath(pill, ClipOp.Difference) {
                                     this@drawWithContent.drawContent()

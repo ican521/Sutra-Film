@@ -143,9 +143,9 @@
     因此**只缩里面那层背景胶囊 Box**（`matchParentSize()` + `graphicsLayer` 0.9 + `clip` + `background`），
     **绝不要把缩放挂到外层整个指示器胶囊上**，否则图标文字会跟着缩小（主人明确否决过）。
     按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`，按下到抬手恒为 true）。
-    同时底层 Row 的 `ClipOp.Difference` 挖空窗口必须乘同一个 `plainIndicatorScale`，
-    否则胶囊缩出来后四周露出的是**没画底色的透明洞**（透出后面页面内容）。
-    缩小后四周那一圈底栏白底是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
+    底层 Row 的 `ClipOp.Difference` 挖空窗口**保持整格、不要跟着缩放**（基线结构，只用来隐藏胶囊内的底层普通内容；
+    把它乘缩放会让底层黑色内容在缩小后的环里重新画回、与主题色副本叠出脏边）。
+    缩小后四周露出的底栏白边是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
