@@ -138,12 +138,14 @@
     静止时 `p = 0` → 指示器只是「浅色黑 10% / 深色白 10%」一层平涂。**不要把 p 写死成 1**，
     那样就是「一直按住」的一帧被冻住（踩过）。因此 `pressFeedbackEnabled = glassActive`：
     关掉液态玻璃时保持无缩放，开着才吃按压。
-  - **纯色底栏指示器按压缩放（2027-01-01 主人确认）**：只作用于纯色态（非玻璃且非毛玻璃），
-    按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（不要做成“拖动开始就恢复整格”）；
-    缩放挂在外层指示器胶囊 `graphicsLayer` 上，让蓝底与主题色图标文字**一起缩**、缩放中心一致，
-    图标文字不会露在胶囊外；同时底层 Row 的 `ClipOp.Difference` 挖空窗口必须乘同一个 `plainIndicatorScale`，
-    否则胶囊缩出来后四周露出的是**没画底色的透明洞**（透出后面页面内容），这就是那圈“透明边”的根因。
-    缩小后四周剩下的一圈底栏白底是 0.9 缩放的几何结果，主人已接受；毛玻璃与液态玻璃分支不要跟着改。
+  - **纯色底栏指示器按压缩放（2027-01-01 主人最终确认，照 MIUI X `GlassNavigationIndicator`）**：只作用于纯色态
+    （非玻璃且非毛玻璃）。`GlassNavigationIndicator` 在 MIUI X 里**只画背景胶囊**，图标文字在外层 Row 独立绘制，
+    因此**只缩里面那层背景胶囊 Box**（`matchParentSize()` + `graphicsLayer` 0.9 + `clip` + `background`），
+    **绝不要把缩放挂到外层整个指示器胶囊上**，否则图标文字会跟着缩小（主人明确否决过）。
+    按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`，按下到抬手恒为 true）。
+    同时底层 Row 的 `ClipOp.Difference` 挖空窗口必须乘同一个 `plainIndicatorScale`，
+    否则胶囊缩出来后四周露出的是**没画底色的透明洞**（透出后面页面内容）。
+    缩小后四周那一圈底栏白底是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
@@ -509,7 +511,8 @@
 - 现象：Scene 显示 165fps / gfxinfo 静止 3 秒约 1000 帧（发烫、耗电），Scene 里 KernelSU 是 0 帧。
 - 根因两处（其它 page content / LaunchedEffect / Hero / Categorized 全是烟雾弹，被 GIF 满帧掩盖）：
   1. 左上角嫌弃按钮 AsyncImage(model = R.raw.xianqi) 是 155KB 循环 GIF，每帧 invalidate → 165Hz 重绘；
-     已改为静态首帧 es/drawable-nodpi/xianqi_static.png + Image(painterResource(...))，点击/长按/尺寸不变，
+     已改为静态首帧 
+es/drawable-nodpi/xianqi_static.png + Image(painterResource(...))，点击/长按/尺寸不变，
      xianqi.gif 资源保留不删（方便回退）。
   2. Hero 轮播进度条原 while(true){ withFrameNanos{...} } 按 33ms 刷新 progress 约 30fps 重绘；
      已去掉 progress 状态与 30Hz 循环，**视觉上不显示进度条**（当前页那格直接铺主题色高亮），

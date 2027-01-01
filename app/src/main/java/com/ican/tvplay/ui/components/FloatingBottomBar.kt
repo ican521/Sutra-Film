@@ -421,8 +421,8 @@ fun FloatingBottomBar(
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
-    // 纯色态指示器按压反馈：按下后整颗胶囊（蓝底+主题色图标文字）一起缩到 0.9，
-    // 拖动全程保持缩放、松手才回弹；底层挖空范围同步缩放，避免四周露出透明洞
+    // 纯色态指示器按压反馈（照 MIUI X GlassNavigationIndicator）：只缩背景胶囊到 0.9，
+    // 图标文字不缩放；按下到松手全程保持缩放，松手才回弹；底层挖空范围同步缩放避免透明洞
     val plainBarMode = !glassActive && !frosted
     var plainIndicatorPressed by remember { mutableStateOf(false) }
     val plainIndicatorScaled = plainBarMode && plainIndicatorPressed
@@ -784,11 +784,6 @@ fun FloatingBottomBar(
                         .graphicsLayer {
                             val progressOffset = dampedDragAnimation.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                            // 纯色态：整颗胶囊（含内部主题色图标文字）一起按压缩放，图标文字始终居中不超出
-                            if (!frosted) {
-                                scaleX = plainIndicatorScale
-                                scaleY = plainIndicatorScale
-                            }
                         }
                         // 必须裁剪到胶囊范围：指示器内是整条 tab 内容的主题色副本，只露出当前页那一格
                         .clip(pillShape)
@@ -796,10 +791,20 @@ fun FloatingBottomBar(
                         .width(tabWidthDp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    // 指示器背景：尺寸恒定，缩放统一由外层 graphicsLayer 承担
+                    // 指示器背景：仅纯色态背景胶囊按压缩放；主题色图标文字副本不参与缩放
                     Box(
                         Modifier
                             .matchParentSize()
+                            .then(
+                                if (!frosted) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = plainIndicatorScale
+                                        scaleY = plainIndicatorScale
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clip(pillShape)
                             // 关闭毛玻璃：浅色 #E1ECFE（KernelSU 同款视觉），深色主题色 15%
                             .background(plainIndicatorColor, pillShape),
