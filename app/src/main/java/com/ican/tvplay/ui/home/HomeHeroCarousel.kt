@@ -143,7 +143,6 @@ fun HomeHeroCarousel(
     onBoundsChanged: (Rect?) -> Unit = {},
 ) {
     val container = LocalWindowInfo.current.containerDpSize
-    val phone = minOf(container.width, container.height) < 600.dp
     val sideReady = sideBoard != null && sideBoard.items.isNotEmpty()
     val showSide = heroShowsSideBoard(container) && (sideReady || sidePlaceholder)
 
@@ -182,22 +181,22 @@ fun HomeHeroCarousel(
             }
         }
     } else {
-        // 竖屏（手机竖屏 / 平板竖屏）走 COUI 原生 Banner：中间大卡 + 两侧缩小露出；
-        // 横屏带右侧榜单时仍保留原单卡 HeroPager。
+        // 竖屏（手机竖屏 / 平板竖屏）走 COUI 原生 Banner：单张大卡左右各距屏幕 16dp，
+        // 不露两侧预览；横屏带右侧榜单时仍保留原单卡 HeroPager。
         HeroBanner(
             items = items,
             onItemClick = onItemClick,
             modifier = modifier
                 .fillMaxWidth()
-                .then(if (phone) Modifier.aspectRatio(16f / 9f) else Modifier.height(HeroTabletHeight))
                 .onGloballyPositioned { onBoundsChanged(it.boundsInWindow()) },
         )
     }
 }
 
 /**
- * 竖屏 hero：COUI 原生 `Banner` 的 Pager 形态，`scalePages` 让当前页居中为 1.0，
- * 左右相邻页缩到 0.85 并在两侧露出；圆角、指示器、自动轮播与触摸暂停都直接走 COUI 实现。
+ * 竖屏 hero：COUI 原生 `Banner` 的 Pager 形态。外层保留通栏宽度，卡片内部左右各让出
+ * [Spacing.pageHorizontal]（16dp），恢复旧版单卡大小；页面间距与两侧预览宽度都为 0，
+ * 不显示左右预览小卡，也不做翻页缩放。指示器、自动轮播与触摸暂停仍走 COUI 实现。
  */
 @Composable
 private fun HeroBanner(
@@ -205,15 +204,9 @@ private fun HeroBanner(
     onItemClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (items.isEmpty()) {
-        // 空海报占位：只有底色，不画任何文字/指示器（数据没到或没网时保持位置不跳）
-        Box(
-            modifier = modifier
-                .couiCardSurface(MiuixTheme.colorScheme.surfaceContainerHigh),
-        )
-        return
-    }
-    val wide = LocalWindowInfo.current.containerDpSize.width >= 600.dp
+    val windowSize = LocalWindowInfo.current.containerDpSize
+    val wide = windowSize.width >= 600.dp
+    val phone = minOf(windowSize.width, windowSize.height) < 600.dp
     val multiple = items.size > 1
     val context = LocalContext.current
     val retainedUrls = remember(items) {
@@ -221,9 +214,23 @@ private fun HeroBanner(
     }
     LaunchedEffect(retainedUrls) { HeroImageCache.retain(retainedUrls) }
     BoxWithConstraints(modifier = modifier) {
+        val cardHorizontalInset = Spacing.pageHorizontal
+        val cardWidth = (maxWidth - cardHorizontalInset * 2).coerceAtLeast(0.dp)
+        val cardHeight = if (phone) cardWidth * (9f / 16f) else HeroTabletHeight
+        if (items.isEmpty()) {
+            // 空海报占位：只留底色、保持卡片位置与尺寸不跳（左右仍距屏幕 16dp）
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = cardHorizontalInset)
+                    .height(cardHeight)
+                    .couiCardSurface(MiuixTheme.colorScheme.surfaceContainerHigh),
+            )
+            return@BoxWithConstraints
+        }
         val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(1) }
-        val heightPx = with(density) { maxHeight.roundToPx().coerceAtLeast(1) }
+        val widthPx = with(density) { cardWidth.roundToPx().coerceAtLeast(1) }
+        val heightPx = with(density) { cardHeight.roundToPx().coerceAtLeast(1) }
         // 进程级缓存 + 按卡片实际像素尺寸预加载：所有页的图都在这里统一加载，
         // Banner 首尾瞬移或切页回来时直接同步拿已解码位图，不再重建 AsyncImage 等加载
         val primaryStates = items.map { item ->
@@ -247,80 +254,88 @@ private fun HeroBanner(
             }
         }
 
-        HeroLoopBanner(
-            pageCount = items.size,
-            modifier = Modifier.fillMaxSize(),
-            autoLoop = multiple,
-            showIndicator = multiple,
-            loopDurationMillis = HERO_INTERVAL_MS.toLong(),
-            cornerRadius = Spacing.corner,
-            pageMargin = 8.dp,
-            startItemWidth = 16.dp,
-            endItemWidth = 16.dp,
-            scalePages = true,
-        ) { index ->
-            val item = items[index.coerceIn(0, items.lastIndex)]
-            val primaryState = primaryStates[index.coerceIn(0, primaryStates.lastIndex)]
-            Box(
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = cardHorizontalInset),
+        ) {
+            HeroLoopBanner(
+                pageCount = items.size,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(MiuixTheme.colorScheme.surfaceContainerHigh)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                    ) { onItemClick(item.title) },
-            ) {
-                HeroBannerBackdrop(
-                    primaryState = primaryState,
-                    primaryIsBackdrop = item.backdrop.isNotBlank(),
-                    posterUrl = item.poster.takeIf { it.isNotBlank() },
-                    widthPx = widthPx,
-                    heightPx = heightPx,
-                    contentDescription = item.title,
-                    modifier = Modifier.fillMaxSize(),
-                )
-
-                // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
+                    .fillMaxWidth()
+                    .height(cardHeight),
+                autoLoop = multiple,
+                showIndicator = multiple,
+                loopDurationMillis = HERO_INTERVAL_MS.toLong(),
+                cornerRadius = Spacing.corner,
+                pageMargin = 0.dp,
+                startItemWidth = 0.dp,
+                endItemWidth = 0.dp,
+                scalePages = false,
+            ) { index ->
+                val item = items[index.coerceIn(0, items.lastIndex)]
+                val primaryState = primaryStates[index.coerceIn(0, primaryStates.lastIndex)]
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0.00f to Color.Transparent,
-                                0.30f to Color.Transparent,
-                                0.64f to Color.Black.copy(alpha = 0.45f),
-                                1.00f to Color.Black.copy(alpha = 0.88f),
-                            ),
-                        ),
-                )
-
-                // 文案：手机左右/底 14dp，平板 22/18dp；底距保持 16dp，正好让开 Banner 底部指示器
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(
-                            start = Spacing.pageHorizontal,
-                            end = Spacing.pageHorizontal,
-                            bottom = Spacing.pageHorizontal,
-                        ),
+                        .background(MiuixTheme.colorScheme.surfaceContainerHigh)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) { onItemClick(item.title) },
                 ) {
-                    Text(
-                        text = item.title,
-                        fontSize = if (wide) 22.sp else 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    HeroBannerBackdrop(
+                        primaryState = primaryState,
+                        primaryIsBackdrop = item.backdrop.isNotBlank(),
+                        posterUrl = item.poster.takeIf { it.isNotBlank() },
+                        widthPx = widthPx,
+                        heightPx = heightPx,
+                        contentDescription = item.title,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                    if (item.subtitle.isNotBlank()) {
+
+                    // 底部渐变：自下而上 88% → 45%(36%) → 0(70%)，只压底下三分之一
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.00f to Color.Transparent,
+                                    0.30f to Color.Transparent,
+                                    0.64f to Color.Black.copy(alpha = 0.45f),
+                                    1.00f to Color.Black.copy(alpha = 0.88f),
+                                ),
+                            ),
+                    )
+
+                    // 文案：手机左右/底 14dp，平板 22/18dp；底距保持 16dp，正好让开 Banner 底部指示器
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(
+                                start = Spacing.pageHorizontal,
+                                end = Spacing.pageHorizontal,
+                                bottom = Spacing.pageHorizontal,
+                            ),
+                    ) {
                         Text(
-                            text = item.subtitle,
-                            modifier = Modifier.padding(top = 4.dp),
-                            fontSize = if (wide) 13.sp else 12.sp,
-                            color = Color.White.copy(alpha = 0.8f),
+                            text = item.title,
+                            fontSize = if (wide) 22.sp else 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (item.subtitle.isNotBlank()) {
+                            Text(
+                                text = item.subtitle,
+                                modifier = Modifier.padding(top = 4.dp),
+                                fontSize = if (wide) 13.sp else 12.sp,
+                                color = Color.White.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
             }
