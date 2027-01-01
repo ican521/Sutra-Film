@@ -3,6 +3,7 @@
 
 package com.ican.tvplay.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.SpringSpec
@@ -339,6 +340,8 @@ private fun <T> indicatorSpring(damping: Float, response: Float): SpringSpec<T> 
 private val IndicatorLeadSpring = indicatorSpring<Float>(0.7f, 0.4f)
 private val IndicatorTrailSpring = indicatorSpring<Float>(0.75f, 0.5f)
 private val IndicatorFollowSpring = indicatorSpring<Float>(1f, 0.15f)
+private val IndicatorPressEnterSpring = indicatorSpring<Color>(1f, 0.2f)
+private val IndicatorPressExitSpring = indicatorSpring<Color>(0.95f, 0.35f)
 
 private fun miuixNavigationIndicatorBounds(
     left: Float,
@@ -462,8 +465,20 @@ fun FloatingBottomBar(
     val indicatorHeightPx = with(density) { 56.dp.toPx() }
     val indicatorLeft = remember { Animatable(0f) }
     val indicatorRight = remember { Animatable(0f) }
+    var indicatorPressed by remember { mutableStateOf(false) }
     var indicatorDragging by remember { mutableStateOf(false) }
     var indicatorSettleGeneration by remember { mutableIntStateOf(0) }
+    // 按压反馈：底色加深（不缩放，避免外围露出一圈底栏底色）
+    val pressedIndicatorColor = if (isInDark) {
+        accentColor.copy(alpha = 0.30f)
+    } else {
+        accentColor.copy(alpha = 0.26f)
+    }
+    val indicatorFill by animateColorAsState(
+        targetValue = if (indicatorPressed) pressedIndicatorColor else plainIndicatorColor,
+        animationSpec = if (indicatorPressed) IndicatorPressEnterSpring else IndicatorPressExitSpring,
+        label = "bottomBarIndicatorFill",
+    )
 
     fun animateIndicator(
         targetLeft: Float,
@@ -577,6 +592,7 @@ fun FloatingBottomBar(
                     indicatorEdgeInsetPx,
                     isLtr,
                 ).x
+                indicatorPressed = true
                 indicatorDragging = true
                 animationScope.launch { indicatorLeft.animateTo(pressedLeft, IndicatorLeadSpring) }
                 animationScope.launch { indicatorRight.animateTo(pressedLeft + slotWidth, IndicatorTrailSpring) }
@@ -650,6 +666,7 @@ fun FloatingBottomBar(
                         change.consume()
                     }
                 } finally {
+                    indicatorPressed = false
                     indicatorDragging = false
                     indicatorSettleGeneration++
                 }
@@ -1011,12 +1028,12 @@ fun FloatingBottomBar(
                         }
                     },
                 ) {
-                    // 指示器背景：不整体缩放，避免胶囊四周露出一圈底色空隙
+                    // 指示器背景：保持整格尺寸不缩放，按压时只加深底色，避免四周露出一圈空隙
                     Box(
                         Modifier
                             .matchParentSize()
                             .clip(pillShape)
-                            .background(plainIndicatorColor, pillShape),
+                            .background(indicatorFill, pillShape),
                     )
                     // 主题色图标文字副本：裁到指示器范围内，位置跟随胶囊移动、拖尾、吸附
                     Box(
