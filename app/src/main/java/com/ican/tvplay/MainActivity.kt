@@ -106,14 +106,6 @@ class MainActivity : ComponentActivity() {
     /** 通知栏点击 → 恢复播放页（AppRoot 收集 Players.openPlayerRequest 后导航） */
     private fun handleOpenPlayerIntent(intent: Intent?) {
         val openPlayer = intent?.getBooleanExtra(PlaybackService.EXTRA_OPEN_PLAYER, false) == true
-        if (com.ican.tvplay.BuildConfig.DEBUG) {
-            android.util.Log.i(
-                "MusicResume",
-                "MainActivity.handleOpenPlayer action=${intent?.action} openPlayer=$openPlayer " +
-                    "ctx=${Players.playbackContext?.video?.id}:${Players.playbackContext?.episodeIndex}:${Players.playbackContext?.lineFlag} " +
-                    "alive=${Players.isAlive()}",
-            )
-        }
         if (openPlayer) {
             Players.requestOpenPlayerFromContext()
         }

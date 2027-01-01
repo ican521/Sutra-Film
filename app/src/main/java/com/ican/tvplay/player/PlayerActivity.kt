@@ -126,14 +126,6 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
         val preInit = intent.getBooleanExtra(EXTRA_PRE_INIT, false)
         val forceStart = intent.getBooleanExtra(EXTRA_FORCE_START, false)
         val titleHint = intent.getStringExtra(EXTRA_TITLE_HINT).orEmpty()
-        if (com.ican.tvplay.BuildConfig.DEBUG) {
-            android.util.Log.i(
-                "MusicResume",
-                "PlayerActivity.onCreate vid=$videoId ep=$episodeIndex flag=$flag " +
-                    "preInit=$preInit forceStart=$forceStart action=${intent.action} " +
-                    "flags=0x${intent.flags.toString(16)} saved=${savedInstanceState != null}",
-            )
-        }
 
         setContent {
             val container = appContainer()
@@ -187,14 +179,6 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (com.ican.tvplay.BuildConfig.DEBUG) {
-            android.util.Log.i(
-                "MusicResume",
-                "PlayerActivity.onNewIntent vid=${intent.getStringExtra(EXTRA_VIDEO_ID)} " +
-                    "ep=${intent.getIntExtra(EXTRA_EPISODE_INDEX, 0)} " +
-                    "flag=${intent.getStringExtra(EXTRA_FLAG).orEmpty()} action=${intent.action}",
-            )
-        }
     }
 
     override fun onResume() {
