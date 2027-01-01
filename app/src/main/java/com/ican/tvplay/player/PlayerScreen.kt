@@ -865,9 +865,21 @@ fun PlayerScreen(
         val alive = Players.playbackContext?.takeIf {
             Players.isAlive() && it.video.id == videoId
         }
-        if (alive != null && startEpisode == alive.episodeIndex &&
-            (startFlag.isEmpty() || startFlag == alive.lineFlag)
-        ) {
+        val episodeMatch = alive != null && startEpisode == alive.episodeIndex
+        val flagMatch = alive != null && (startFlag.isEmpty() || startFlag == alive.lineFlag)
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "MusicResume",
+                "PlayerScreen.videoEffect vid=$videoId startEp=$startEpisode startFlag=$startFlag " +
+                    "ctx=${Players.playbackContext?.video?.id}:${Players.playbackContext?.episodeIndex}:${Players.playbackContext?.lineFlag} " +
+                    "alive=${Players.isAlive()} pos=${Players.currentPositionMs()} " +
+                    "aliveSameVideo=${alive != null} epMatch=$episodeMatch flagMatch=$flagMatch",
+            )
+        }
+        if (alive != null && episodeMatch && flagMatch) {
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i("MusicResume", "PlayerScreen.aliveTakeover hit pos=${Players.currentPositionMs()}")
+            }
             video = alive.video
             episodeIndex = alive.episodeIndex
             lineFlag = alive.lineFlag
@@ -1032,6 +1044,14 @@ fun PlayerScreen(
                 com.ican.tvplay.data.EpisodeNumber.latest(v),
             )
             val history = savedHistory
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "MusicResume",
+                    "PlayerScreen.historyLoaded vid=$videoId ep=${history?.episodeIndex} " +
+                        "pos=${history?.positionMs} opening=${history?.openingMs} flag=${history?.lineFlag} " +
+                        "currentFlag=$lineFlag",
+                )
+            }
             // 恢复上次所选线路：调用方未指定线路（搜索页等）或指定的线路在新详情中不存在时，
             // 用历史记录的 lineFlag 兜底；都没有才落回首条线路。
             // 否则 eps 会取错线路的选集列表，history.episodeIndex 越界被丢弃，表现为"集数重置"。
@@ -1059,6 +1079,13 @@ fun PlayerScreen(
                 // 否则上一集看到 99% 的人（历史页/追番页进来）都会被弹回开头
                 // fongmi: startPositionMs = max(opening, 续播位置)，每次开播自动跳过片头
                 pendingPosition = maxOf(history.positionMs, history.openingMs)
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.i(
+                        "MusicResume",
+                        "PlayerScreen.pendingPosition ep=$episodeIndex pending=$pendingPosition " +
+                            "historyPos=${history.positionMs} opening=${history.openingMs}",
+                    )
+                }
             }
             // 追番入口：只有「没有历史记录」时才落到传入的未看集并从 0 开播。
             // 有历史一律按上面的历史续播走（同一集 + 同一进度），与历史页点卡片完全同口径：
@@ -1280,10 +1307,19 @@ fun PlayerScreen(
             )
             // start 内部已兜底同步异常；这里再包一层防止 spider/jx 解析或上下文构造异常导致闪退
             // 每次开播（含换集）都跳过片头：startPositionMs = max(续播位置, openingMs, 站点给的续播点)
+            val finalStartPositionMs = maxOf(pos, openingMs, source.resumeMs)
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "MusicResume",
+                    "PlayerScreen.startPlay vid=$videoId ep=$episodeIndex flag=$curFlag " +
+                        "pending=$pos opening=$openingMs sourceResume=${source.resumeMs} " +
+                        "finalPos=$finalStartPositionMs audioOnly=$audioOnlySource",
+                )
+            }
             Players.start(
                 context = context,
                 spec = spec,
-                startPositionMs = maxOf(pos, openingMs, source.resumeMs),
+                startPositionMs = finalStartPositionMs,
             )
             // 真正开播后才允许写历史（此前 player 为空，落库会把进度清零）
             playbackStarted = true
@@ -1907,6 +1943,15 @@ fun PlayerScreen(
             lifecycle?.removeObserver(lifecycleObserver)
             val isConfigChange = activity?.isChangingConfigurations == true
             // 屏幕旋转：只保存进度 + 解锁方向，不 release 播放器（单例保持播放）
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "MusicResume",
+                    "PlayerScreen.dispose configChange=$isConfigChange " +
+                        "bgMode=$backgroundMode alive=${Players.isAlive()} " +
+                        "ctx=${Players.playbackContext?.video?.id}:${Players.playbackContext?.episodeIndex}:${Players.playbackContext?.lineFlag} " +
+                        "pos=${Players.currentPositionMs()}",
+                )
+            }
             if (isConfigChange) {
                 activity.restoreDefaultOrientation()
                 saveProgress()

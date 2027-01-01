@@ -67,7 +67,16 @@ class PlaybackService : Service() {
         createChannel()
         // player 实例变化（解码/缓冲切换重建）时同步给 MediaSession
         Players.onPlayerChanged = { p ->
-            if (p != null) mediaSession?.player = p
+            if (p != null) {
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.i(
+                        "MusicResume",
+                        "PlaybackService.playerChanged session=${mediaSession != null} " +
+                            "pos=${Players.currentPositionMs()}",
+                    )
+                }
+                mediaSession?.player = p
+            }
         }
         // 后台续播期间周期持久化进度（页面退出后由本服务接管）
         scope.launch {
@@ -90,6 +99,16 @@ class PlaybackService : Service() {
             ACTION_SKIP_PREV -> Players.skipEpisode(-1)
             ACTION_SKIP_NEXT -> Players.skipEpisode(+1)
         }
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            val ctx = Players.playbackContext
+            android.util.Log.i(
+                "MusicResume",
+                "PlaybackService.onStartCommand action=${intent?.action} startId=$startId " +
+                    "alive=${Players.isAlive()} session=${mediaSession != null} " +
+                    "ctx=${ctx?.video?.id}:${ctx?.episodeIndex}:${ctx?.lineFlag} " +
+                    "pos=${Players.currentPositionMs()}",
+            )
+        }
         startForeground(
             NOTIFICATION_ID,
             buildNotification(),
@@ -105,6 +124,12 @@ class PlaybackService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "MusicResume",
+                "PlaybackService.onTaskRemoved alive=${Players.isAlive()} pos=${Players.currentPositionMs()}",
+            )
+        }
         // fongmi onTaskRemoved → tryShutdown 对齐：App 被从最近任务划掉即结束保活——
         // 先存一次进度（release 会清 playbackContext），再释放播放器、停服务（onDestroy 撤通知/释放 session）
         runCatching { if (Players.isAlive()) Players.persistProgressIfNeeded() }
@@ -128,9 +153,18 @@ class PlaybackService : Service() {
 
     /** 把 Players.player 挂到 MediaSession（首次创建，之后实例变化仅 setPlayer） */
     private fun attachSession() {
-        val p = Players.player ?: return
+        val p = Players.player
+        if (p == null) {
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.w("MusicResume", "PlaybackService.attachSession skipped: player=null session=${mediaSession != null}")
+            }
+            return
+        }
         val s = mediaSession
         if (s == null) {
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i("MusicResume", "PlaybackService.attachSession create pos=${Players.currentPositionMs()}")
+            }
             mediaSession = MediaSession.Builder(this, p)
                 .setSessionActivity(openAppPendingIntent())
                 .setCallback(sessionCallback)
@@ -226,6 +260,14 @@ class PlaybackService : Service() {
 
     private fun openAppPendingIntent(): PendingIntent {
         val ctx = Players.playbackContext
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                "MusicResume",
+                "PlaybackService.openApp ctx=${ctx?.video?.id}:${ctx?.episodeIndex}:${ctx?.lineFlag} " +
+                    "alive=${Players.isAlive()} pos=${Players.currentPositionMs()} " +
+                    "duration=${Players.durationMs()}",
+            )
+        }
         val intent = if (ctx != null && Players.isAlive()) {
             // 后台续播时直接回到已存活的播放页：已有 PlayerActivity 前置到前台，
             // 不绕主页再新建播放页，避免音乐/视频上下文被重新解析成从零开播。

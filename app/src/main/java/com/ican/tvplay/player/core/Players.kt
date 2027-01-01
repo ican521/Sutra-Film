@@ -577,7 +577,15 @@ object Players {
 
     /** 通知栏点击恢复播放页（从 playbackContext 取当前播放信息） */
     fun requestOpenPlayerFromContext() {
-        val ctx = playbackContext ?: return
+        val ctx = playbackContext
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                TAG,
+                "MusicResume requestOpenPlayer ctx=${ctx?.video?.id}:${ctx?.episodeIndex}:${ctx?.lineFlag} " +
+                    "alive=${isAlive()} pos=${currentPositionMs()}",
+            )
+        }
+        if (ctx == null) return
         _openPlayerRequest.value = OpenPlayerRequest(
             token = System.currentTimeMillis(),
             videoId = ctx.video.id,
@@ -702,6 +710,12 @@ object Players {
         val ep = ctx.episodes.getOrNull(ctx.episodeIndex) ?: return
         val pos = p.currentPosition.coerceAtLeast(0L)
         val dur = if (p.duration != C.TIME_UNSET) p.duration.coerceAtLeast(0L) else 0L
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                TAG,
+                "MusicResume persist ctx=${ctx.video.id}:${ctx.episodeIndex}:${ctx.lineFlag} pos=$pos dur=$dur",
+            )
+        }
         scope.launch {
             runCatching {
                 app.container.historyDao.upsertKeepingCover(
@@ -1343,12 +1357,27 @@ object Players {
 
     /** 退出播放页但继续后台播放（保活开关开启）：解绑视图，播放器保持，转交前台服务 */
     fun detachForBackground() {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                TAG,
+                "MusicResume detachForBackground ctx=${playbackContext?.video?.id}:${playbackContext?.episodeIndex}:${playbackContext?.lineFlag} " +
+                    "pos=${currentPositionMs()} duration=${durationMs()}",
+            )
+        }
         playerView?.let { it.player = null }
         playerView = null
     }
 
     /** 退出播放页时释放 */
     fun release() {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.i(
+                TAG,
+                "MusicResume release ctx=${playbackContext?.video?.id}:${playbackContext?.episodeIndex}:${playbackContext?.lineFlag} " +
+                    "pos=${currentPositionMs()} duration=${durationMs()} " +
+                    "stack=${android.util.Log.getStackTraceString(Throwable())}",
+            )
+        }
         probeJob?.cancel()
         probeJob = null
         offsetApplyJob?.cancel()
