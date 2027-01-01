@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -54,6 +56,9 @@ import androidx.compose.ui.semantics.Role
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -92,7 +97,8 @@ import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
 import io.github.suqi8.coui.kmp.basic.IconButton
-import io.github.suqi8.coui.kmp.basic.TopAppBar
+import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
+import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
 import io.github.suqi8.coui.kmp.blur.layerBackdrop
@@ -110,6 +116,42 @@ import androidx.tv.material3.Icon
 private fun rememberCouiBackdrop(enabled: Boolean, backgroundColor: Color): LayerBackdrop? {
     if (!enabled || !isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop(backgroundColor = backgroundColor)
+}
+
+/** 设置首页固定顶栏：52dp 栏高 + 垂直居中标题（沿用原 24dp 字号），无返回按钮、不折叠 */
+@Composable
+private fun SettingsHomeTopBar(
+    title: String,
+    color: Color,
+    fontSize: TextUnit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(color)
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+            .height(52.dp),
+    ) {
+        val windowHeightPx = LocalWindowInfo.current.containerSize.height
+        val windowHeight = with(LocalDensity.current) { windowHeightPx.toDp() }
+        val horizontalPadding = TopAppBarDefaults.horizontalPadding(maxWidth, windowHeight)
+        androidx.compose.material3.Text(
+            text = title,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(horizontal = horizontalPadding),
+            color = MiuixTheme.colorScheme.onBackground,
+            fontSize = fontSize,
+            fontWeight = FontWeight.SemiBold,
+            style = COUITheme.textStyles.bodyXL.copy(
+                lineHeight = TextUnit.Unspecified,
+                lineHeightStyle = null,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+        )
+    }
 }
 
 @Composable
@@ -204,17 +246,16 @@ fun SettingsScreen(
         }
     }
 
-    // 固定 COUI 大顶栏：展开高度 68dp，不随滚动折叠、标题始终保持 32sp；
-    // 标题基线到栏底 16dp，配合首个分组顶部 0dp，实现标题到第一张卡片 16dp。
-    // 顶部渐进模糊按当前 68dp 栏体对齐，并带 COUI 原生 24dp 溢出渐隐带，
+    // 固定 COUI 顶栏：与二级页同为 52dp 栏高，标题保留 24dp 字号、在栏内垂直居中、不随滚动折叠。
+    // 顶部渐进模糊按当前 52dp 栏体对齐，并带 COUI 原生 24dp 溢出渐隐带，
     // 透明端落在栏底下方 24dp。
     val barColor = barContainerColor()
     val isDark = LocalDarkTheme.current
     val listState = rememberLazyListState()
     val couiBackdrop = rememberCouiBackdrop(true, barColor)
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val glowHeight = statusBarTop + 68.dp + CouiTopBarGlowExtraHeight
-    // COUI 大标题完全收起后的标题字号：24dp（按密度转 sp，不跟字体缩放）
+    val glowHeight = statusBarTop + 52.dp + CouiTopBarGlowExtraHeight
+    // 设置首页标题字号：沿用 24dp（按密度转 sp，不跟字体缩放）
     val settingsTitleFontSize = with(LocalDensity.current) { 24.dp.toSp() }
     val glowScrollOffsetPx: () -> Float = {
         if (listState.firstVisibleItemIndex > 0) {
@@ -238,15 +279,10 @@ fun SettingsScreen(
                                 isDark = isDark,
                                 baseColor = barColor,
                             )
-                            TopAppBar(
+                            SettingsHomeTopBar(
                                 title = "设置",
                                 color = Color.Transparent,
-                                titleColor = MiuixTheme.colorScheme.onBackground,
-                                largeTitleColor = MiuixTheme.colorScheme.onBackground,
-                                expandedHeight = 68.dp,
-                                largeTitleFontSize = settingsTitleFontSize,
-                                largeTitleBottomMargin = 16.dp,
-                                showDivider = false,
+                                fontSize = settingsTitleFontSize,
                             )
                         },
                     ) { measurables, constraints ->
@@ -260,15 +296,10 @@ fun SettingsScreen(
                         }
                     }
                 } else {
-                    TopAppBar(
+                    SettingsHomeTopBar(
                         title = "设置",
                         color = barColor,
-                        titleColor = MiuixTheme.colorScheme.onBackground,
-                        largeTitleColor = MiuixTheme.colorScheme.onBackground,
-                        expandedHeight = 68.dp,
-                        largeTitleFontSize = settingsTitleFontSize,
-                        largeTitleBottomMargin = 16.dp,
-                        showDivider = false,
+                        fontSize = settingsTitleFontSize,
                     )
                 }
             }
