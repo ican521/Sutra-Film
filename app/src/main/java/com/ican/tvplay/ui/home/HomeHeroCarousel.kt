@@ -255,9 +255,7 @@ private fun HeroBanner(
         }
 
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = cardHorizontalInset),
+            modifier = Modifier.fillMaxWidth(),
         ) {
             HeroLoopBanner(
                 pageCount = items.size,
@@ -268,7 +266,7 @@ private fun HeroBanner(
                 showIndicator = multiple,
                 loopDurationMillis = HERO_INTERVAL_MS.toLong(),
                 cornerRadius = Spacing.corner,
-                pageMargin = 0.dp,
+                pageMargin = Spacing.cardGapH,
                 startItemWidth = 0.dp,
                 endItemWidth = 0.dp,
                 scalePages = false,
