@@ -38,6 +38,85 @@ object AppIcons {
         "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
     )
 
+    /**
+     * ColorOS 17底栏首页未选中态（镂空房子）：与悬浮胶囊/普通样式用的实心
+     * MiuixIcons.Regular.Home 同一轮廓，仅描边 1.4dp 圆角，选中态仍用原实心图标
+     */
+    val HomeOutline: ImageVector = ImageVector.Builder(
+        name = "home_outline",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes(
+            "M2.243,10.404 C2.125,10.848,2.125,11.328,2.125,12.286 L2.125,17.205 " +
+                "C2.125,18.883,2.125,19.722,2.451,20.363 C2.738,20.927,3.196,21.386,3.761,21.673 " +
+                "C4.402,22,5.241,22,6.919,22 L7.164,22 C7.836,22,8.171,22,8.428,21.869 " +
+                "C8.653,21.754,8.836,21.571,8.951,21.346 C9.082,21.089,9.082,20.754,9.082,20.082 " +
+                "L9.082,17.57 C9.082,15.959,10.388,14.653,11.999,14.653 C13.609,14.653,14.915,15.959,14.915,17.57 " +
+                "L14.915,20.082 C14.915,20.754,14.915,21.089,15.047,21.346 C15.161,21.571,15.345,21.754,15.57,21.869 " +
+                "C15.826,22,16.162,22,16.833,22 L17.08,22 C18.758,22,19.597,22,20.238,21.673 " +
+                "C20.802,21.386,21.261,20.927,21.548,20.363 C21.875,19.722,21.875,18.883,21.875,17.205 " +
+                "L21.875,12.286 C21.875,11.327,21.875,10.848,21.756,10.404 C21.65,10.01,21.476,9.638,21.243,9.303 " +
+                "C20.979,8.926,20.611,8.619,19.877,8.002 L14.055,3.114 C13.324,2.501,12.959,2.194,12.55,2.078 " +
+                "C12.19,1.974,11.808,1.974,11.449,2.078 C11.04,2.194,10.675,2.501,9.944,3.114 " +
+                "L4.122,8.002 C3.387,8.619,3.02,8.926,2.756,9.303 C2.523,9.638,2.349,10.01,2.243,10.404",
+        ),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.4f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ).build()
+
+    /**
+     * ColorOS 17底栏历史选中态（实心时钟）：COUI `COUIIcons.Recent` 同款外圆实心，
+     * 指针用 EvenOdd 挖空露出底色；未选中态直接用 COUI 原生镂空时钟
+     */
+    val HistoryFill: ImageVector = ImageVector.Builder(
+        name = "history_fill",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes(
+            "M12,1.3C6.09,1.3 1.3,6.09 1.3,12C1.3,17.909 6.09,22.7 12,22.7" +
+                "C17.909,22.7 22.7,17.909 22.7,12C22.7,6.09 17.909,1.3 12,1.3Z" +
+                "M12,5.611C12.335,5.611 12.611,5.875 12.627,6.211L12.867,11.542L15.973,14.977" +
+                "C16.199,15.227 16.189,15.609 15.952,15.847C15.714,16.084 15.332,16.094 15.082,15.869" +
+                "L11.274,12.426C11.164,12.325 11.104,12.181 11.11,12.032L11.373,6.211" +
+                "C11.388,5.875 11.664,5.611 12,5.611Z",
+        ),
+        pathFillType = PathFillType.EvenOdd,
+        fill = SolidColor(Color.Black),
+    ).build()
+
+    /**
+     * ColorOS 17底栏「我的」（合并模式）选中态（实心人形）：COUI `COUIIcons.Contacts`
+     * 同路径填充 + 1.4dp 描边，让外沿对齐原镂空人形的描边外边界；未选中态直接用 COUI 原生 Contacts
+     */
+    val ContactsFill: ImageVector = ImageVector.Builder(
+        name = "contacts_fill",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = addPathNodes(
+            "M20.938,19.998L19.868,16.786C19.32,15.139 17.508,13.998 15.441,13.998H8.551" +
+                "C6.484,13.998 4.672,15.139 4.124,16.786L3.055,19.998H20.938ZM" +
+                "M11.996,10.65C14.012,10.65 15.646,9.015 15.646,7C15.646,4.984 14.012,3.35 11.996,3.35" +
+                "C9.98,3.35 8.346,4.984 8.346,7C8.346,9.015 9.98,10.65 11.996,10.65Z",
+        ),
+        pathFillType = PathFillType.EvenOdd,
+        fill = SolidColor(Color.Black),
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.4f,
+        strokeLineCap = StrokeCap.Round,
+        strokeLineJoin = StrokeJoin.Round,
+    ).build()
+
     val Search: ImageVector = vector(
         "search",
         "M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19z" +
