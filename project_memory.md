@@ -186,6 +186,9 @@
   不要再把预取片数写死成常量。
 - **播放页进度条的浅色段是 media3 的 buffered 语义，不是磁盘缓存**（对齐 fongmi：单段、跟播放头走、往回拖归零）。
   曾经做过「按磁盘真实缓存画多段」，因圆点接缝错位、远端孤立小条等问题被否，已整体回退，不要重新引入。
+- **视频播放页底部进度条统一用 COUI 原生 `IntentSlider`**（2027-01-01，小窗/全屏共用 `PlayerProgressRow`）：
+  轨道尺寸沿用 `IntentSliderSize.Default`（静止 4dp、按下原生 4→6dp），触摸区保持 26dp；缓冲段走原生 `secondaryValue`，
+  不做自绘 `LineSlider`；`followSystemTheme = false` 用固定白色视频遮罩配色，`showThumb = true`，并保留松手才 seek、拖动顶部「跳转至」、pendingSeek 防回跳与防外层播放手势误触。
 - **后台续播返回不能只靠一次性 `resumeFromBackground` 跳过解析**（2027-01-01）：切后台后 `Players`/`PlaybackService` 保活，系统媒体控件可能重建 `PlayerActivity`；存活接管后解析 effect 仍可能因状态回填或重组再次启动，导致音乐重新解析并从 0 开播。守卫必须同时核对存活 `PlaybackContext`（videoId/episodeIndex/lineFlag）与当前请求签名（id、flag、集数、画质、刷新轮次），同一轮恢复的重复 effect 重启直接跳过；切集、切线路、画质切换、手动刷新等真实请求键变化必须放行。跳过解析时还必须从 `PlaybackContext` 恢复音乐/视频结果态（`playResultReady`、`musicSessionVideoId`、音频/视频判定、封面、歌词、画质列表与当前画质），否则音乐页会因 `pendingMusicEntry` 一直显示加载圈。
 - **网盘/代理源（`PlaybackCache.isLocalProxy`）跳过 CacheDataSource 与预加载**。
   原因：jar 的 `/proxy/play/` 不幂等（每次请求重新转存取新直链），CacheDataSource 分段重连会跨副本拼接，

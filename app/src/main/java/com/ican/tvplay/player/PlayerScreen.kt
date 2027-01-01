@@ -192,6 +192,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import io.github.suqi8.coui.kmp.basic.IntentSlider
+import io.github.suqi8.coui.kmp.basic.IntentSliderPlaybackState
+import io.github.suqi8.coui.kmp.basic.IntentSliderSize
 import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.basic.SliderDefaults
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
@@ -6616,6 +6619,13 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
 @Composable
 private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     val progress by Players.progress.collectAsStateWithLifecycle()
+    val playerState by Players.state.collectAsStateWithLifecycle()
+    val sliderPlaybackState = when {
+        playerState.buffering || playerState.switching -> IntentSliderPlaybackState.LoadingBuffering
+        playerState.playing -> IntentSliderPlaybackState.Playing
+        playerState.ready -> IntentSliderPlaybackState.Paused
+        else -> IntentSliderPlaybackState.Idle
+    }
     // 缓冲条与 fongmi / media3 一致：只用播放器自己的 bufferedMs，
     // 语义是「从当前位置往前已经缓冲了多久」，单段、跟播放头走，往回拖即归零。
     // 时间文字用固定宽度的占位撑开：数字位数变化时不再把进度条推来推去
@@ -6625,11 +6635,12 @@ private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
         style = MaterialTheme.typography.labelMedium.copy(fontSize = 14.sp),
         color = Color.White,
     )
-    LineSlider(
+    CouiProgressSlider(
         progress = if (progress.durationMs > 0) progress.positionMs.toFloat() / progress.durationMs else 0f,
         buffered = if (progress.durationMs > 0) progress.bufferedMs.toFloat() / progress.durationMs else 0f,
+        playbackState = sliderPlaybackState,
         onSeek = { Players.seekTo((it * Players.durationMs()).toLong()) },
-        modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+        modifier = Modifier.weight(1f).height(26.dp),
         onDragFractionChange = onDragFractionChange,
     )
     CellTimeText(
@@ -6776,18 +6787,20 @@ private fun formatMs(ms: Long): String {
 private const val SEEK_HOLD_TOLERANCE = 0.002f
 
 /**
- * 细直线进度条：2dp 轨道 + 白色圆点滑块，支持点按与横向拖动 seek（小窗/全屏统一风格）。
- * [onDragFractionChange] 拖动开始/移动回调实时目标比例，拖动结束回 null（供全屏顶部「跳转至 MM:SS」提示）。
+ * 播放进度条：COUI 原生 [IntentSlider]（小窗/全屏统一），轨道静止高 4dp、触摸目标 26dp；
+ * [IntentSlider] 的 secondaryValue 显示缓冲段，固定白色配色适配视频遮罩。
+ * [onDragFractionChange] 拖动/滑行期间回调实时目标比例，结束回 null（供全屏顶部「跳转至 MM:SS」提示）。
  */
 @Composable
-private fun LineSlider(
+private fun CouiProgressSlider(
     progress: Float,
     buffered: Float,
+    playbackState: IntentSliderPlaybackState,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
     onDragFractionChange: ((Float?) -> Unit)? = null,
 ) {
-    // 拖动中的临时进度（null=未拖动），松手才真正 seek，避免拖动过程中频繁跳转
+    // 拖动/滑行中的临时进度（null=未拖动），结束才真正 seek，避免拖动过程中频繁跳转
     var dragProgress by remember { mutableStateOf<Float?>(null) }
     // seek 已提交、但播放器进度尚未跟上时的目标进度：
     // 期间继续渲染该目标（否则 playState 还停在旧位置，滑块会先跳回原位置再跳到目标）
@@ -6809,92 +6822,27 @@ private fun LineSlider(
         delay(1200)
         pendingSeek = null
     }
-    BoxWithConstraints(
-        modifier = modifier
-            // 对齐 fongmi DefaultTimeBar：触摸目标高 26dp、轨道条高 4dp
-            .height(26.dp)
-            // 单 pointerInput 统一处理 tap + drag（合并原因：detectTapGestures 会消费 down 事件，
-            // 导致后注册的 detectHorizontalDragGestures 收到已消费 down 而 awaitTouchSlopOrCancellation 取消，
-            // 进度条拖不动）。down 由本组件自行 consume：手势层收到已消费 down 即 gestureBlocked，
-            // 不再误触发长按 2 倍速/横向 seek，无需依赖外层 Row 的屏蔽
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    down.consume()
-                    val downX = down.position.x
-                    val slop = viewConfiguration.touchSlop
-                    var dragging = false
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull() ?: break
-                            change.consume() // 消费后续事件，手势层 gestureBlocked 全程让位
-                            if (change.changedToUpIgnoreConsumed()) {
-                                if (dragging) {
-                                    dragProgress?.let(commitSeek)
-                                } else {
-                                    commitSeek(change.position.x / size.width)
-                                }
-                                break
-                            }
-                            val dx = change.position.x - downX
-                            if (!dragging && abs(dx) >= slop) dragging = true
-                            if (dragging) {
-                                val f = (change.position.x / size.width).coerceIn(0f, 1f)
-                                dragProgress = f
-                                onDragFractionChange?.invoke(f)
-                            }
-                        }
-                    } finally {
-                        // 手势被打断（来电/切后台/弹窗覆盖）也要复位，避免滑块卡在拖动位置
-                        dragProgress = null
-                        onDragFractionChange?.invoke(null)
-                    }
-                }
-            },
-    ) {
-        val p = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f)
-        val width = maxWidth
-        // 背景轨道
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth()
-                .height(4.dp)
-                .background(Color(0x44FFFFFF), CircleShape),
-        )
-        // 缓冲轨道：与 fongmi / media3 同语义——单段，从起点连续画到「当前位置 + 已缓冲时长」，
-        // 不区分磁盘缓存分布。seek 回片头时这段会收回、重新缓冲时再长出来，
-        // 两个方向都走 180ms 动画：往右平滑生长、往回收缩，避免瞬间闪现
-        val animatedBuffer by animateFloatAsState(
-            targetValue = buffered.coerceIn(0f, 1f),
-            animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-            label = "bufferedWidth",
-        )
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth(animatedBuffer)
-                .height(4.dp)
-                .background(Color(0x99FFFFFF), CircleShape),
-        )
-        // 已播放轨道
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth(p)
-                .height(4.dp)
-                .background(Color.White, CircleShape),
-        )
-        // 圆点滑块
-        Box(
-            Modifier
-                .align(Alignment.CenterStart)
-                .offset(x = width * p - 5.dp)
-                .size(10.dp)
-                .background(Color.White, CircleShape),
-        )
-    }
+    IntentSlider(
+        value = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
+        onValueChange = { raw ->
+            val v = raw.coerceIn(0f, 1f)
+            dragProgress = v
+            onDragFractionChange?.invoke(v)
+        },
+        onValueChangeFinished = {
+            dragProgress?.let(commitSeek)
+            dragProgress = null
+            onDragFractionChange?.invoke(null)
+        },
+        modifier = modifier,
+        showThumb = true,
+        followSystemTheme = false,
+        materialBackdrop = LocalCOUIMaterialEffectEnabled.current,
+        playbackState = playbackState,
+        secondaryValue = buffered.coerceIn(0f, 1f),
+        size = IntentSliderSize.Default,
+        hapticEffect = SliderDefaults.SliderHapticEffect.None,
+    )
 }
 
 private fun formatSpeed(speed: Float): String =
