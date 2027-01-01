@@ -6815,9 +6815,9 @@ private fun CouiProgressSlider(
     }
     val themeColor = MiuixTheme.colorScheme.primary
     val sliderColors = IntentSliderDefaults.fixedColors(
-        backgroundColor = Color(0x44FFFFFF),
+        backgroundColor = Color(0x4DFFFFFF),
         progressColor = themeColor,
-        secondaryProgressColor = Color(0x99FFFFFF),
+        secondaryProgressColor = Color(0x29FFFFFF),
         thumbColor = themeColor,
         conicLightColor = themeColor,
     )
