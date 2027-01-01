@@ -127,10 +127,10 @@ val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
 /** 纯色 / 毛玻璃底栏里，手指当前按压到的 tab 下标（液态玻璃态恒为 -1）。 */
 private val LocalFloatingBottomBarPressedIndex = staticCompositionLocalOf<() -> Int> { { -1 } }
 
-// 纯色 / 毛玻璃指示器参数，对齐 MIUI X 0.9.5 GlassNavigationBar / GlassNavigationIndicator
-private val MiuixIndicatorHeight = 48.dp
-private val MiuixIndicatorOverhang = 5.dp
-private val MiuixIndicatorEdgeInset = 3.dp
+// 纯色 / 毛玻璃指示器：外观沿用底栏原有尺寸（56dp 高、整格宽、与内容一起居中），
+// 只借用 MIUI X 0.9.5 GlassNavigationBar / GlassNavigationIndicator 的按压与拖动动效
+private val MiuixIndicatorHeight = 56.dp
+private val MiuixIndicatorOverhang = 0.dp
 private const val MiuixIndicatorPressedContentAlpha = 0.6f
 
 private fun <T> miuixSpring(damping: Float, response: Float): SpringSpec<T> {
@@ -462,9 +462,9 @@ fun FloatingBottomBar(
     // 胶囊本体底色：与 KernelSU 一致，取主题 surfaceContainer
     // （本项目 surfaceContainer 深色 #242424 / 浅色 #FFFFFF，与关掉模糊时的胶囊一致）
     val opaqueContainerColor = MiuixTheme.colorScheme.surfaceContainer
-    // 纯色 / 毛玻璃指示器填充：对齐 MIUI X 0.9.5 GlassNavigationBarDefaults.indicatorColor / indicatorPressedColor
-    val plainIndicatorColor = accentColor.copy(alpha = if (isInDark) 0.12f else 0.06f)
-    val pressedIndicatorColor = accentColor.copy(alpha = if (isInDark) 0.26f else 0.16f)
+    // 纯色 / 毛玻璃指示器：沿用原有主题色 15% 静息观感，按压时略微加深
+    val plainIndicatorColor = accentColor.copy(alpha = 0.15f)
+    val pressedIndicatorColor = accentColor.copy(alpha = if (isInDark) 0.30f else 0.26f)
 
     // 两个开关互相独立：
     // - 液态玻璃：只管底栏。开且拿到 backdrop → 底栏走玻璃（KernelSU 那套 vibrancy+blur+lens），
@@ -494,7 +494,7 @@ fun FloatingBottomBar(
     val animationScope = rememberCoroutineScope()
     val contentPaddingPx = with(density) { Spacing.bottomBarInnerPadding.toPx() }
     val indicatorOverhangPx = with(density) { MiuixIndicatorOverhang.toPx() }
-    val indicatorEdgeInsetPx = with(density) { MiuixIndicatorEdgeInset.toPx() }
+    val indicatorEdgeInsetPx = contentPaddingPx
     val indicatorHeightPx = with(density) { MiuixIndicatorHeight.toPx() }
     val indicatorPressScale = remember(indicatorHeightPx, density) {
         val insetPx = with(density) { 10.dp.toPx() }
@@ -1038,7 +1038,7 @@ fun FloatingBottomBar(
                         .width(tabWidthDp),
                 )
             } else {
-                // 纯色 / 毛玻璃指示器：尺寸、按压与拖动布局照搬 MIUI X 0.9.5
+                // 纯色 / 毛玻璃指示器：外观沿用原底栏尺寸，仅按压 / 拖动动效对齐 MIUI X 0.9.5
                 Box(
                     Modifier
                         .matchParentSize()
@@ -1068,8 +1068,10 @@ fun FloatingBottomBar(
                             }
                         }
                 ) {
+                    // 背景胶囊单独做按压缩放；图标 / 文字副本不跟着缩放
                     Box(
                         Modifier
+                            .matchParentSize()
                             .graphicsLayer {
                                 val scale = indicatorScaleState.value
                                 scaleX = scale
@@ -1077,6 +1079,11 @@ fun FloatingBottomBar(
                             }
                             .clip(pillShape)
                             .drawBehind { drawRect(indicatorFillState.value) },
+                    )
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(pillShape),
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         CompositionLocalProvider(LocalContentColor provides accentColor) {
