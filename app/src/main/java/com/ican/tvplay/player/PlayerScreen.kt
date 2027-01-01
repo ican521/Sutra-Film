@@ -249,6 +249,8 @@ import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.coui.CouiBackButton
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.components.CouiDialogTheme
+import com.ican.tvplay.ui.components.PlainSegmentSelector
+import io.github.suqi8.coui.kmp.basic.SegmentButtonColors
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.ChevronBackward
 import io.github.suqi8.coui.kmp.basic.IconButton as CouiIconButton
@@ -6079,15 +6081,25 @@ private fun SubtitleSettingSideSheet(
                     )
                 }
             }
-            SubtitleStyleChips(
-                labels = listOf("外观", "调节", "偏移"),
-                selectedIndex = subtitleTab,
-                onSelect = { subtitleTab = it },
-                modifier = Modifier.padding(bottom = Spacing.sectionSpacing),
-                fill = chipFill,
-                selectedTextColor = chipSelectedText,
-                unselectedTextColor = chipUnselectedText,
-            )
+            // 顶部三个 Tab（外观/调节/偏移）用胶囊分段选择器（按压缩放 + 水滴拉伸），
+            // 配色适配播放页深色面板：轨道沿用面板 chip 的 white 10%，指示器略亮、选中字保持主题色
+            CouiDialogTheme(forceDark = true) {
+                PlainSegmentSelector(
+                    items = listOf("外观", "调节", "偏移"),
+                    selectedIndex = subtitleTab,
+                    onSelectedIndexChange = { subtitleTab = it },
+                    modifier = Modifier.padding(bottom = Spacing.sectionSpacing),
+                    height = 48.dp,
+                    colors = SegmentButtonColors(
+                        backgroundColor = chipFill,
+                        indicatorColor = Color.White.copy(alpha = 0.18f),
+                        selectedTextColor = chipSelectedText,
+                        unselectedTextColor = chipUnselectedText,
+                        indicatorShadowColor = Color.Black.copy(alpha = 0.10f),
+                        indicatorShadowEndColor = Color.Transparent,
+                    ),
+                )
+            }
             if (subtitleTab == 0) {
             SideSheetSectionTitle("字幕样式")
             // 两档样式（对齐 fongmi SubtitleSetting：系统 / 自定义）
