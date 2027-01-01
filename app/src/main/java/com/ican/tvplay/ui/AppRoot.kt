@@ -81,6 +81,14 @@ import com.ican.tvplay.ui.components.CouiDialogTheme
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Favorites
+import io.github.suqi8.coui.kmp.icon.extended.FavoritesFill
+import io.github.suqi8.coui.kmp.icon.extended.Home
+import io.github.suqi8.coui.kmp.icon.extended.ListView
+import io.github.suqi8.coui.kmp.icon.extended.Recent
+import io.github.suqi8.coui.kmp.icon.extended.Settings
+import io.github.suqi8.coui.kmp.icon.extended.SettingsFill
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
@@ -495,11 +503,28 @@ fun AppRoot() {
                                 tabPages.forEachIndexed { tab, pageIndex ->
                                     val destination = mainPagerPages[pageIndex]
                                     val merged = mergeRecords && destination.route == "favorites"
+                                    // ColorOS 17底栏走 COUI 图标库（icon 未选中 / selectedIcon 选中）：
+                                    // 收藏、设置有镂空+填充成对图标；首页/历史/我的 COUI 无成对变体，选中未选中同图标
+                                    val (icon, selectedIcon) = when (destination.route) {
+                                        "home" -> COUIIcons.Home to COUIIcons.Home
+                                        "favorites" -> if (merged) {
+                                            COUIIcons.ListView to COUIIcons.ListView
+                                        } else {
+                                            COUIIcons.Favorites to COUIIcons.FavoritesFill
+                                        }
+                                        "history" -> COUIIcons.Recent to COUIIcons.Recent
+                                        "settings" -> COUIIcons.Settings to COUIIcons.SettingsFill
+                                        else -> {
+                                            val fallback = if (merged) AppIcons.Mine else destination.icon
+                                            fallback to fallback
+                                        }
+                                    }
                                     FloatingNavigationBarItem(
                                         selected = mainPagerState.selectedPage == pageIndex,
                                         onClick = { selectTab(tab) },
-                                        icon = if (merged) AppIcons.Mine else destination.icon,
+                                        icon = icon,
                                         label = if (merged) "我的" else destination.label,
+                                        selectedIcon = selectedIcon,
                                     )
                                 }
                             }
