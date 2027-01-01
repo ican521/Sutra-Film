@@ -195,10 +195,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import io.github.suqi8.coui.kmp.basic.IntentSlider
-import io.github.suqi8.coui.kmp.basic.IntentSliderDefaults
 import io.github.suqi8.coui.kmp.basic.IntentSliderPlaybackState
-import io.github.suqi8.coui.kmp.basic.IntentSliderSize
 import io.github.suqi8.coui.kmp.basic.Slider
 import io.github.suqi8.coui.kmp.basic.SliderDefaults
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
@@ -6782,10 +6779,10 @@ private fun formatMs(ms: Long): String {
 private const val SEEK_HOLD_TOLERANCE = 0.002f
 
 /**
- * 播放进度条：COUI 原生 [IntentSlider] 负责轨道/缓冲/进度绘制（小窗/全屏统一），
- * 轨道静止高 4dp、触摸目标 26dp；这里关闭组件自带手势改为外层统一触摸处理，
+ * 播放进度条：绘制层复刻 COUI `IntentSlider`（见 [CouiIntentSliderTrack]，小窗/全屏统一），
+ * 轨道静止高 4dp、触摸目标 26dp；这里统一处理外层触摸，
  * 避免整条橡皮筋位移与全屏父行抢事件，拖动按相对位移走（非跟手），点击才跳到点击处。
- * 锥形光效由外层未裁剪 Canvas 重绘 COUI 同款 AGSL 着色器，避免被 24dp 组件高度截断。
+ * 绘制 Canvas 加高到能容纳 450px 光锥，锥形光效不再被 COUI 原版 24dp 组件高度截断。
  */
 @Composable
 private fun CouiProgressSlider(
@@ -6811,17 +6808,12 @@ private fun CouiProgressSlider(
         pendingSeek = null
     }
     val themeColor = MiuixTheme.colorScheme.primary
-    val sliderColors = IntentSliderDefaults.fixedColors(
-        backgroundColor = Color(0x4DFFFFFF),
-        progressColor = themeColor,
-        // COUI 媒体固定底色 #4DFFFFFF；缓冲原生 #29FFFFFF 叠上去对比太弱（叠加后约 41% 白），
-        // 微调到 40% 白 #66FFFFFF（叠加后约 58% 白），比原生略明显但不抢已播放段
-        secondaryProgressColor = Color(0x66FFFFFF),
-        thumbColor = themeColor,
-        conicLightColor = themeColor,
-    )
     val materialEnabled = LocalCOUIMaterialEffectEnabled.current
     val trackPaddingPx = with(LocalDensity.current) { 14.dp.toPx() }
+    // 加高绘制 Canvas：至少 180dp，且保证 450px 光锥完整放得下
+    val lightCanvasHeight = with(LocalDensity.current) {
+        maxOf(180.dp, (ConicLightShader.LIGHT_HEIGHT / this.density + 4f).dp)
+    }
     Box(
         modifier = modifier.pointerInput(Unit) {
             awaitEachGesture {
@@ -6861,23 +6853,22 @@ private fun CouiProgressSlider(
             }
         },
     ) {
-        IntentSlider(
+        CouiIntentSliderTrack(
             value = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
-            onValueChange = {},
-            modifier = Modifier.matchParentSize(),
-            enabled = false,
-            showThumb = false,
-            followSystemTheme = false,
-            materialBackdrop = false,
-            // 直接用 COUI 原生锥形光效与进度末端高光，材质效果关闭时一并关闭；
-            // 组件自带手势已关闭，拖动时用 holdToSpeedUp 让原生切到 DraggingConeLight 形态
-            conicLight = materialEnabled,
-            holdToSpeedUp = dragProgress != null,
-            playbackState = playbackState,
             secondaryValue = buffered.coerceIn(0f, 1f),
-            size = IntentSliderSize.Default,
-            colors = sliderColors,
-            hapticEffect = SliderDefaults.SliderHapticEffect.None,
+            playbackState = playbackState,
+            // COUI 媒体固定底色 #4DFFFFFF；缓冲原生 #29FFFFFF 叠上去对比太弱（叠加后约 41% 白），
+            // 微调到 40% 白 #66FFFFFF（叠加后约 58% 白），比原生略明显但不抢已播放段
+            backgroundColor = Color(0x4DFFFFFF),
+            secondaryProgressColor = Color(0x66FFFFFF),
+            progressColor = themeColor,
+            conicLightColor = themeColor,
+            conicLight = materialEnabled,
+            isDragging = dragProgress != null,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .requiredHeight(lightCanvasHeight),
         )
     }
 }
