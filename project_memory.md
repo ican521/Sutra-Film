@@ -77,6 +77,7 @@
     上下各留 `16dp`（共 `72dp`），左右按 `Spacing.pageHorizontal`（16dp）铺满，两段平分宽度。
     收藏同步弹窗「选择设备」里的「双向 / 上传 / 下载」模式切换也复用同一组件（`compact = true`、
     `fillWidth = false`，32dp 高、2dp 内缩、按最小段宽 52dp 自适应内容宽度）。
+    指示器动效对齐纯色悬浮底栏终版（2027-01-01）：按住拖动期间指示器（含底部渐变阴影）按 0.99/0.15s 弹簧缩到 0.9、拖动全程保持、松手 0.99/0.3s 回弹，文字不缩；位置/宽度用 `indicatorLeft`/`indicatorRight` 两条边 `Animatable`，照抄 MIUI X 前导 0.7/0.4s、拖尾 0.75/0.5s、同段跟手 1.0/0.15s，trail = |delta|*4 上限 60px，超椭圆与阴影跟随拉长后的矩形。主人明确这两处**不要**跟手高亮（文字颜色仍只按 `currentIndex` 切，拖动中不随胶囊变色），也不要材质效果。
     内容直接复用 `FavoritesContent` / `HistoryContent`（顶部留白传 `innerPadding.top`），用
     `HorizontalPager` 承载，切 Tab 不重建列表、不丢滚动位置。
   - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，
