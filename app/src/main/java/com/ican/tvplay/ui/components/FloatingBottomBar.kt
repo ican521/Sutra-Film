@@ -421,11 +421,11 @@ fun FloatingBottomBar(
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
-    // 纯色态指示器按压反馈：只缩背景胶囊，图标文字不动；一旦开始拖动就恢复整格，避免拖动时四周露边
+    // 纯色态指示器按压反馈：按下后整颗胶囊（蓝底+主题色图标文字）一起缩到 0.9，
+    // 拖动全程保持缩放、松手才回弹；底层挖空范围同步缩放，避免四周露出透明洞
     val plainBarMode = !glassActive && !frosted
     var plainIndicatorPressed by remember { mutableStateOf(false) }
-    var plainIndicatorDragged by remember { mutableStateOf(false) }
-    val plainIndicatorScaled = plainBarMode && plainIndicatorPressed && !plainIndicatorDragged
+    val plainIndicatorScaled = plainBarMode && plainIndicatorPressed
     val plainIndicatorScale by animateFloatAsState(
         targetValue = if (plainIndicatorScaled) 0.9f else 1f,
         animationSpec = if (plainIndicatorScaled) PlainIndicatorPressDownSpring else PlainIndicatorPressUpSpring,
@@ -457,12 +457,10 @@ fun FloatingBottomBar(
             },
             onDragStarted = { position ->
                 plainIndicatorPressed = true
-                plainIndicatorDragged = false
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
                 plainIndicatorPressed = false
-                plainIndicatorDragged = false
                 val targetIndex = targetValue.roundToInt().coerceIn(0, tabsCount - 1)
                 if (currentIndex != targetIndex) {
                     currentIndex = targetIndex
@@ -475,7 +473,6 @@ fun FloatingBottomBar(
             },
             onDragCancelled = {
                 plainIndicatorPressed = false
-                plainIndicatorDragged = false
                 updateValue(currentIndex.toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -483,7 +480,6 @@ fun FloatingBottomBar(
             },
             onDrag = { _, dragAmount ->
                 if (tabWidthPx > 0f && dragAmount.x != 0f) {
-                    plainIndicatorDragged = true
                     updateValue(
                         (targetValue + dragAmount.x / tabWidthPx * if (isLtr) 1f else -1f)
                             .coerceIn(0f, (tabsCount - 1).toFloat()),
@@ -632,20 +628,26 @@ fun FloatingBottomBar(
                             if (tabWidthPx <= 0f) {
                                 this@drawWithContent.drawContent()
                             } else {
-                                val windowStart = if (isLtr) {
-                                    dampedDragAnimation.value * tabWidthPx
+                                // 挖空窗口与指示器同步缩放（纯色态），缩出来的四周仍由底栏底色正常绘制
+                                val cutoutScale = if (frosted) 1f else plainIndicatorScale
+                                val slotCenterX = if (isLtr) {
+                                    dampedDragAnimation.value * tabWidthPx + tabWidthPx * 0.5f
                                 } else {
-                                    size.width - dampedDragAnimation.value * tabWidthPx - tabWidthPx
+                                    size.width - (dampedDragAnimation.value * tabWidthPx + tabWidthPx * 0.5f)
                                 }
+                                val cutoutWidth = tabWidthPx * cutoutScale
+                                val cutoutHeight = size.height * cutoutScale
+                                val windowStart = slotCenterX - cutoutWidth * 0.5f
+                                val windowTop = (size.height - cutoutHeight) * 0.5f
                                 val pill = Path().apply {
                                     addOutline(
                                         pillShape.createOutline(
-                                            Size(tabWidthPx, size.height),
+                                            Size(cutoutWidth, cutoutHeight),
                                             layoutDirection,
                                             this@drawWithContent,
                                         )
                                     )
-                                    translate(Offset(windowStart, 0f))
+                                    translate(Offset(windowStart, windowTop))
                                 }
                                 clipPath(pill, ClipOp.Difference) {
                                     this@drawWithContent.drawContent()
@@ -782,6 +784,11 @@ fun FloatingBottomBar(
                         .graphicsLayer {
                             val progressOffset = dampedDragAnimation.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
+                            // 纯色态：整颗胶囊（含内部主题色图标文字）一起按压缩放，图标文字始终居中不超出
+                            if (!frosted) {
+                                scaleX = plainIndicatorScale
+                                scaleY = plainIndicatorScale
+                            }
                         }
                         // 必须裁剪到胶囊范围：指示器内是整条 tab 内容的主题色副本，只露出当前页那一格
                         .clip(pillShape)
@@ -789,20 +796,10 @@ fun FloatingBottomBar(
                         .width(tabWidthDp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    // 指示器背景：仅纯色态按压缩放；毛玻璃和液态玻璃保持原尺寸不动
+                    // 指示器背景：尺寸恒定，缩放统一由外层 graphicsLayer 承担
                     Box(
                         Modifier
                             .matchParentSize()
-                            .then(
-                                if (!frosted) {
-                                    Modifier.graphicsLayer {
-                                        scaleX = plainIndicatorScale
-                                        scaleY = plainIndicatorScale
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
                             .clip(pillShape)
                             // 关闭毛玻璃：浅色 #E1ECFE（KernelSU 同款视觉），深色主题色 15%
                             .background(plainIndicatorColor, pillShape),
