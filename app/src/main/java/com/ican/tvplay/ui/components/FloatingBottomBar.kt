@@ -6,7 +6,6 @@ package com.ican.tvplay.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -340,8 +339,6 @@ private fun <T> indicatorSpring(damping: Float, response: Float): SpringSpec<T> 
 private val IndicatorLeadSpring = indicatorSpring<Float>(0.7f, 0.4f)
 private val IndicatorTrailSpring = indicatorSpring<Float>(0.75f, 0.5f)
 private val IndicatorFollowSpring = indicatorSpring<Float>(1f, 0.15f)
-private val IndicatorPressDownSpring = indicatorSpring<Float>(0.99f, 0.15f)
-private val IndicatorPressUpSpring = indicatorSpring<Float>(0.99f, 0.3f)
 
 private fun miuixNavigationIndicatorBounds(
     left: Float,
@@ -465,19 +462,8 @@ fun FloatingBottomBar(
     val indicatorHeightPx = with(density) { 56.dp.toPx() }
     val indicatorLeft = remember { Animatable(0f) }
     val indicatorRight = remember { Animatable(0f) }
-    var indicatorPressed by remember { mutableStateOf(false) }
     var indicatorDragging by remember { mutableStateOf(false) }
     var indicatorSettleGeneration by remember { mutableIntStateOf(0) }
-    val indicatorPressTarget = if (indicatorHeightPx > 0f) {
-        ((indicatorHeightPx - with(density) { 10.dp.toPx() }) / indicatorHeightPx).coerceAtLeast(0.9f)
-    } else {
-        1f
-    }
-    val indicatorScale by animateFloatAsState(
-        targetValue = if (indicatorPressed) indicatorPressTarget else 1f,
-        animationSpec = if (indicatorPressed) IndicatorPressDownSpring else IndicatorPressUpSpring,
-        label = "bottomBarIndicatorPress",
-    )
 
     fun animateIndicator(
         targetLeft: Float,
@@ -591,7 +577,6 @@ fun FloatingBottomBar(
                     indicatorEdgeInsetPx,
                     isLtr,
                 ).x
-                indicatorPressed = true
                 indicatorDragging = true
                 animationScope.launch { indicatorLeft.animateTo(pressedLeft, IndicatorLeadSpring) }
                 animationScope.launch { indicatorRight.animateTo(pressedLeft + slotWidth, IndicatorTrailSpring) }
@@ -665,7 +650,6 @@ fun FloatingBottomBar(
                         change.consume()
                     }
                 } finally {
-                    indicatorPressed = false
                     indicatorDragging = false
                     indicatorSettleGeneration++
                 }
@@ -1027,14 +1011,10 @@ fun FloatingBottomBar(
                         }
                     },
                 ) {
-                    // 指示器背景：只让底色胶囊按压缩放，图标文字副本不跟着缩放
+                    // 指示器背景：不整体缩放，避免胶囊四周露出一圈底色空隙
                     Box(
                         Modifier
                             .matchParentSize()
-                            .graphicsLayer {
-                                scaleX = indicatorScale
-                                scaleY = indicatorScale
-                            }
                             .clip(pillShape)
                             .background(plainIndicatorColor, pillShape),
                     )
