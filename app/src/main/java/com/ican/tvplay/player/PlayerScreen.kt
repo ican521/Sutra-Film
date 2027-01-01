@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -157,6 +158,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -2382,6 +2384,11 @@ fun PlayerScreen(
             transitionSpec = { tween(LAND_ZOOM_DURATION_MS, easing = FastOutSlowInEasing) },
             label = "animCorner",
         ) { expanded -> if (expanded) deviceCorner else Spacing.corner }
+        // 横屏小窗描边淡出进度：开始放大即从 1→0 渐隐，缩回小窗时 0→1 渐显回来
+        val animBorderAlpha = expandTransition.animateFloat(
+            transitionSpec = { tween(LAND_ZOOM_DURATION_MS, easing = FastOutSlowInEasing) },
+            label = "animBorderAlpha",
+        ) { expanded -> if (expanded) 0f else 1f }
 
         // 动画收敛后处理：放大结束挂全屏布局（纯净画面起手）；
         // 缩回期间横版布局全程渲染，信息列/下方区块锚定视频边缘跟随滑入滑出（fongmi ChangeBounds）
@@ -2906,6 +2913,7 @@ fun PlayerScreen(
                 playerWidth = animWidth,
                 playerHeight = animHeight,
                 playerCorner = animCorner,
+                playerBorderAlpha = animBorderAlpha,
                 smallPlayerWidth = screenW * LAND_PLAYER_WIDTH_FRACTION,
                 screenWidth = screenW,
                 screenHeight = screenH,
@@ -3381,6 +3389,8 @@ private fun LandscapePlayLayout(
     playerWidth: State<Dp>,
     playerHeight: State<Dp>,
     playerCorner: State<Dp>,
+    /** 小窗描边不透明度系数：1 = 正常显示，0 = 完全淡出（放大为全屏时渐隐） */
+    playerBorderAlpha: State<Float>,
     smallPlayerWidth: Dp,
     screenWidth: Dp,
     screenHeight: Dp,
@@ -3403,6 +3413,8 @@ private fun LandscapePlayLayout(
     /** 投屏入口（null = 没有可投内容，小窗顶栏不显示投屏钮） */
     onCast: (() -> Unit)? = null,
 ) {
+    val darkBorder = LocalDarkTheme.current
+    val borderColor = MiuixTheme.colorScheme.outline
     Box(modifier = Modifier.fillMaxSize()) {
         // 播放器覆盖层：与底层常驻 PlayerView 同位同尺寸（尺寸由根 AndroidView 动画值驱动）
         // 圆角与视频面同步（同一个 animCorner）：若只裁视频不裁控制层，
@@ -3418,18 +3430,21 @@ private fun LandscapePlayLayout(
                 }
                 // 仅横屏小窗、深色模式加描边（竖屏小窗贴屏幕顶部，不加）：
                 // 圆角与视频面共用 playerCorner 动画值（16dp squircle 连续曲率），
-                // 0.5dp 宽 + outline 60% 不透明度，只叠加绘制，不改尺寸/位置/间距
-                .then(
-                    if (LocalDarkTheme.current) {
-                        Modifier.border(
-                            width = 0.5.dp,
-                            color = MiuixTheme.colorScheme.outline.copy(alpha = 0.6f),
-                            shape = SquircleShape(playerCorner.value),
+                // 0.5dp 宽 + outline 60% 不透明度，只叠加绘制，不改尺寸/位置/间距。
+                // 放大为全屏时从动画起点开始渐隐（playerBorderAlpha 在绘制阶段读取，逐帧不触发重组）
+                .drawWithContent {
+                    drawContent()
+                    val a = playerBorderAlpha.value
+                    if (darkBorder && a > 0f) {
+                        val outline = SquircleShape(playerCorner.value)
+                            .createOutline(size, layoutDirection, this)
+                        drawOutline(
+                            outline = outline,
+                            color = borderColor.copy(alpha = 0.6f * a),
+                            style = Stroke(width = 0.5.dp.toPx()),
                         )
-                    } else {
-                        Modifier
-                    },
-                ),
+                    }
+                },
             playerState = playerState,
             // 进详情页即转圈（首次画面就绪前，无网速）；ready 后只随缓冲转
             showLoading = !playerState.ready && playerState.error == null,
