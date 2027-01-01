@@ -6849,7 +6849,8 @@ private fun CouiProgressSlider(
             },
             modifier = Modifier.matchParentSize(),
             showThumb = false,
-            followThumb = true,
+            // 关闭“跟手”：拖动按手指位移量连续移动进度，不直接跳到手指点击位置
+            followThumb = false,
             followSystemTheme = false,
             materialBackdrop = false,
             conicLight = LocalCOUIMaterialEffectEnabled.current,
