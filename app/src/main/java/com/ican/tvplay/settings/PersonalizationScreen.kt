@@ -150,9 +150,9 @@ fun PersonalizationScreen(
                         title = "底栏样式",
                         // 副标题按当前选中的样式显示对应说明
                         summary = when (bottomBarStyle) {
-                            BottomBarStyle.COUI_FLOATING -> "ColorOS 17复刻悬浮胶囊：按住有跟随手指的光效，拖动带形变"
+                            BottomBarStyle.COUI_FLOATING -> "按住有跟随手指的光效，拖动带形变"
                             BottomBarStyle.NORMAL -> "铺满全宽直角底栏，无选中指示器"
-                            else -> "经典悬浮胶囊底栏：指示器可跟手拖动，支持毛玻璃与液态玻璃"
+                            else -> "指示器可跟手拖动，支持毛玻璃与液态玻璃"
                         },
                         items = listOf("悬浮胶囊", "ColorOS 17底栏", "普通样式"),
                         selectedIndex = when (bottomBarStyle) {
@@ -173,11 +173,7 @@ fun PersonalizationScreen(
                     CouiSettingsDivider()
                     CouiSwitchRow(
                         title = "顶栏毛玻璃",
-                        summary = if (blurSupported) {
-                            "只作用于顶部栏和二级页顶栏背景，内容滚动时透出模糊底色"
-                        } else {
-                            "当前系统版本不支持（需要 Android 13 及以上）"
-                        },
+                        summary = if (blurSupported) null else "当前系统版本不支持（需要 Android 13 及以上）",
                         checked = topBarBlurEnabled,
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setTopBarBlurEnabled(it) },
@@ -188,11 +184,7 @@ fun PersonalizationScreen(
                         CouiSettingsDivider()
                         CouiSwitchRow(
                             title = "底栏毛玻璃",
-                            summary = if (blurSupported) {
-                                "只作用于底栏背景，内容滚动时透出模糊底色（与液态玻璃互斥）"
-                            } else {
-                                "当前系统版本不支持（需要 Android 13 及以上）"
-                            },
+                            summary = if (blurSupported) null else "当前系统版本不支持（需要 Android 13 及以上）",
                             checked = blurEnabled,
                             enabled = blurSupported,
                             onCheckedChange = { viewModel.setBlurEnabled(it) },
@@ -216,7 +208,7 @@ fun PersonalizationScreen(
                     CouiSettingsDivider()
                     CouiSwitchRow(
                         title = "凝光视效",
-                        summary = "控制弹窗、按钮的模糊发光边缘与触摸聚光，以及 ColorOS 17底栏的触摸聚光与材质；关闭可减少特效开销",
+                        summary = "复刻自ColorOS 17系统动效",
                         checked = couiMaterialEffectsEnabled,
                         onCheckedChange = { viewModel.setCouiMaterialEffectsEnabled(it) },
                     )
