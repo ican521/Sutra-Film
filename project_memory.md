@@ -75,6 +75,8 @@
     内缩 `4dp`，接在 COUI 2.3.0 主题 `CouiSettingsTheme` 内；外观沿用 COUI SegmentButton 普通态轨道/指示器/阴影；
     交互对齐悬浮底栏：外胶囊全程固定不动，只有内部指示器跟手连续拖动、可停在任意中间态，松手吸附最近一段；
     上下各留 `16dp`（共 `72dp`），左右按 `Spacing.pageHorizontal`（16dp）铺满，两段平分宽度。
+    收藏同步弹窗「选择设备」里的「双向 / 上传 / 下载」模式切换也复用同一组件（`compact = true`、
+    `fillWidth = false`，32dp 高、2dp 内缩、按最小段宽 52dp 自适应内容宽度）。
     内容直接复用 `FavoritesContent` / `HistoryContent`（顶部留白传 `innerPadding.top`），用
     `HorizontalPager` 承载，切 Tab 不重建列表、不丢滚动位置。
   - 首页只认「历史圆钮是否显示」：`showHistoryButton = !bottomBarHistory && !mergeRecords`，

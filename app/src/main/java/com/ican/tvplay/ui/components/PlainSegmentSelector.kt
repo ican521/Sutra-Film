@@ -6,10 +6,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,8 +81,10 @@ fun PlainSegmentSelector(
     onSelectedIndexChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    height: Dp = SegmentButtonDefaults.Height,
-    padding: Dp = SegmentButtonDefaults.Padding,
+    compact: Boolean = false,
+    fillWidth: Boolean = true,
+    height: Dp = if (compact) SegmentButtonDefaults.HeightSmall else SegmentButtonDefaults.Height,
+    padding: Dp = if (compact) SegmentButtonDefaults.PaddingSmall else SegmentButtonDefaults.Padding,
     colors: SegmentButtonColors = SegmentButtonDefaults.segmentButtonColors(),
     textStyle: TextStyle = SegmentButtonDefaults.textStyle(),
 ) {
@@ -105,7 +110,7 @@ fun PlainSegmentSelector(
             .coerceIn(0, items.lastIndex)
     }
 
-    val dampedDragAnimation = remember(scope, items.size, density, isLtr, enabled) {
+    val dampedDragAnimation = remember(scope, items.size, density, isLtr, enabled, padding) {
         DampedDragAnimation(
             animationScope = scope,
             initialValue = currentIndex.toFloat(),
@@ -162,6 +167,7 @@ fun PlainSegmentSelector(
 
     Box(
         modifier = modifier
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(height)
             .onGloballyPositioned { coords ->
                 totalWidthPx = coords.size.width.toFloat()
@@ -221,7 +227,13 @@ fun PlainSegmentSelector(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .then(
+                    if (fillWidth) {
+                        Modifier.fillMaxSize()
+                    } else {
+                        Modifier.fillMaxHeight().wrapContentWidth(Alignment.Start)
+                    },
+                )
                 .padding(horizontal = padding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -233,8 +245,13 @@ fun PlainSegmentSelector(
                 )
                 Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
+                        .then(
+                            if (fillWidth) {
+                                Modifier.weight(1f).fillMaxHeight()
+                            } else {
+                                Modifier.fillMaxHeight().defaultMinSize(minWidth = SegmentButtonDefaults.SegmentMinWidth)
+                            },
+                        )
                         .semantics {
                             role = Role.Tab
                             selected = index == currentIndex
@@ -258,6 +275,7 @@ fun PlainSegmentSelector(
                 ) {
                     Text(
                         text = label,
+                        modifier = Modifier.padding(horizontal = SegmentButtonDefaults.SegmentPaddingHorizontal),
                         color = textColor,
                         style = textStyle,
                         textAlign = TextAlign.Center,

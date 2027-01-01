@@ -72,7 +72,7 @@ import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.CouiConfirmDialog
-import com.ican.tvplay.ui.components.SegmentedTabs
+import com.ican.tvplay.ui.components.PlainSegmentSelector
 import com.ican.tvplay.ui.components.couiCardClip
 import com.ican.tvplay.ui.components.couiCardSurface
 import com.ican.tvplay.ui.components.defaultPosterColumns
@@ -870,17 +870,15 @@ private fun FavoriteSyncDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 同步模式分段按钮：双向 / 上传 / 下载（与播放页字幕设置共用 SegmentedTabs 样式）
-                SegmentedTabs(
-                    labels = listOf("双向", "上传", "下载"),
+                // 同步模式分段按钮：双向 / 上传 / 下载，普通胶囊样式（外轨道固定，仅指示器跟手拖动吸附）
+                PlainSegmentSelector(
+                    items = listOf("双向", "上传", "下载"),
                     selectedIndex = when (syncMode) {
                         com.ican.tvplay.data.FavoriteSync.MODE_TWO_WAY -> 0
                         com.ican.tvplay.data.FavoriteSync.MODE_UPLOAD -> 1
                         else -> 2
                     },
-                    fillWidth = false,
-                    compact = true,
-                    onSelect = { index ->
+                    onSelectedIndexChange = { index ->
                         viewModel.setSyncMode(
                             when (index) {
                                 0 -> com.ican.tvplay.data.FavoriteSync.MODE_TWO_WAY
@@ -889,6 +887,8 @@ private fun FavoriteSyncDialog(
                             },
                         )
                     },
+                    compact = true,
+                    fillWidth = false,
                 )
                 Spacer(modifier = Modifier.width(Spacing.titleContentGap))
                 IconButton(
