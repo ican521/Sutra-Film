@@ -183,7 +183,7 @@
   不要再把预取片数写死成常量。
 - **播放页进度条的浅色段是 media3 的 buffered 语义，不是磁盘缓存**（对齐 fongmi：单段、跟播放头走、往回拖归零）。
   曾经做过「按磁盘真实缓存画多段」，因圆点接缝错位、远端孤立小条等问题被否，已整体回退，不要重新引入。
-- **后台续播返回不能只靠一次性 `resumeFromBackground` 跳过解析**（2027-01-01）：切后台后 `Players`/`PlaybackService` 保活，系统媒体控件可能重建 `PlayerActivity`；存活接管后解析 effect 仍可能因状态回填或重组再次启动，导致音乐重新解析并从 0 开播。守卫必须同时核对存活 `PlaybackContext`（videoId/episodeIndex/lineFlag）与当前请求签名（id、flag、集数、画质、刷新轮次），同一轮恢复的重复 effect 重启直接跳过；切集、切线路、画质切换、手动刷新等真实请求键变化必须放行。
+- **后台续播返回不能只靠一次性 `resumeFromBackground` 跳过解析**（2027-01-01）：切后台后 `Players`/`PlaybackService` 保活，系统媒体控件可能重建 `PlayerActivity`；存活接管后解析 effect 仍可能因状态回填或重组再次启动，导致音乐重新解析并从 0 开播。守卫必须同时核对存活 `PlaybackContext`（videoId/episodeIndex/lineFlag）与当前请求签名（id、flag、集数、画质、刷新轮次），同一轮恢复的重复 effect 重启直接跳过；切集、切线路、画质切换、手动刷新等真实请求键变化必须放行。跳过解析时还必须从 `PlaybackContext` 恢复音乐/视频结果态（`playResultReady`、`musicSessionVideoId`、音频/视频判定、封面、歌词、画质列表与当前画质），否则音乐页会因 `pendingMusicEntry` 一直显示加载圈。
 - **网盘/代理源（`PlaybackCache.isLocalProxy`）跳过 CacheDataSource 与预加载**。
   原因：jar 的 `/proxy/play/` 不幂等（每次请求重新转存取新直链），CacheDataSource 分段重连会跨副本拼接，
   mkv 按绝对偏移解析 EBML 报 `Invalid integer size`，表现为拖动两三次后黑屏卡死。
