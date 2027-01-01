@@ -282,7 +282,7 @@ private fun NormalBottomBar(
     val frosted = blurEnabled && backdrop != null
     val onSelectedUpdated by rememberUpdatedState(onSelected)
     // 普通样式底栏高度固定 56dp，不跟随悬浮胶囊外高变化
-    val barHeight = Spacing.bottomBarContentHeight
+    val barHeight = 56.dp
 
     fun activateTab(index: Int) {
         if (index !in 0 until tabsCount) return
@@ -724,7 +724,7 @@ fun FloatingBottomBar(
                 )
                 .then(dampedDragAnimation.modifier)
                 .height(Spacing.bottomBarHeight)
-                .padding(horizontal = Spacing.bottomBarInnerPadding, vertical = Spacing.bottomBarVerticalPadding)
+                .padding(Spacing.bottomBarInnerPadding)
                 .then(
                     if (glassActive) {
                         Modifier
@@ -807,9 +807,9 @@ fun FloatingBottomBar(
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(interactiveHighlight?.modifier ?: Modifier)
-                        // 照搬 KernelSU：内容区 56dp 高 + 只有横向 4dp 内衬（胶囊外高 60dp 时上下各留 2dp）。
+                        // 照搬 KernelSU：内容区高度 + 只有横向 4dp 内衬（内层指示器同高）。
                         // 之前写成 height(外高)+四周 4dp 内衬，内容高度同样是 56dp、看着没差，
-                        // 但登记给 tabsBackdrop 的图层会变成外高：指示器（56dp）采样它时纵向 UV 对不上，
+                        // 但登记给 tabsBackdrop 的图层会变成外高：指示器采样它时纵向 UV 对不上，
                         // 长按折射边缘会错位、看着「不贴」。
                         .height(Spacing.bottomBarContentHeight)
                         .padding(horizontal = Spacing.bottomBarInnerPadding),
@@ -897,7 +897,7 @@ fun FloatingBottomBar(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .padding(horizontal = Spacing.bottomBarInnerPadding, vertical = Spacing.bottomBarVerticalPadding)
+                        .padding(Spacing.bottomBarInnerPadding)
                         .graphicsLayer { translationX = panelOffset }
                         .drawWithContent {
                             val left = plainIndicatorLeft.value.coerceIn(0f, size.width)
