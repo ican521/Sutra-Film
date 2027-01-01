@@ -5,7 +5,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.graphics.BlendMode
+import android.graphics.Paint
 import android.graphics.Point
+import android.graphics.RuntimeShader
 import android.os.Build
 import android.media.AudioManager
 import android.os.SystemClock
@@ -34,6 +37,7 @@ import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.border
 import androidx.compose.ui.draw.alpha
@@ -72,6 +76,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -149,6 +154,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -5046,20 +5052,11 @@ private fun FullscreenPlayLayout(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 0.dp)
-                            // 屏蔽本行点击穿透：消费行内空白区（时间文字/进度条两侧）的全部手势，
-                            // 手势层收到 consumed 事件即 gestureBlocked，不再误触发
-                            // 单击显隐/双击暂停/长按快进/横向拖动 seek；进度条自身拖动不受影响
-                            // （子组件先处理事件，此处仅在之后补消费；
-                            //   awaitFirstDown 返回的 down 也必须立即消费——手指静止长按期间无后续事件，
-                            //   若不消费 down，手势层 gestureBlocked 永远不置位，长按穿透触发 2 倍速）
+                            // 屏蔽本行点击穿透：消费 down 即可让播放手势层 gestureBlocked 置位；
+                            // 不能再消费后续 move，否则会和进度条拖动抢事件导致偶发拖不动
                             .pointerInput(Unit) {
                                 awaitEachGesture {
                                     awaitFirstDown(requireUnconsumed = false).consume()
-                                    while (true) {
-                                        val e = awaitPointerEvent()
-                                        e.changes.forEach { it.consume() }
-                                        if (e.changes.all { !it.pressed }) break
-                                    }
                                 }
                             },
                     ) {
@@ -6788,9 +6785,10 @@ private fun formatMs(ms: Long): String {
 private const val SEEK_HOLD_TOLERANCE = 0.002f
 
 /**
- * 播放进度条：COUI 原生 [IntentSlider]（小窗/全屏统一），轨道静止高 4dp、触摸目标 26dp；
- * [IntentSlider] 的 secondaryValue 显示缓冲段，固定白色配色适配视频遮罩。
- * [onDragFractionChange] 拖动/滑行期间回调实时目标比例，结束回 null（供全屏顶部「跳转至 MM:SS」提示）。
+ * 播放进度条：COUI 原生 [IntentSlider] 负责轨道/缓冲/进度绘制（小窗/全屏统一），
+ * 轨道静止高 4dp、触摸目标 26dp；这里关闭组件自带手势改为外层统一触摸处理，
+ * 避免整条橡皮筋位移与全屏父行抢事件，拖动按相对位移走（非跟手），点击才跳到点击处。
+ * 锥形光效由外层未裁剪 Canvas 重绘 COUI 同款 AGSL 着色器，避免被 24dp 组件高度截断。
  */
 @Composable
 private fun CouiProgressSlider(
@@ -6801,66 +6799,155 @@ private fun CouiProgressSlider(
     modifier: Modifier = Modifier,
     onDragFractionChange: ((Float?) -> Unit)? = null,
 ) {
-    // 拖动/滑行中的临时进度（null=未拖动），结束才真正 seek，避免拖动过程中频繁跳转
     var dragProgress by remember { mutableStateOf<Float?>(null) }
-    // seek 已提交、但播放器进度尚未跟上时的目标进度：
-    // 期间继续渲染该目标（否则 playState 还停在旧位置，滑块会先跳回原位置再跳到目标）
     var pendingSeek by remember { mutableStateOf<Float?>(null) }
-    // 提交 seek：进入"保持目标进度"状态
-    val commitSeek: (Float) -> Unit = { v ->
-        val target = v.coerceIn(0f, 1f)
-        pendingSeek = target
-        onSeek(target)
-    }
-    // 播放器进度追上目标 → 释放保持值，交回播放器进度驱动
+    val latestOnSeek by rememberUpdatedState(onSeek)
+    val latestOnDrag by rememberUpdatedState(onDragFractionChange)
+    val latestValue by rememberUpdatedState((dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f))
     LaunchedEffect(pendingSeek, progress) {
         val ps = pendingSeek ?: return@LaunchedEffect
         if (abs(progress - ps) <= SEEK_HOLD_TOLERANCE) pendingSeek = null
     }
-    // 兜底：seek 迟迟未生效（如网络 seek 慢）也要释放，避免滑块被长期钉在目标位置
     LaunchedEffect(pendingSeek) {
         if (pendingSeek == null) return@LaunchedEffect
         delay(1200)
         pendingSeek = null
     }
-    // COUI IntentSlider 拖动时会让整条进度条跟手做橡皮筋位移；这里用反向位移抵消，
-    // 让进度条轨道保持静止，只移动进度本身（气泡/拇指不跟着整条轨道跑）
-    var barOffset by remember { mutableStateOf(0f) }
+    val themeColor = MiuixTheme.colorScheme.primary
     val sliderColors = IntentSliderDefaults.fixedColors(
-        backgroundColor = Color(0x44FFFFFF),
-        progressColor = Color.White,
-        secondaryProgressColor = Color(0x99FFFFFF),
-        thumbColor = Color.White,
+        backgroundColor = themeColor.copy(alpha = 0.27f),
+        progressColor = themeColor,
+        secondaryProgressColor = themeColor.copy(alpha = 0.6f),
+        thumbColor = themeColor,
+        conicLightColor = themeColor,
     )
+    val materialEnabled = LocalCOUIMaterialEffectEnabled.current
+    val conicMode = when {
+        !materialEnabled -> ConicLightMode.Off
+        dragProgress != null -> ConicLightMode.Dragging
+        playbackState == IntentSliderPlaybackState.Playing -> ConicLightMode.Playing
+        else -> ConicLightMode.Off
+    }
+    val trackPaddingPx = with(LocalDensity.current) { 14.dp.toPx() }
     Box(
-        modifier = modifier.graphicsLayer { translationX = -barOffset },
+        modifier = modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                down.consume()
+                val startX = down.position.x
+                val trackWidth = (size.width - 2f * trackPaddingPx).coerceAtLeast(1f)
+                val startFraction = latestValue
+                var dragging = false
+                var latest = startFraction
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+                        if (change.changedToUpIgnoreConsumed()) {
+                            if (!dragging) {
+                                latest = ((change.position.x - trackPaddingPx) / trackWidth).coerceIn(0f, 1f)
+                            }
+                            pendingSeek = latest
+                            latestOnSeek(latest)
+                            break
+                        }
+                        if (!change.pressed) break
+                        val dx = change.position.x - startX
+                        if (!dragging && abs(dx) >= viewConfiguration.touchSlop) dragging = true
+                        if (dragging) {
+                            latest = (startFraction + dx / trackWidth).coerceIn(0f, 1f)
+                            dragProgress = latest
+                            latestOnDrag?.invoke(latest)
+                        }
+                    }
+                } finally {
+                    dragProgress = null
+                    latestOnDrag?.invoke(null)
+                }
+            }
+        },
     ) {
         IntentSlider(
             value = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
-            onValueChange = { raw ->
-                val v = raw.coerceIn(0f, 1f)
-                dragProgress = v
-                onDragFractionChange?.invoke(v)
-            },
-            onValueChangeFinished = {
-                dragProgress?.let(commitSeek)
-                dragProgress = null
-                onDragFractionChange?.invoke(null)
-            },
+            onValueChange = {},
             modifier = Modifier.matchParentSize(),
+            enabled = false,
             showThumb = false,
-            // 关闭“跟手”：拖动按手指位移量连续移动进度，不直接跳到手指点击位置
-            followThumb = false,
             followSystemTheme = false,
             materialBackdrop = false,
-            conicLight = LocalCOUIMaterialEffectEnabled.current,
+            conicLight = false,
             playbackState = playbackState,
             secondaryValue = buffered.coerceIn(0f, 1f),
-            onDragHorizontalOffsetChange = { barOffset = it },
             size = IntentSliderSize.Default,
             colors = sliderColors,
             hapticEffect = SliderDefaults.SliderHapticEffect.None,
         )
+        PlayerConicLightOverlay(
+            progress = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
+            mode = conicMode,
+            color = themeColor,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth()
+                .requiredHeight(180.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerConicLightOverlay(
+    progress: Float,
+    mode: ConicLightMode,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val conic = remember { ConicLightState() }
+    val shader = remember { RuntimeShader(ConicLightShader.Source) }
+    val paint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            blendMode = BlendMode.SCREEN
+        }
+    }
+    LaunchedEffect(mode) {
+        conic.transitionTo(mode, 0.008f, 0.014f, 0.2f)
+    }
+    val paddingPx = with(LocalDensity.current) { 14.dp.toPx() }
+    Canvas(modifier = modifier) {
+        if (!conic.isVisible) return@Canvas
+        val left = paddingPx
+        val right = size.width - paddingPx
+        val length = right - left
+        if (length <= 0f) return@Canvas
+        val process = progress.coerceIn(0f, 1f)
+        val heightScale = ConicLightShader.heightScale(process)
+        val lightWidth = length + 2f * ConicLightShader.HORIZONTAL_PADDING
+        ConicLightShader.setUniforms(
+            shader = shader,
+            width = lightWidth,
+            process = process,
+            trackLength = length,
+            height = conic.baseHeight * heightScale,
+            heightFalloff = conic.baseHeightFalloff * heightScale,
+            alpha1 = conic.alpha1,
+            alpha2 = conic.alpha2,
+            w0 = conic.w0,
+            coneK = conic.coneK,
+            secondConeK = conic.secondConeK,
+            isRtl = false,
+            color = color,
+        )
+        paint.shader = shader
+        val native = drawContext.canvas.nativeCanvas
+        native.save()
+        native.translate(
+            left - ConicLightShader.HORIZONTAL_PADDING,
+            size.height / 2f - ConicLightShader.LIGHT_HEIGHT / 2f,
+        )
+        native.drawRect(0f, 0f, lightWidth, ConicLightShader.LIGHT_HEIGHT, paint)
+        native.restore()
     }
 }
 
