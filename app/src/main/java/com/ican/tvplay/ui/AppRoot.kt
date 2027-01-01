@@ -91,8 +91,6 @@ import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Favorites
-import io.github.suqi8.coui.kmp.icon.extended.FavoritesFill
 import io.github.suqi8.coui.kmp.icon.extended.Settings
 import io.github.suqi8.coui.kmp.icon.extended.SettingsFill
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
@@ -566,14 +564,15 @@ fun AppRoot() {
                                     val destination = mainPagerPages[pageIndex]
                                     val merged = mergeRecords && destination.route == "favorites"
                                     // ColorOS 17底栏图标（icon 未选中镂空 / selectedIcon 选中填充）：
-                                    // 首页/历史/我的（合并）用 Miuix 0.9.5 官方静态矢量（Home/HomeFill、
-                                    // Clock/ClockFill、Contacts/ContactsFill）；收藏、设置仍用 COUI 图标
+                                    // 首页/收藏/历史/我的（合并）用 Miuix 0.9.5 官方静态矢量（Home/HomeFill、
+                                    // Favorites/FavoritesFill、Clock/ClockFill、Contacts/ContactsFill）；
+                                    // 设置仍用 COUI 图标
                                     val (icon, selectedIcon) = when (destination.route) {
                                         "home" -> AppIcons.HomeOutline to AppIcons.HomeFill
                                         "favorites" -> if (merged) {
                                             AppIcons.ContactsOutline to AppIcons.ContactsFill
                                         } else {
-                                            COUIIcons.Favorites to COUIIcons.FavoritesFill
+                                            AppIcons.FavoriteBorder to AppIcons.Favorite
                                         }
                                         "history" -> AppIcons.HistoryOutline to AppIcons.HistoryFill
                                         "settings" -> COUIIcons.Settings to COUIIcons.SettingsFill
