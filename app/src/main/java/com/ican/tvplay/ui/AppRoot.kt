@@ -428,9 +428,11 @@ fun AppRoot() {
                                     }
                                 },
                                 onSearchClick = { navigator.push(Route.Search()) },
-                                // 豆瓣条目：按片名并行搜全部内置线路，直接进播放页（线路 chip 可切换），
-                                // 不再绕到跨站源搜索页
-                                onRankTitleClick = { title -> openDoubanTitle(title) },
+                                // 豆瓣条目（首页 hero / 榜单 / 片单 / 豆瓣分类网格）：点击直接跳跨站源搜索页，
+                                // 按片名自动搜索，不再直接走内置线路
+                                onRankTitleClick = { title ->
+                                    if (title.isNotBlank()) pushCardRouteThrottled(Route.Search(title))
+                                },
                                 onHistoryClick = { navigator.push(Route.History) },
                                 onHistoryPlay = { videoId, episodeIndex, flag, preInit ->
                                     if (guardConfig()) {
