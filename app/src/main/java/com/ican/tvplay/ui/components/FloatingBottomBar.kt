@@ -402,10 +402,8 @@ fun FloatingBottomBar(
     // - 两个开关都关：实心 surfaceContainer。
     val containerColor = if (glassActive) opaqueContainerColor.copy(alpha = 0.4f) else opaqueContainerColor
 
-    // 毛玻璃态照 MIUI X 的悬浮导航栏（example/AppContent.kt 的 FloatingNavigationBar 分支）：
-    // textureBlur + surfaceContainer @0.6 叠色 + GlassStrokeMiddle 描边高光（浅/深各一套）。
-    // 模糊半径由 MIUI X 原值 25dp 降为 13dp：按本机密度 2.75、sigma = 半径×密度×0.45 得 σ≈16.1px，
-    // 与 ColorOS 17底栏的 σ≈16px 接近（COUI 25px→HWUI σ≈14.9px，底栏放大 60/56 后≈16px）。
+    // 毛玻璃态严格照 MIUI X 的悬浮导航栏（example/AppContent.kt 的 FloatingNavigationBar 分支）：
+    // textureBlur(25dp) + surfaceContainer @0.6 叠色 + GlassStrokeMiddle 描边高光（浅/深各一套）。
     // 0.6 比旧实现的 0.85 透得多，这是 MIUI X 原值，观感是「强糊 + 薄底 + 一圈玻璃高光」。
     val frostedBlend = remember(opaqueContainerColor) {
         listOf(BlendColorEntry(opaqueContainerColor.copy(alpha = 0.6f)))
@@ -705,11 +703,11 @@ fun FloatingBottomBar(
                             },
                             onDrawSurface = { drawRect(containerColor) },
                         )
-                        // 毛玻璃（只开「模糊」）：MIUI X 悬浮胶囊参数（模糊半径按 ColorOS 17底栏观感降为 13dp），无折射、无跟手效果
+                        // 毛玻璃（只开「模糊」）：MIUI X 悬浮胶囊参数，无折射、无跟手效果
                         frosted -> Modifier.textureBlur(
                             backdrop = backdrop!!,
                             shape = pillShape,
-                            blurRadius = 13f,
+                            blurRadius = 25f,
                             colors = BlurDefaults.blurColors(blendColors = frostedBlend),
                             highlight = frostedHighlight,
                         )
