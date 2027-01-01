@@ -7,6 +7,10 @@
   - 纯音频/音乐不截；抓帧或落盘失败不挡退出，仍回退豆瓣横图或历史原封面；截帧优先于豆瓣（同名动画/真人版不会串图）。
   - `HomeContinueSection` 按「本地截帧 → `DoubanHeroSource.backdropForTitle(title, categoryName)` → `history.cover`」加载；`PosterImages.posterModel` 需支持 `file://` 本地文件，不能把本机路径当网络 URL 去解析 `@Referer` 后缀。
 
+- **首页榜单布局：手机与平板竖屏用单榜 Tab 卡片，平板横屏才用三栏并排**（2027-01-01 主人确认）
+  - `HomeRankSection` 的 `phoneLayout = 最小边 < 600dp || 高度 > 宽度`：平板竖屏直接复用手机版 `PhoneRankCard` / `PhoneRankPlaceholder`（顶部胶囊 Tab 切换 + 5 行单列列表），避免三栏并排在竖屏宽度下挤压片名、截断不一致。
+  - 仅平板横屏 / 宽屏走 `TabletRankColumns`（`heroShowsSideBoard` 时两栏，否则三栏），手机端与平板横屏原样不动。
+
 - **UI 过渡取舍：大图海报必须覆盖过渡，文字类可直接无动画切换**（2026-12-25 主人确定）
   - 大图海报（如音乐页切歌封面、同类大图）直接无动画切换会闪一下、过渡不自然 → 必须「旧图留在下层不动，新图加载完成后 200ms 渐显覆盖，盖满再撤旧图」。
   - 文字类（标题/副标题/歌词/空占位）直接替换、无动画，不会显得不自然；歌词禁止新旧两层叠加（文字会重影）。

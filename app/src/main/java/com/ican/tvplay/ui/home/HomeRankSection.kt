@@ -45,9 +45,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 首页「豆瓣三榜」区块（剧集榜 / 电影榜 / 动漫榜），样式照熊猫项目：
  *
- * - **手机**（窗口最小边 < 600dp）：一张卡片，顶部三个胶囊 Tab 切换榜单，下面 5 行有序列表；
- *   切榜用 180ms 淡入，名次 1/2/3 分别是金 `#F4BD62`、银 `#D9D4CB`、铜 `#CF9C74`。
- * - **平板 / 宽屏**：不带卡片外壳，三栏并排（各 1fr、列间距 12dp），
+ * - **手机 / 平板竖屏**（窗口最小边 < 600dp，或高度大于宽度）：一张卡片，顶部三个胶囊 Tab
+ *   切换榜单，下面 5 行有序列表；切榜用 180ms 淡入，名次 1/2/3 分别是金 `#F4BD62`、
+ *   银 `#D9D4CB`、铜 `#CF9C74`。
+ * - **平板横屏 / 宽屏**：不带卡片外壳，三栏并排（各 1fr、列间距 12dp），
  *   每列一个 20sp 榜名 + 5 行（名次 32dp、海报 44dp、片名 15sp、评分 14sp）；前 3 名用主文字色，其余 32%。
  *
  * 宽窄判定用窗口最小边（`containerDpSize`），与播放页 `isPhone` 同一口径：
@@ -64,11 +65,13 @@ fun HomeRankSection(
 ) {
     val container = LocalWindowInfo.current.containerDpSize
     val phone = minOf(container.width, container.height) < 600.dp
+    // 平板竖屏也复用手机版单列卡片：三栏并排在竖屏宽度下会挤压片名，截断不一致
+    val phoneLayout = phone || container.height > container.width
     // 冷启动占位（首轮榜单还没拉到）：按真实布局占住位置，只留底色、不画文字与海报，
     // 数据到达就地替换，下方卡片不下跳；拉取失败时上游已把整块摘掉，不会走到这里。
     // 栏数与真实渲染保持一致：平板横屏且 hero 右侧带侧栏时，侧栏拿走一个榜，只画两栏
     if (boards.isEmpty()) {
-        if (phone) {
+        if (phoneLayout) {
             PhoneRankPlaceholder(modifier)
         } else {
             TabletRankPlaceholder(
@@ -78,7 +81,7 @@ fun HomeRankSection(
         }
         return
     }
-    if (phone) {
+    if (phoneLayout) {
         PhoneRankCard(boards, onItemClick, modifier)
     } else {
         TabletRankColumns(boards, onItemClick, modifier)
@@ -89,7 +92,7 @@ fun HomeRankSection(
 private const val RANK_ROWS = 5
 
 /**
- * 手机版占位：外壳与 [PhoneRankCard] 完全相同（同样的 surfaceContainer 底色、16dp 圆角、
+ * 手机 / 平板竖屏版占位：外壳与 [PhoneRankCard] 完全相同（同样的 surfaceContainer 底色、16dp 圆角、
  * 12dp 内边距），内部只留尺寸：32dp 的胶囊 Tab 位、同款分隔线、5 行（行高由 38dp 宽 5:7
  * 的缩略图位撑起，与真实行一致），不绘制任何文字、图片或色块。
  */
@@ -128,7 +131,7 @@ private fun PhoneRankPlaceholder(modifier: Modifier = Modifier) {
 }
 
 /**
- * 平板 / 宽屏版占位：外壳与 [TabletRankColumns] 相同（同底色、16dp 圆角、页面边距），
+ * 平板横屏 / 宽屏版占位：外壳与 [TabletRankColumns] 相同（同底色、16dp 圆角、页面边距），
  * 内部按 [slots] 栏并排，每栏一个 20sp 榜名位 + 5 行（行高由 44dp 宽 5:7 的缩略图位撑起），
  * 不绘制任何内容。
  */
@@ -175,7 +178,7 @@ private fun TabletRankPlaceholder(slots: Int, modifier: Modifier = Modifier) {
     }
 }
 
-// ---- 手机：顶部 Tab 切换的卡片 ----
+// ---- 手机 / 平板竖屏：顶部 Tab 切换的卡片 ----
 
 @Composable
 private fun PhoneRankCard(
@@ -311,7 +314,7 @@ private fun PhoneRankRow(index: Int, item: RankItem, onItemClick: (String) -> Un
     }
 }
 
-// ---- 平板 / 宽屏：三栏并排 ----
+// ---- 平板横屏 / 宽屏：三栏并排 ----
 
 @Composable
 private fun TabletRankColumns(
