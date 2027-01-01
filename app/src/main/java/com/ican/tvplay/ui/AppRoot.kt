@@ -564,9 +564,9 @@ fun AppRoot() {
                                     val destination = mainPagerPages[pageIndex]
                                     val merged = mergeRecords && destination.route == "favorites"
                                     // ColorOS 17底栏图标（icon 未选中镂空 / selectedIcon 选中填充）：
-                                    // 首页/收藏/历史/我的（合并）用 Miuix 0.9.5 官方静态矢量（Home/HomeFill、
-                                    // Favorites/FavoritesFill、Clock/ClockFill、Contacts/ContactsFill）；
-                                    // 设置仍用 COUI 图标
+                                    // 首页/历史/我的（合并）用 Miuix 0.9.5 官方静态矢量（Home/HomeFill、
+                                    // Clock/ClockFill、Contacts/ContactsFill）；收藏爱心沿用 Miuix 0.9.4
+                                    // Normal 字重的 Favorites/FavoritesFill（与播放详情页同源）；设置用 COUI 图标
                                     val (icon, selectedIcon) = when (destination.route) {
                                         "home" -> AppIcons.HomeOutline to AppIcons.HomeFill
                                         "favorites" -> if (merged) {
