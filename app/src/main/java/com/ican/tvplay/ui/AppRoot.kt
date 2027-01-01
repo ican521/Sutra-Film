@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
@@ -511,9 +513,24 @@ fun AppRoot() {
                             CompositionLocalProvider(
                                 LocalMaterialBackdrop provides rememberCouiMaterialBackdropProvider(couiBottomBarBackdrop),
                             ) {
-                            FloatingNavigationBar(
+                            // 外层保留全宽触摸拦截（与之前 fillMaxWidth 的底栏一致，拦住底栏区域空白处点击）；
+                            // 内层 FloatingNavigationBar 约束宽度对齐悬浮胶囊：悬浮胶囊宽 = tab 数×76dp + 左右各 4dp
+                            // （不超过屏幕宽减去左右 28dp 安全边距）。COUI 原生测量在项放不下时会把各项等宽收窄到该宽度，
+                            // 再经 60/56 等比放大，视觉胶囊宽 = 悬浮胶囊宽、高仍 60dp，图标/文字尺寸不变。
+                            BoxWithConstraints(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        detectTapGestures { }
+                                    },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                            val couiBarWidth = (
+                                76.dp * tabPages.size + Spacing.bottomBarInnerPadding * 2f
+                                ).coerceAtMost(maxWidth - Spacing.bottomBarHorizontalInset * 2f)
+                            FloatingNavigationBar(
+                                modifier = Modifier
                                     // COUI 胶囊高度在库里写死 56dp 且无对外参数（不改 COUI 源码），
                                     // 在项目里把整条底栏等比放大 60/56：胶囊 56→60dp，图标/文字/间距同比
                                     // 放大不变形，COUI 原生描边/聚光/按压形变/毛玻璃全部保留。
@@ -521,6 +538,8 @@ fun AppRoot() {
                                     // 命中区跟随图层变换同步放大。
                                     // 底距对齐悬浮胶囊：COUI 原生胶囊底边距导航栏 NavigationBarDistance(8dp)，
                                     // 悬浮胶囊贴导航热区上缘（无导航栏时兜底 20dp），按两者差值平移对齐。
+                                    // 宽度先按 缩放前宽度 = 悬浮胶囊宽 / (60/56) 约束，缩放后即与悬浮胶囊同宽。
+                                    .width(couiBarWidth / COUI_BAR_SCALE)
                                     .graphicsLayer {
                                         val scale = COUI_BAR_SCALE
                                         scaleX = scale
@@ -535,10 +554,6 @@ fun AppRoot() {
                                         }
                                         val actualGap = insetPad + FloatingNavigationBarDefaults.VerticalOutSidePadding
                                         translationY = (actualGap - floatingDialogBottomGap(navBottom)).toPx()
-                                    }
-                                    .fillMaxWidth()
-                                    .pointerInput(Unit) {
-                                        detectTapGestures { }
                                     },
                                 materialEffect = couiMaterialEffectsEnabled,
                             ) {
@@ -570,6 +585,7 @@ fun AppRoot() {
                                         selectedIcon = selectedIcon,
                                     )
                                 }
+                            }
                             }
                             }
                         }
