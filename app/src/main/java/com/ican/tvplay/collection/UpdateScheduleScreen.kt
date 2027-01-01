@@ -71,6 +71,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
     val couiBackdrop = rememberCouiPageBackdrop(true, barColor)
     val listState = rememberLazyListState()
 
+    CouiSettingsTheme {
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
@@ -131,6 +132,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
                 )
             }
         }
+    }
     }
 }
 

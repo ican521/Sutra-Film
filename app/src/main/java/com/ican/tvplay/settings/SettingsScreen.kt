@@ -224,6 +224,7 @@ fun SettingsScreen(
         }
     }
 
+    CouiSettingsTheme {
     Scaffold(
         containerColor = MiuixTheme.colorScheme.surface,
         topBar = {
@@ -478,6 +479,7 @@ fun SettingsScreen(
         }
         }
         }
+    }
     }
 
     ConfigImportDialog(

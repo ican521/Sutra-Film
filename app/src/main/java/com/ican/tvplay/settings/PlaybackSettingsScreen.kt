@@ -91,6 +91,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
     val couiBackdrop = rememberCouiPageBackdrop(true, barColor)
     val listState = rememberLazyListState()
 
+    CouiSettingsTheme {
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
@@ -302,6 +303,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 }
             }
         }
+    }
     }
 }
 
