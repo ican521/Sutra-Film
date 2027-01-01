@@ -21,9 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -43,17 +41,16 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.addOutline
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.key.Key
@@ -113,6 +110,9 @@ import kotlin.math.sin
 
 /** 液态玻璃开启时，指示器胶囊会把底下的 tab 内容放大一点再折射，和 KernelSU 一致。 */
 val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
+
+/** 纯色 / 毛玻璃底栏：选中项直接着主题色（不再叠主题色副本，指示器只是一层背景胶囊）。 */
+private val LocalFloatingBottomBarSelectedAccent = staticCompositionLocalOf { false }
 
 // 纯色底栏指示器按压缩放用的 MIUI X 弹簧：按下 0.99/0.15s，松手 0.99/0.30s
 private val PlainIndicatorPressDownSpring = spring<Float>(dampingRatio = 0.99f, stiffness = 1754f)
@@ -208,6 +208,8 @@ fun RowScope.FloatingBottomBarItem(
         } else {
             MiuixTheme.colorScheme.onSurfaceVariantSummary
         }
+    } else if (selected && LocalFloatingBottomBarSelectedAccent.current) {
+        MiuixTheme.colorScheme.primary
     } else {
         inheritedContentColor
     }
@@ -617,42 +619,49 @@ fun FloatingBottomBar(
                 .then(dampedDragAnimation.modifier)
                 .height(Spacing.bottomBarHeight)
                 .padding(Spacing.bottomBarInnerPadding)
-                // 非玻璃态：底层内容按「胶囊以外」的区域裁切，与上层主题色副本（裁到胶囊内）互补，
-                // 两块互不重叠，既不会叠色黑边，分界线也跟随胶囊曲边，不会出现竖直直切。
-                // 玻璃态不需要这层裁切：指示器是独立的玻璃胶囊，靠 backdrop 叠上来。
                 .then(
                     if (glassActive) {
                         Modifier
                     } else {
-                        Modifier.drawWithContent {
-                            if (tabWidthPx <= 0f) {
-                                this@drawWithContent.drawContent()
-                            } else {
-                                val windowStart = if (isLtr) {
-                                    dampedDragAnimation.value * tabWidthPx
-                                } else {
-                                    size.width - dampedDragAnimation.value * tabWidthPx - tabWidthPx
-                                }
-                                val pill = Path().apply {
-                                    addOutline(
-                                        pillShape.createOutline(
-                                            Size(tabWidthPx, size.height),
-                                            layoutDirection,
-                                            this@drawWithContent,
-                                        )
+                        // 非玻璃态（纯色 / 毛玻璃）：指示器只有一层背景胶囊，画在 tab 内容之下。
+                        // 照抄 MIUI X：GlassNavigationIndicator 是 Row 的前一个子节点，先画胶囊再画内容；
+                        // 内容直接按 selected 着主题色，不再用主题色副本 / 挖空，胶囊缩放不会露边。
+                        Modifier.drawWithCache {
+                            val pill = Path().apply {
+                                addOutline(
+                                    pillShape.createOutline(
+                                        Size(tabWidthPx, size.height),
+                                        layoutDirection,
+                                        this@drawWithCache,
                                     )
-                                    translate(Offset(windowStart, 0f))
+                                )
+                            }
+                            onDrawWithContent {
+                                if (tabWidthPx > 0f) {
+                                    val windowStart = if (isLtr) {
+                                        dampedDragAnimation.value * tabWidthPx
+                                    } else {
+                                        size.width - dampedDragAnimation.value * tabWidthPx - tabWidthPx
+                                    }
+                                    // 按压缩放：只缩背景胶囊，围绕胶囊中心（照抄 MIUI X 的 0.9）
+                                    val s = plainIndicatorScale
+                                    translate(windowStart, 0f) {
+                                        scale(s, s, pivot = Offset(tabWidthPx / 2f, size.height / 2f)) {
+                                            drawPath(pill, plainIndicatorColor)
+                                        }
+                                    }
                                 }
-                                clipPath(pill, ClipOp.Difference) {
-                                    this@drawWithContent.drawContent()
-                                }
+                                drawContent()
                             }
                         }
                     },
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalContentColor provides tabContentColor) {
+            CompositionLocalProvider(
+                LocalContentColor provides tabContentColor,
+                LocalFloatingBottomBarSelectedAccent provides !glassActive,
+            ) {
                 content(::activateTab)
             }
         }
@@ -700,126 +709,77 @@ fun FloatingBottomBar(
             }
         }
 
-        if (tabWidthPx > 0f) {
+        // 只有液态玻璃态才需要这层玻璃指示器；纯色 / 毛玻璃态的指示器胶囊已在主 Row 里画好
+        if (tabWidthPx > 0f && glassActive) {
             val tabWidthDp = with(density) { tabWidthPx.toDp() }
-            if (glassActive) {
-                Box(
-                    Modifier
-                        .padding(horizontal = Spacing.bottomBarInnerPadding)
-                        .graphicsLayer {
-                            val progressOffset = dampedDragAnimation.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                        }
-                        .drawBackdrop(
-                            // 照搬 KernelSU：采「底栏玻璃层 + tab 副本层」的合成图，
-                            // 选中那格的图标是从副本里采样出来的
-                            backdrop = combinedBackdrop,
-                            shape = { pillShape },
-                            effects = {
-                                // 关键：液态参数全部乘 pressProgress（照搬 KernelSU）。
-                                // 静止时 progress = 0 → lens 直接返回、什么都不做，指示器只是一层平涂；
-                                // 按住 / 拖动时才浮出折射与色散，松手再化回平涂
-                                val progress = dampedDragAnimation.pressProgress
-                                lens(
-                                    refractionHeight = 10.dp.toPx() * progress,
-                                    refractionAmount = 14.dp.toPx() * progress,
-                                    depthEffect = true,
-                                    chromaticAberration = 0.5f,
-                                )
-                            },
-                            highlight = {
-                                // 静止时 alpha 恒为 0：直接返回 null，省掉一遍 BloomStroke AGSL
-                                val progress = dampedDragAnimation.pressProgress
-                                if (progress > 0.001f) pillHighlight.value.copy(alpha = progress) else null
-                            },
-                            // 指示器跟随按压缩放，并按拖动速度做一点挤压
-                            layerBlock = {
-                                scaleX = dampedDragAnimation.scaleX
-                                scaleY = dampedDragAnimation.scaleY
-                                val velocity = dampedDragAnimation.velocity / 10f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
-                            },
-                            onDrawSurface = {
-                                // 静止：浅色黑 10% / 深色白 10% 的平涂；按住时淡出，换成一点压暗
-                                val progress = dampedDragAnimation.pressProgress
-                                drawRect(
-                                    color = if (!isInDark) {
-                                        Color.Black.copy(alpha = 0.1f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.1f)
-                                    },
-                                    alpha = 1f - progress,
-                                )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
-                            },
-                        )
-                        .innerShadow(shape = pillShape) {
-                            // 静止时 radius / alpha 都是 0，看不见却仍要录一层离屏图层：直接不给
-                            val progress = dampedDragAnimation.pressProgress
-                            if (progress > 0.001f) {
-                                InnerShadow(
-                                    radius = 8.dp * progress,
-                                    color = Color.Black.copy(alpha = 0.15f),
-                                    alpha = progress,
-                                )
-                            } else {
-                                null
-                            }
-                        }
-                        // 照搬 KernelSU：不裁切，图标由 combinedBackdrop 采样得到
-                        .height(56.dp)
-                        .width(tabWidthDp),
-                )
-            } else {
-                Box(
-                    Modifier
-                        .padding(horizontal = Spacing.bottomBarInnerPadding)
-                        .graphicsLayer {
-                            val progressOffset = dampedDragAnimation.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                        }
-                        // 必须裁剪到胶囊范围：指示器内是整条 tab 内容的主题色副本，只露出当前页那一格
-                        .clip(pillShape)
-                        .height(56.dp)
-                        .width(tabWidthDp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    // 指示器背景：仅纯色态背景胶囊按压缩放；主题色图标文字副本不参与缩放
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .then(
-                                if (!frosted) {
-                                    Modifier.graphicsLayer {
-                                        scaleX = plainIndicatorScale
-                                        scaleY = plainIndicatorScale
-                                    }
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clip(pillShape)
-                            // 关闭毛玻璃：浅色 #E1ECFE（KernelSU 同款视觉），深色主题色 15%
-                            .background(plainIndicatorColor, pillShape),
-                    )
-                    CompositionLocalProvider(LocalContentColor provides accentColor) {
-                        Row(
-                            Modifier
-                                .clearAndSetSemantics {}
-                                .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                                .requiredWidth(with(density) { (totalWidthPx - 8.dp.toPx()).toDp() })
-                                .height(56.dp)
-                                .graphicsLayer {
-                                    val progressOffset = dampedDragAnimation.value * tabWidthPx
-                                    translationX = if (isLtr) -progressOffset else progressOffset
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = { content(::activateTab) },
-                        )
+            Box(
+                Modifier
+                    .padding(horizontal = Spacing.bottomBarInnerPadding)
+                    .graphicsLayer {
+                        val progressOffset = dampedDragAnimation.value * tabWidthPx
+                        translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
                     }
-                }
-            }
+                    .drawBackdrop(
+                        // 照搬 KernelSU：采「底栏玻璃层 + tab 副本层」的合成图，
+                        // 选中那格的图标是从副本里采样出来的
+                        backdrop = combinedBackdrop,
+                        shape = { pillShape },
+                        effects = {
+                            // 关键：液态参数全部乘 pressProgress（照搬 KernelSU）。
+                            // 静止时 progress = 0 → lens 直接返回、什么都不做，指示器只是一层平涂；
+                            // 按住 / 拖动时才浮出折射与色散，松手再化回平涂
+                            val progress = dampedDragAnimation.pressProgress
+                            lens(
+                                refractionHeight = 10.dp.toPx() * progress,
+                                refractionAmount = 14.dp.toPx() * progress,
+                                depthEffect = true,
+                                chromaticAberration = 0.5f,
+                            )
+                        },
+                        highlight = {
+                            // 静止时 alpha 恒为 0：直接返回 null，省掉一遍 BloomStroke AGSL
+                            val progress = dampedDragAnimation.pressProgress
+                            if (progress > 0.001f) pillHighlight.value.copy(alpha = progress) else null
+                        },
+                        // 指示器跟随按压缩放，并按拖动速度做一点挤压
+                        layerBlock = {
+                            scaleX = dampedDragAnimation.scaleX
+                            scaleY = dampedDragAnimation.scaleY
+                            val velocity = dampedDragAnimation.velocity / 10f
+                            scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                            scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        },
+                        onDrawSurface = {
+                            // 静止：浅色黑 10% / 深色白 10% 的平涂；按住时淡出，换成一点压暗
+                            val progress = dampedDragAnimation.pressProgress
+                            drawRect(
+                                color = if (!isInDark) {
+                                    Color.Black.copy(alpha = 0.1f)
+                                } else {
+                                    Color.White.copy(alpha = 0.1f)
+                                },
+                                alpha = 1f - progress,
+                            )
+                            drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                        },
+                    )
+                    .innerShadow(shape = pillShape) {
+                        // 静止时 radius / alpha 都是 0，看不见却仍要录一层离屏图层：直接不给
+                        val progress = dampedDragAnimation.pressProgress
+                        if (progress > 0.001f) {
+                            InnerShadow(
+                                radius = 8.dp * progress,
+                                color = Color.Black.copy(alpha = 0.15f),
+                                alpha = progress,
+                            )
+                        } else {
+                            null
+                        }
+                    }
+                    // 照搬 KernelSU：不裁切，图标由 combinedBackdrop 采样得到
+                    .height(56.dp)
+                    .width(tabWidthDp),
+            )
         }
     }
 }

@@ -138,14 +138,16 @@
     静止时 `p = 0` → 指示器只是「浅色黑 10% / 深色白 10%」一层平涂。**不要把 p 写死成 1**，
     那样就是「一直按住」的一帧被冻住（踩过）。因此 `pressFeedbackEnabled = glassActive`：
     关掉液态玻璃时保持无缩放，开着才吃按压。
-  - **纯色底栏指示器按压缩放（2027-01-01 主人最终确认，照 MIUI X `GlassNavigationIndicator`）**：只作用于纯色态
-    （非玻璃且非毛玻璃）。`GlassNavigationIndicator` 在 MIUI X 里**只画背景胶囊**，图标文字在外层 Row 独立绘制，
-    因此**只缩里面那层背景胶囊 Box**（`matchParentSize()` + `graphicsLayer` 0.9 + `clip` + `background`），
-    **绝不要把缩放挂到外层整个指示器胶囊上**，否则图标文字会跟着缩小（主人明确否决过）。
+  - **纯色底栏指示器按压缩放（2027-01-01 主人最终确认，照 MIUI X `GlassNavigationIndicator`，方案 1 彻底分离）**：只作用于纯色态
+    （非玻璃且非毛玻璃）。**整条底栏只有一层指示器：主 Row 上 `drawWithCache` 里先 `drawPath` 画背景胶囊，再 `drawContent()` 画内容**；
+    tab 内容里选中项直接按 `selected` 着主题色（`LocalFloatingBottomBarSelectedAccent = !glassActive`），
+    **不再有「整格挖空 `ClipOp.Difference` + 叠一层主题色副本 Row」**——那套结构里挖空窗口整格不缩、副本裁切也整格不缩，
+    0.9 缩小后胶囊外那圈会同时露白又画出蓝色内容（「透明边/带指示器颜色的边」，主人反复反馈过）。
+    缩放只作用于 `drawPath(pill)`：`translate(窗口起点) { scale(s, s, pivot = 胶囊中心) { drawPath } }`，`s = plainIndicatorScale`（0.9），
+    图标文字在内容层完全不参与缩放，**绝不要把缩放挂到外层容器**（主人明确否决过图标跟着缩）。
     按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`，按下到抬手恒为 true）。
-    底层 Row 的 `ClipOp.Difference` 挖空窗口**保持整格、不要跟着缩放**（基线结构，只用来隐藏胶囊内的底层普通内容；
-    把它乘缩放会让底层黑色内容在缩小后的环里重新画回、与主题色副本叠出脏边）。
-    缩小后四周露出的底栏白边是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
+    缩小后四周露出的底栏底色是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
+    纯色态高亮语义同 MIUI X：只有 `selected` 那个 tab 变主题色，拖动中不随胶囊位置切换。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
