@@ -148,12 +148,20 @@ fun PersonalizationScreen(
                 CouiSettingsGroup {
                     CouiDropdownRow(
                         title = "底栏样式",
-                        summary = "普通样式：铺满全宽直角底栏，无选中指示器",
-                        items = listOf("悬浮胶囊", "普通样式"),
-                        selectedIndex = if (bottomBarStyle == BottomBarStyle.NORMAL) 1 else 0,
+                        summary = "ColorOS 17底栏：COUI 悬浮胶囊，触摸聚光 + 拖动形变；普通样式：铺满全宽直角底栏",
+                        items = listOf("悬浮胶囊", "ColorOS 17底栏", "普通样式"),
+                        selectedIndex = when (bottomBarStyle) {
+                            BottomBarStyle.COUI_FLOATING -> 1
+                            BottomBarStyle.NORMAL -> 2
+                            else -> 0
+                        },
                         onSelectedIndexChange = { index ->
                             viewModel.setBottomBarStyle(
-                                if (index == 1) BottomBarStyle.NORMAL else BottomBarStyle.FLOATING,
+                                when (index) {
+                                    1 -> BottomBarStyle.COUI_FLOATING
+                                    2 -> BottomBarStyle.NORMAL
+                                    else -> BottomBarStyle.FLOATING
+                                },
                             )
                         },
                     )
@@ -169,37 +177,41 @@ fun PersonalizationScreen(
                         enabled = blurSupported,
                         onCheckedChange = { viewModel.setTopBarBlurEnabled(it) },
                     )
-                    CouiSettingsDivider()
-                    CouiSwitchRow(
-                        title = "底栏毛玻璃",
-                        summary = if (blurSupported) {
-                            "只作用于底栏背景，内容滚动时透出模糊底色（与液态玻璃互斥）"
-                        } else {
-                            "当前系统版本不支持（需要 Android 13 及以上）"
-                        },
-                        checked = blurEnabled,
-                        enabled = blurSupported,
-                        onCheckedChange = { viewModel.setBlurEnabled(it) },
-                    )
-                    CouiSettingsDivider()
-                    CouiSwitchRow(
-                        title = "液态玻璃",
-                        summary = when {
-                            !blurSupported ->
+                    // ColorOS 17底栏自带 COUI 材质（聚光/边缘光，受下方「凝光视效」开关控制），
+                    // 不吃 miuix 底栏毛玻璃与液态玻璃：选它时两行都收起
+                    if (bottomBarStyle != BottomBarStyle.COUI_FLOATING) {
+                        CouiSettingsDivider()
+                        CouiSwitchRow(
+                            title = "底栏毛玻璃",
+                            summary = if (blurSupported) {
+                                "只作用于底栏背景，内容滚动时透出模糊底色（与液态玻璃互斥）"
+                            } else {
                                 "当前系统版本不支持（需要 Android 13 及以上）"
-                            bottomBarStyle == BottomBarStyle.NORMAL ->
-                                "仅作用于悬浮胶囊底栏；普通样式下不可用"
-                            else ->
+                            },
+                            checked = blurEnabled,
+                            enabled = blurSupported,
+                            onCheckedChange = { viewModel.setBlurEnabled(it) },
+                        )
+                    }
+                    // 液态玻璃只作用于「悬浮胶囊」样式：普通样式与 ColorOS 17底栏下整行收起
+                    if (bottomBarStyle == BottomBarStyle.FLOATING) {
+                        CouiSettingsDivider()
+                        CouiSwitchRow(
+                            title = "液态玻璃",
+                            summary = if (blurSupported) {
                                 "只作用于悬浮胶囊底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
-                        },
-                        checked = glassEnabled,
-                        enabled = blurSupported && bottomBarStyle == BottomBarStyle.FLOATING,
-                        onCheckedChange = { viewModel.setGlassEnabled(it) },
-                    )
+                            } else {
+                                "当前系统版本不支持（需要 Android 13 及以上）"
+                            },
+                            checked = glassEnabled,
+                            enabled = blurSupported,
+                            onCheckedChange = { viewModel.setGlassEnabled(it) },
+                        )
+                    }
                     CouiSettingsDivider()
                     CouiSwitchRow(
-                        title = "弹窗与按钮材质",
-                        summary = "控制弹窗、按钮的模糊发光边缘与触摸聚光等材质绘制，关闭可减少特效开销",
+                        title = "凝光视效",
+                        summary = "控制弹窗、按钮的模糊发光边缘与触摸聚光，以及 ColorOS 17底栏的触摸聚光与材质；关闭可减少特效开销",
                         checked = couiMaterialEffectsEnabled,
                         onCheckedChange = { viewModel.setCouiMaterialEffectsEnabled(it) },
                     )
@@ -343,7 +355,7 @@ fun PersonalizationScreen(
             }
 
             item {
-                CouiSettingsNote("模糊与液态玻璃会增加一点渲染开销，低配设备建议关闭。")
+                CouiSettingsNote("毛玻璃、液态玻璃与凝光视效会增加一点渲染开销，低配设备建议关闭。")
             }
         }
         }

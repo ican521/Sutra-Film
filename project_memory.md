@@ -103,6 +103,7 @@
   APK 里 `versionName` 比 Release tag 旧一天，`AppUpdateChecker` 就会永远判定「有新版本」、装完还提示。
   踩过一次（2026.12.15 那次发布的包内显示 2026.12.14）。
 
+- **底栏样式三选一（`BottomBarStyle`：`FLOATING` 悬浮胶囊 / `COUI_FLOATING` ColorOS 17底栏 / `NORMAL` 普通样式）**：「ColorOS 17底栏」用 COUI 原生 `FloatingNavigationBar` + `FloatingNavigationBarItem`（外层包 `CouiSettingsTheme`），胶囊 = COUI 原生 56dp 悬浮胶囊，触摸聚光 `SpotLight` 跟随手指 + `TouchMotion` 按压/拖动形变，`materialEffect = couiMaterialEffectsEnabled`（由「凝光视效」总开关控制，原「弹窗与按钮材质」改名）；交互照 COUI 原生（按住在胶囊上滑到哪项选中哪项、松手提交切页），Tab 数据/图标/合并「我的」/触感复用 `tabPages`，不接 miuix 毛玻璃/液态玻璃；选「ColorOS 17底栏」时「底栏毛玻璃」「液态玻璃」两行收起，选「普通样式」时「液态玻璃」行收起，只有「悬浮胶囊」显示液态玻璃；`bottomBarBackdrop` 创建条件排除 ColorOS 17底栏。
 - **个性化外观两开关：顶栏/底栏模糊 + 底栏液态玻璃（都默认关，关掉时视觉与加入前完全一致）**
   - 开关都在「设置 → 个性化定制」（`settings/PersonalizationScreen.kt`，`Route.Personalization`）；
     主题色与「历史按钮移到底栏」也挪进了这一页，设置页只留一行入口，别再往设置页塞外观开关。

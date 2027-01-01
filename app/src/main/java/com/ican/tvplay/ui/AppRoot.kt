@@ -78,6 +78,9 @@ import com.ican.tvplay.ui.settings.SettingsScreen
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.components.CouiDialogTheme
+import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
 import com.ican.tvplay.ui.theme.Spacing
 import com.ican.tvplay.ui.theme.TvPlayTheme
@@ -164,7 +167,8 @@ fun AppRoot() {
         // 不再借用各页 BarBlurHost 的图层。借页面的那份会随页面切换换身份，
         // 指示器一帧采不到就整格空白（主人截图反馈过）。
         val bottomBarBackdrop = rememberBarBlurBackdrop(
-            blurEnabled || (glassEnabled && bottomBarStyle == BottomBarStyle.FLOATING),
+            (blurEnabled && bottomBarStyle != BottomBarStyle.COUI_FLOATING) ||
+                (glassEnabled && bottomBarStyle == BottomBarStyle.FLOATING),
         )
 
 
@@ -467,6 +471,40 @@ fun AppRoot() {
                     // 当前选中页对应的可见 Tab 下标（页码 → Tab 位，永远合法，避免指示器初值越界）
                     val currentTab = tabPages.indexOf(mainPagerState.selectedPage)
                         .coerceIn(0, tabPages.lastIndex)
+                    val selectTab: (Int) -> Unit = { tab ->
+                        // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
+                        if (tab != currentTab) {
+                            haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        }
+                        mainPagerState.animateToPage(tabPages[tab])
+                    }
+                    if (bottomBarStyle == BottomBarStyle.COUI_FLOATING) {
+                        // ColorOS 17底栏：COUI 原生悬浮胶囊（触摸聚光跟随手指 + 胶囊按压/拖动形变），
+                        // 光效与材质由「凝光视效」总开关（couiMaterialEffectsEnabled）控制；
+                        // Tab 数据/图标/合并模式「我的」/触感与其它样式共用同一套 tabPages 逻辑
+                        CouiSettingsTheme {
+                            FloatingNavigationBar(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .pointerInput(Unit) {
+                                        detectTapGestures { }
+                                    },
+                                materialEffect = couiMaterialEffectsEnabled,
+                            ) {
+                                tabPages.forEachIndexed { tab, pageIndex ->
+                                    val destination = mainPagerPages[pageIndex]
+                                    val merged = mergeRecords && destination.route == "favorites"
+                                    FloatingNavigationBarItem(
+                                        selected = mainPagerState.selectedPage == pageIndex,
+                                        onClick = { selectTab(tab) },
+                                        icon = if (merged) AppIcons.Mine else destination.icon,
+                                        label = if (merged) "我的" else destination.label,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                     FloatingBottomBar(
                         modifier = if (normalBottomBar) {
                             Modifier
@@ -488,13 +526,7 @@ fun AppRoot() {
                                 )
                         },
                         selectedIndex = currentTab,
-                        onSelected = { tab ->
-                            // 底栏切换分页时使用系统触感反馈（不自行定制震动，仅在真正切页时触发一次）
-                            if (tab != currentTab) {
-                                haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
-                            }
-                            mainPagerState.animateToPage(tabPages[tab])
-                        },
+                        onSelected = { tab -> selectTab(tab) },
                         tabsCount = tabPages.size,
                         backdrop = bottomBarBackdrop,
                         blurEnabled = blurEnabled,
@@ -529,6 +561,7 @@ fun AppRoot() {
                                 )
                             }
                         }
+                    }
                     }
                     }
                 }
