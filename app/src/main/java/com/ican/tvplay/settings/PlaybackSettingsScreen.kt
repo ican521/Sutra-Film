@@ -115,7 +115,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                 .background(MiuixTheme.colorScheme.surface)
                 .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
         ) {
-            CouiSettingsTheme {
+            CouiSettingsTheme(popupBackdrop = couiBackdrop) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),

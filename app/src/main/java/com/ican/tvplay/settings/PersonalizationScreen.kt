@@ -107,7 +107,7 @@ fun PersonalizationScreen(
                 .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
         ) {
         // 内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距）
-        CouiSettingsTheme {
+        CouiSettingsTheme(popupBackdrop = couiBackdrop) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),

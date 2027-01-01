@@ -88,7 +88,7 @@ fun UpdateScheduleScreen(onBack: () -> Unit = {}) {
                 .fillMaxSize()
                 .then(if (couiBackdrop != null) Modifier.layerBackdrop(couiBackdrop) else Modifier),
         ) {
-            CouiSettingsTheme {
+            CouiSettingsTheme(popupBackdrop = couiBackdrop) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),

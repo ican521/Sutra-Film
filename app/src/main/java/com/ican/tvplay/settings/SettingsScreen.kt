@@ -282,7 +282,7 @@ fun SettingsScreen(
             ),
         ) {
         // 设置内容整体走 COUI 组件（分组卡自带左右 16dp 外边距与组间距，故这里只留上下）
-        CouiSettingsTheme {
+        CouiSettingsTheme(popupBackdrop = couiBackdrop) {
         LazyColumn(
             state = listState,
             modifier = Modifier

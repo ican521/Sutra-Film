@@ -64,7 +64,15 @@ import io.github.suqi8.coui.kmp.basic.DropdownItem
 import io.github.suqi8.coui.kmp.basic.Text
 import io.github.suqi8.coui.kmp.basic.preciseClickAnchor
 import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
+import io.github.suqi8.coui.kmp.blur.LayerBackdrop
+import io.github.suqi8.coui.kmp.blur.MaterialBlendMode
+import io.github.suqi8.coui.kmp.blur.MaterialBlurStyle
+import io.github.suqi8.coui.kmp.blur.couiMaterialBlur
+import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
+import io.github.suqi8.coui.kmp.effect.LocalPopupMaterialBlur
+import io.github.suqi8.coui.kmp.effect.MaterialBlurBlendMode
+import io.github.suqi8.coui.kmp.effect.MaterialBlurProvider
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.basic.ArrowRight
 import io.github.suqi8.coui.kmp.popup.OverlayDropdownPopup
@@ -83,14 +91,49 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.nav.core.LocalNavTransitionScope
 
-/** 设置类页面统一主题作用域：与全 App 的深色开关对齐，只用 COUI 2.3.0 原生预设配色。 */
+/**
+ * 设置类页面统一主题作用域：与全 App 的深色开关对齐，只用 COUI 2.3.0 原生预设配色。
+ *
+ * @param popupBackdrop 页面内容层的 COUI 页面 backdrop；不为 null 且「凝光视效」开启时，为作用域内的
+ *   COUI 下拉/列表弹窗提供 [LocalPopupMaterialBlur]，让深色菜单走 ColorOS 17 的毛玻璃材质，
+ *   否则 COUI 退回不透明纯色底。
+ */
 @Composable
-fun CouiSettingsTheme(content: @Composable () -> Unit) {
+fun CouiSettingsTheme(
+    popupBackdrop: LayerBackdrop? = null,
+    content: @Composable () -> Unit,
+) {
     val dark = LocalDarkTheme.current
     val colors = remember(dark) {
         if (dark) darkColorScheme() else lightColorScheme()
     }
-    COUITheme(colors = colors, content = content)
+    val materialEffectsEnabled = LocalCOUIMaterialEffectEnabled.current
+    val popupBlurProvider = remember(popupBackdrop, materialEffectsEnabled) {
+        if (!materialEffectsEnabled || popupBackdrop == null || !isRuntimeShaderSupported()) {
+            null
+        } else {
+            MaterialBlurProvider { spec, shape ->
+                Modifier.couiMaterialBlur(
+                    backdrop = popupBackdrop,
+                    style = MaterialBlurStyle(
+                        blurRadiusPx = spec.blurRadiusPx,
+                        mixColor = spec.mixColor,
+                        blendColor = spec.blendColor,
+                        blendMode = when (spec.blendMode) {
+                            MaterialBlurBlendMode.Overlay -> MaterialBlendMode.Overlay
+                            MaterialBlurBlendMode.ColorDodge -> MaterialBlendMode.ColorDodge
+                            MaterialBlurBlendMode.GlowOverlay -> MaterialBlendMode.GlowOverlay
+                            MaterialBlurBlendMode.GlowColorDodge -> MaterialBlendMode.GlowColorDodge
+                        },
+                    ),
+                    shape = shape,
+                )
+            }
+        }
+    }
+    CompositionLocalProvider(LocalPopupMaterialBlur provides popupBlurProvider) {
+        COUITheme(colors = colors, content = content)
+    }
 }
 
 private object CouiPageDefaults {
