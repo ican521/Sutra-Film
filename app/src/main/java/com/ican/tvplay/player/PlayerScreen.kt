@@ -193,6 +193,7 @@ import androidx.tv.material3.Text
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import io.github.suqi8.coui.kmp.basic.IntentSlider
+import io.github.suqi8.coui.kmp.basic.IntentSliderDefaults
 import io.github.suqi8.coui.kmp.basic.IntentSliderPlaybackState
 import io.github.suqi8.coui.kmp.basic.IntentSliderSize
 import io.github.suqi8.coui.kmp.basic.Slider
@@ -6822,27 +6823,43 @@ private fun CouiProgressSlider(
         delay(1200)
         pendingSeek = null
     }
-    IntentSlider(
-        value = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
-        onValueChange = { raw ->
-            val v = raw.coerceIn(0f, 1f)
-            dragProgress = v
-            onDragFractionChange?.invoke(v)
-        },
-        onValueChangeFinished = {
-            dragProgress?.let(commitSeek)
-            dragProgress = null
-            onDragFractionChange?.invoke(null)
-        },
-        modifier = modifier,
-        showThumb = true,
-        followSystemTheme = false,
-        materialBackdrop = LocalCOUIMaterialEffectEnabled.current,
-        playbackState = playbackState,
-        secondaryValue = buffered.coerceIn(0f, 1f),
-        size = IntentSliderSize.Default,
-        hapticEffect = SliderDefaults.SliderHapticEffect.None,
+    // COUI IntentSlider 拖动时会让整条进度条跟手做橡皮筋位移；这里用反向位移抵消，
+    // 让进度条轨道保持静止，只移动进度本身（气泡/拇指不跟着整条轨道跑）
+    var barOffset by remember { mutableStateOf(0f) }
+    val sliderColors = IntentSliderDefaults.fixedColors(
+        backgroundColor = Color(0x44FFFFFF),
+        progressColor = Color.White,
+        secondaryProgressColor = Color(0x99FFFFFF),
+        thumbColor = Color.White,
     )
+    Box(
+        modifier = modifier.graphicsLayer { translationX = -barOffset },
+    ) {
+        IntentSlider(
+            value = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
+            onValueChange = { raw ->
+                val v = raw.coerceIn(0f, 1f)
+                dragProgress = v
+                onDragFractionChange?.invoke(v)
+            },
+            onValueChangeFinished = {
+                dragProgress?.let(commitSeek)
+                dragProgress = null
+                onDragFractionChange?.invoke(null)
+            },
+            modifier = Modifier.matchParentSize(),
+            showThumb = true,
+            followThumb = true,
+            followSystemTheme = false,
+            materialBackdrop = false,
+            playbackState = playbackState,
+            secondaryValue = buffered.coerceIn(0f, 1f),
+            onDragHorizontalOffsetChange = { barOffset = it },
+            size = IntentSliderSize.Default,
+            colors = sliderColors,
+            hapticEffect = SliderDefaults.SliderHapticEffect.None,
+        )
+    }
 }
 
 private fun formatSpeed(speed: Float): String =
