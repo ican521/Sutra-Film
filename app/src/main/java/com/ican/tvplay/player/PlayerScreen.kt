@@ -2675,6 +2675,40 @@ fun PlayerScreen(
                     },
                 )
             }
+            // SurfaceView 渲染下 FIT 时 media3 会把内层 SurfaceView 缩到正好等于片源比例，
+            // 它是独立系统图层，图层边缘与窗口挖洞边界在合成器里有 1px 级取整误差，
+            // 黑边与画面交界处会漏出一条细缝（截屏走 GPU 合成拍不到；TextureView 无独立图层所以没有）。
+            // 按 media3 AspectRatioFrameLayout 的 FIT 规则算出内容矩形，沿四边压一圈黑色细描边
+            // （居中压线，只盖住约 2px 视频边缘）把缝盖住
+            if (!letterboxed && playerState.scaleMode == Players.ScaleMode.FIT && videoRatio > 0f) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    if (size.width > 0f && size.height > 0f) {
+                        val boxAspect = size.width / size.height
+                        // 与 media3 一致：比例差 ≤1% 时它不缩框，也就没有这条交界
+                        if (abs(videoRatio / boxAspect - 1f) > 0.01f) {
+                            val contentW: Float
+                            val contentH: Float
+                            if (videoRatio > boxAspect) {
+                                // f2i 截断，与 AspectRatioFrameLayout.onMeasure 同口径
+                                contentW = size.width
+                                contentH = (size.width / videoRatio).toInt().toFloat()
+                            } else {
+                                contentH = size.height
+                                contentW = (size.height * videoRatio).toInt().toFloat()
+                            }
+                            drawRect(
+                                color = Color.Black,
+                                topLeft = Offset(
+                                    (size.width - contentW) / 2f,
+                                    (size.height - contentH) / 2f,
+                                ),
+                                size = Size(contentW, contentH),
+                                style = Stroke(width = 1.5.dp.toPx()),
+                            )
+                        }
+                    }
+                }
+            }
         }
         // 投屏入口（小窗顶栏右侧 / 全屏顶栏 info 左侧共用）：
         // 与返回钮一样**常驻**——一进播放页就显示，不管有没有可投内容；
