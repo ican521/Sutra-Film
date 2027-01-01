@@ -887,12 +887,35 @@ fun PlayerScreen(
             lineFlag = alive.lineFlag
             openingMs = alive.openingMs
             endingMs = alive.endingMs
+            artworkUrl = alive.artworkUrl.ifBlank { alive.video.cover }
+            audioOnlySource = alive.audioOnlySource
+            explicitVideoSource = alive.explicitVideoSource
+            playResultReady = true
+            musicSessionVideoId = if (!alive.explicitVideoSource &&
+                (alive.video.isMusic || alive.audioOnlySource || entryMusicHint)
+            ) {
+                alive.video.id
+            } else {
+                null
+            }
+            lyricUrl = alive.lyricUrl
+            lyricLoadNonce++
+            qualities = alive.qualities
+            qualityPosition = alive.qualityPosition
             resumeFromBackground = true
             backgroundResumeRequestKey = null
             initialized = true
             // 状态直接来自存活播放上下文（等价于历史已就绪），允许继续落库
             historyLoaded = true
             playbackStarted = true
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "MusicResume",
+                    "PlayerScreen.aliveTakeover restoreUi audio=$audioOnlySource " +
+                        "explicit=$explicitVideoSource musicSession=$musicSessionVideoId " +
+                        "lyric=${lyricUrl.take(80)} qualities=${qualities.size}",
+                )
+            }
             return@LaunchedEffect
         }
         // 开新片：把播放器实例里上一部片的画面比例退回 16:9（播放器全局复用，不清的话
@@ -1344,6 +1367,12 @@ fun PlayerScreen(
                 episodeIndex = episodeIndex,
                 openingMs = openingMs,
                 endingMs = endingMs,
+                artworkUrl = artworkUrl,
+                lyricUrl = lyricUrl,
+                audioOnlySource = audioOnlySource,
+                explicitVideoSource = explicitVideoSource,
+                qualities = qualities,
+                qualityPosition = qualityPosition,
             )
             // start 内部已兜底同步异常；这里再包一层防止 spider/jx 解析或上下文构造异常导致闪退
             // 每次开播（含换集）都跳过片头：startPositionMs = max(续播位置, openingMs, 站点给的续播点)

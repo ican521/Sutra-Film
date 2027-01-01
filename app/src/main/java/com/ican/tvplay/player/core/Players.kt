@@ -63,6 +63,7 @@ import com.ican.tvplay.data.local.upsertKeepingCover
 import com.ican.tvplay.data.model.Episode
 import com.ican.tvplay.data.model.PlayLine
 import com.ican.tvplay.data.model.Video
+import com.ican.tvplay.data.remote.PlayQuality
 import com.ican.tvplay.data.remote.SegmentCache
 
 /**
@@ -528,6 +529,14 @@ object Players {
         val episodeIndex: Int,
         val openingMs: Long = 0L,
         val endingMs: Long = 0L,
+        // 通知点击重建播放页时，解析 effect 会被存活守卫跳过；
+        // 这些解析结果必须随上下文保留，否则音乐页/画质行会停在初始加载态。
+        val artworkUrl: String = "",
+        val lyricUrl: String = "",
+        val audioOnlySource: Boolean = false,
+        val explicitVideoSource: Boolean = false,
+        val qualities: List<PlayQuality> = emptyList(),
+        val qualityPosition: Int = 0,
     )
 
     private val _playbackContext = MutableStateFlow<PlaybackContext?>(null)
