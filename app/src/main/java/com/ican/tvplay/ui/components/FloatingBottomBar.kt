@@ -1043,6 +1043,11 @@ fun FloatingBottomBar(
                     Modifier
                         .matchParentSize()
                         .layout { measurable, constraints ->
+                            // 外层 Box 用 IntrinsicSize.Min 定宽，intrinsic 测量阶段 constraints 无界：
+                            // 指示器覆盖层不参与固有尺寸，直接返回 0，避免把 Infinity 当尺寸抛异常
+                            if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
+                                return@layout layout(0, 0) {}
+                            }
                             val containerWidth = constraints.maxWidth.toFloat()
                             val bounds = miuixNavigationIndicatorBounds(
                                 indicatorLeft.value,
