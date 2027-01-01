@@ -60,7 +60,11 @@ object ContinueFrameStore {
     }
 
     fun frameUri(context: Context, videoId: String): String? =
-        frameFile(context, videoId)?.let { Uri.fromFile(it).toString() }
+        frameFile(context, videoId)?.let { file ->
+            // 截帧每次覆盖同一个文件：带上 lastModified 版本参数，让 UI 能感知封面已更新，
+            // 同时作为 Coil 的缓存键（posterModel 只取 Uri.path，query 不影响读文件）
+            "${Uri.fromFile(file)}?v=${file.lastModified()}"
+        }
 
     private fun frameName(videoId: String): String? {
         val key = videoId.trim()

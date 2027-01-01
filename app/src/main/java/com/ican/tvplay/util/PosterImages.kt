@@ -40,6 +40,9 @@ fun posterModel(context: Context, raw: String?): Any? {
         if (file == null || !file.isFile) return null
         return ImageRequest.Builder(context)
             .data(file)
+            // 截帧文件按 videoId 固定命名、每次覆盖：缓存键带入修改时间与大小，
+            // 否则新截帧写盘后 Coil 仍按同一文件路径命中内存缓存里的旧图
+            .memoryCacheKey("continue-frame:${file.absolutePath}:${file.lastModified()}:${file.length()}")
             .bitmapConfig(Bitmap.Config.RGB_565)
             .build()
     }
