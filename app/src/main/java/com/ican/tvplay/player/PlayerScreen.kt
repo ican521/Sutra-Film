@@ -6817,9 +6817,8 @@ private fun CouiProgressSlider(
     val sliderColors = IntentSliderDefaults.fixedColors(
         backgroundColor = Color(0x4DFFFFFF),
         progressColor = themeColor,
-        // COUI 媒体固定缓冲色 #29FFFFFF 比底色 #4D 还透明，叠上去只提亮一点、视频上几乎看不见，
-        // 这里沿用旧版 60% 白保证缓冲段清晰可辨
-        secondaryProgressColor = Color(0x99FFFFFF),
+        // 均使用 COUI 媒体固定配色：底色 #4DFFFFFF、缓冲 #29FFFFFF
+        secondaryProgressColor = Color(0x29FFFFFF),
         thumbColor = themeColor,
         conicLightColor = themeColor,
     )
