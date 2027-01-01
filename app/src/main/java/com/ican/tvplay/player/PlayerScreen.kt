@@ -6809,6 +6809,8 @@ private fun CouiProgressSlider(
     }
     val themeColor = MiuixTheme.colorScheme.primary
     val materialEnabled = LocalCOUIMaterialEffectEnabled.current
+    // 材质效果开启：已播放段用主题色；关闭：恢复 COUI 媒体固定进度色 #8AFFFFFF
+    val progressColor = if (materialEnabled) themeColor else Color(0x8AFFFFFF)
     val trackPaddingPx = with(LocalDensity.current) { 14.dp.toPx() }
     // 加高绘制 Canvas：至少 180dp，且保证 450px 光锥完整放得下
     val lightCanvasHeight = with(LocalDensity.current) {
@@ -6861,7 +6863,7 @@ private fun CouiProgressSlider(
             // 微调到 40% 白 #66FFFFFF（叠加后约 58% 白），比原生略明显但不抢已播放段
             backgroundColor = Color(0x4DFFFFFF),
             secondaryProgressColor = Color(0x66FFFFFF),
-            progressColor = themeColor,
+            progressColor = progressColor,
             conicLightColor = themeColor,
             conicLight = materialEnabled,
             isDragging = dragProgress != null,
