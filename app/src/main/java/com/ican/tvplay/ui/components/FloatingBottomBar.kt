@@ -5,6 +5,7 @@ package com.ican.tvplay.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -21,9 +22,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
@@ -116,6 +115,19 @@ val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
 // 纯色底栏指示器按压缩放用的 MIUI X 弹簧：按下 0.99/0.15s，松手 0.99/0.30s
 private val PlainIndicatorPressDownSpring = spring<Float>(dampingRatio = 0.99f, stiffness = 1754f)
 private val PlainIndicatorPressUpSpring = spring<Float>(dampingRatio = 0.99f, stiffness = 439f)
+
+// 照抄 MIUI X folmeSpring：damping 阻尼比 + response 响应时间（秒），stiffness = (2π / response)²
+private fun <T> plainFolmeSpring(damping: Float, response: Float): SpringSpec<T> {
+    val angularFrequency = (2.0 * PI / response).toFloat()
+    return spring(dampingRatio = damping, stiffness = angularFrequency * angularFrequency)
+}
+
+// 非玻璃底栏指示器拖动双沿弹簧（照抄 MIUI X GlassMotion）：
+// 前导边 0.7/0.4s 快、拖尾边 0.75/0.5s 慢 → 行进时胶囊被拉长、停下时拖尾追上并轻微过冲收缩（水滴感）；
+// 同一格内跟手用 1.0/0.15s 临界阻尼
+private val PlainNavIndicatorSpring = plainFolmeSpring<Float>(damping = 0.7f, response = 0.4f)
+private val PlainNavIndicatorTrailSpring = plainFolmeSpring<Float>(damping = 0.75f, response = 0.5f)
+private val PlainNavDragFollowSpring = plainFolmeSpring<Float>(damping = 1f, response = 0.15f)
 
 // 玻璃边缘的高光：一圈白色 BloomStroke，主光源在上方偏左，副光源在下方
 private val iosIndicatorSpecular: Highlight = Highlight(
@@ -420,8 +432,8 @@ fun FloatingBottomBar(
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
-    // 纯色态指示器按压反馈（照 MIUI X GlassNavigationIndicator）：只缩背景胶囊到 0.9，
-    // 图标文字不缩放；按下到松手全程保持缩放，松手才回弹；底层挖空保持整格不随缩放
+    // 纯色态指示器按压反馈（照 MIUI X GlassNavigationIndicator）：只缩背景胶囊（连同挖空/副本裁切
+    // 共用的缩放胶囊）到 0.9，图标文字不缩放；按下到松手全程保持缩放，松手才回弹
     val plainBarMode = !glassActive && !frosted
     var plainIndicatorPressed by remember { mutableStateOf(false) }
     val plainIndicatorScaled = plainBarMode && plainIndicatorPressed
@@ -430,6 +442,37 @@ fun FloatingBottomBar(
         animationSpec = if (plainIndicatorScaled) PlainIndicatorPressDownSpring else PlainIndicatorPressUpSpring,
         label = "plainBottomBarIndicatorPress",
     )
+
+    // 非玻璃态指示器左右边（逻辑坐标 px，照抄 MIUI X GlassNavigationBar 的双沿弹簧模型）：
+    // 拖动/吸附时左右边各跑一根弹簧，前导边快、拖尾边慢，并在拖动中按位移加拖尾拉长
+    val plainIndicatorLeft = remember { Animatable(0f) }
+    val plainIndicatorRight = remember { Animatable(0f) }
+    var plainDragging by remember { mutableStateOf(false) }
+    var plainSettleGeneration by remember { mutableIntStateOf(0) }
+    var plainDragDownLogicalX by remember { mutableFloatStateOf(0f) }
+    var plainDragPressedItem by remember { mutableIntStateOf(0) }
+    var plainDragPointerItem by remember { mutableIntStateOf(0) }
+    var plainDragLogicalDelta by remember { mutableFloatStateOf(0f) }
+
+    fun plainEdgeSpring(leading: Boolean): SpringSpec<Float> =
+        if (leading) PlainNavIndicatorSpring else PlainNavIndicatorTrailSpring
+
+    fun animatePlainIndicator(
+        newLeft: Float,
+        newRight: Float,
+        leftSpring: SpringSpec<Float> = plainEdgeSpring(newLeft <= plainIndicatorLeft.value),
+        rightSpring: SpringSpec<Float> = plainEdgeSpring(newLeft > plainIndicatorLeft.value),
+    ) {
+        if (plainIndicatorLeft.targetValue == newLeft && plainIndicatorRight.targetValue == newRight) return
+        animationScope.launch { plainIndicatorLeft.animateTo(newLeft, leftSpring) }
+        animationScope.launch { plainIndicatorRight.animateTo(newRight, rightSpring) }
+    }
+
+    // 指针物理坐标 → 底栏内容区的逻辑坐标（LTR 右增、RTL 左增，已扣除底栏左右内衬）
+    fun plainLogicalContentX(positionX: Float): Float {
+        val padding = with(density) { 4.dp.toPx() }
+        return if (isLtr) positionX - padding else totalWidthPx - positionX - padding
+    }
 
     fun indexAt(positionX: Float): Int {
         if (tabWidthPx == 0f) return currentIndex
@@ -456,10 +499,26 @@ fun FloatingBottomBar(
             },
             onDragStarted = { position ->
                 plainIndicatorPressed = true
+                if (tabWidthPx > 0f) {
+                    plainDragging = true
+                    val logicalX = plainLogicalContentX(position.x)
+                    val pressedItem = (logicalX / tabWidthPx).toInt().coerceIn(0, tabsCount - 1)
+                    plainDragDownLogicalX = logicalX
+                    plainDragPressedItem = pressedItem
+                    plainDragPointerItem = pressedItem
+                    plainDragLogicalDelta = 0f
+                    if (!glassActive) {
+                        // 照抄 MIUI X：按下先让胶囊用双沿弹簧落到手指所在那格
+                        val pressedLeft = pressedItem * tabWidthPx
+                        animatePlainIndicator(pressedLeft, pressedLeft + tabWidthPx)
+                    }
+                }
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
                 plainIndicatorPressed = false
+                plainDragging = false
+                plainSettleGeneration++
                 val targetIndex = targetValue.roundToInt().coerceIn(0, tabsCount - 1)
                 if (currentIndex != targetIndex) {
                     currentIndex = targetIndex
@@ -472,6 +531,8 @@ fun FloatingBottomBar(
             },
             onDragCancelled = {
                 plainIndicatorPressed = false
+                plainDragging = false
+                plainSettleGeneration++
                 updateValue(currentIndex.toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -486,9 +547,56 @@ fun FloatingBottomBar(
                     animationScope.launch {
                         offsetAnimation.snapTo(offsetAnimation.value + dragAmount.x)
                     }
+                    if (!glassActive) {
+                        // 照抄 MIUI X navigationDragTarget：
+                        // 同一格内拖动：拖尾边按位移比例拉长（|delta|*4，上限 60px 原始像素），两边用跟手弹簧；
+                        // 跨到相邻 tab：拖尾归零，前导边快、拖尾边慢，胶囊在行进中被拉长、停下收缩
+                        val deltaLogical = dragAmount.x * if (isLtr) 1f else -1f
+                        plainDragLogicalDelta += deltaLogical
+                        val chipW = tabWidthPx
+                        val minLeft = 0f
+                        val maxRight = tabWidthPx * tabsCount
+                        val chipLeft = (plainDragPressedItem * tabWidthPx + plainDragLogicalDelta)
+                            .coerceIn(minLeft, (maxRight - chipW).coerceAtLeast(minLeft))
+                        val pointerX = plainDragDownLogicalX + plainDragLogicalDelta
+                        val nextItem = (pointerX / tabWidthPx).toInt().coerceIn(0, tabsCount - 1)
+                        val changedItem = nextItem != plainDragPointerItem
+                        plainDragPointerItem = nextItem
+                        val start = chipLeft
+                        val end = start + chipW
+                        val trail = if (changedItem) 0f else (abs(deltaLogical) * 4f).coerceAtMost(60f)
+                        val newLeft = if (deltaLogical > 0f && end < maxRight) start - trail else start
+                        val newRight = if (deltaLogical < 0f && start > minLeft) end + trail else end
+                        val following = !changedItem
+                        val movingRight = deltaLogical > 0f
+                        val leftSpring = if (following) {
+                            PlainNavDragFollowSpring
+                        } else {
+                            plainEdgeSpring(!movingRight)
+                        }
+                        val rightSpring = if (following) {
+                            PlainNavDragFollowSpring
+                        } else {
+                            plainEdgeSpring(movingRight)
+                        }
+                        animatePlainIndicator(newLeft, newRight, leftSpring, rightSpring)
+                    }
                 }
             }
         )
+    }
+
+    // 非玻璃态：选中项变化 / 松手吸附时，指示器左右边用双沿弹簧收回这一格
+    LaunchedEffect(currentIndex, plainSettleGeneration, tabWidthPx, tabsCount, glassActive) {
+        if (glassActive || tabWidthPx <= 0f || plainDragging) return@LaunchedEffect
+        val targetLeft = currentIndex.coerceIn(0, tabsCount - 1) * tabWidthPx
+        val targetRight = targetLeft + tabWidthPx
+        if (plainIndicatorRight.value <= plainIndicatorLeft.value) {
+            plainIndicatorLeft.snapTo(targetLeft)
+            plainIndicatorRight.snapTo(targetRight)
+        } else {
+            animatePlainIndicator(targetLeft, targetRight)
+        }
     }
 
     LaunchedEffect(selectedIndex) {
@@ -623,17 +731,17 @@ fun FloatingBottomBar(
                         // 非玻璃态（纯色 / 毛玻璃）：底层内容按「0.9 缩放后的胶囊」挖空，
                         // 与上层主题色副本（同样裁到该缩放胶囊）互补，分界线跟随胶囊曲边且几何完全重合。
                         // 缩放窗口、副本裁切、背景胶囊三者用同一个缩放胶囊，避免缩小后露出一圈带蓝色的边。
+                        // 胶囊位置与宽度来自左右双边（拖动时会被拉长）。
                         Modifier.drawWithContent {
-                            if (tabWidthPx <= 0f) {
+                            val left = plainIndicatorLeft.value.coerceIn(0f, size.width)
+                            val right = plainIndicatorRight.value.coerceIn(left, size.width)
+                            val capsuleW = right - left
+                            if (capsuleW <= 0f) {
                                 this@drawWithContent.drawContent()
                             } else {
-                                val windowStart = if (isLtr) {
-                                    dampedDragAnimation.value * tabWidthPx
-                                } else {
-                                    size.width - dampedDragAnimation.value * tabWidthPx - tabWidthPx
-                                }
+                                val physX = if (isLtr) left else size.width - right
                                 val s = plainIndicatorScale
-                                val scaledW = tabWidthPx * s
+                                val scaledW = capsuleW * s
                                 val scaledH = size.height * s
                                 val scaledPill = Path().apply {
                                     val base = Path().apply {
@@ -648,7 +756,7 @@ fun FloatingBottomBar(
                                     addPath(
                                         base,
                                         Offset(
-                                            windowStart + (tabWidthPx - scaledW) / 2f,
+                                            physX + (capsuleW - scaledW) / 2f,
                                             (size.height - scaledH) / 2f,
                                         ),
                                     )
@@ -783,34 +891,21 @@ fun FloatingBottomBar(
                 )
             } else {
                 // 非玻璃态（纯色 / 毛玻璃）：跟手高亮指示器。
-                // 背景胶囊只缩自己（纯色态 0.9，毛玻璃态 plainIndicatorScale 恒 1）；
-                // 主题色内容副本裁到同一个缩放胶囊，副本本身不缩放，图标文字保持原大小。
+                // 整块覆盖底栏内容区，胶囊位置与宽度实时取自左右边（拖动可被拉长）；
+                // 背景胶囊与主题色副本裁切共用同一个 0.9 按压缩放胶囊路径，副本本身不缩放（图标保持原大小）。
                 Box(
                     Modifier
-                        .padding(horizontal = Spacing.bottomBarInnerPadding)
-                        .graphicsLayer {
-                            val progressOffset = dampedDragAnimation.value * tabWidthPx
-                            translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
-                        }
-                        .height(56.dp)
-                        .width(tabWidthDp),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                scaleX = plainIndicatorScale
-                                scaleY = plainIndicatorScale
-                            }
-                            .background(plainIndicatorColor, pillShape),
-                    )
-                    Box(
-                        Modifier
-                            .matchParentSize()
-                            .drawWithContent {
+                        .matchParentSize()
+                        .padding(Spacing.bottomBarInnerPadding)
+                        .graphicsLayer { translationX = panelOffset }
+                        .drawWithContent {
+                            val left = plainIndicatorLeft.value.coerceIn(0f, size.width)
+                            val right = plainIndicatorRight.value.coerceIn(left, size.width)
+                            val capsuleW = right - left
+                            if (capsuleW > 0f) {
+                                val physX = if (isLtr) left else size.width - right
                                 val s = plainIndicatorScale
-                                val scaledW = size.width * s
+                                val scaledW = capsuleW * s
                                 val scaledH = size.height * s
                                 val scaledPill = Path().apply {
                                     val base = Path().apply {
@@ -825,32 +920,28 @@ fun FloatingBottomBar(
                                     addPath(
                                         base,
                                         Offset(
-                                            (size.width - scaledW) / 2f,
+                                            physX + (capsuleW - scaledW) / 2f,
                                             (size.height - scaledH) / 2f,
                                         ),
                                     )
                                 }
+                                drawPath(scaledPill, plainIndicatorColor)
                                 clipPath(scaledPill, ClipOp.Intersect) {
                                     this@drawWithContent.drawContent()
                                 }
-                            },
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        CompositionLocalProvider(LocalContentColor provides accentColor) {
-                            Row(
-                                Modifier
-                                    .clearAndSetSemantics {}
-                                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
-                                    .requiredWidth(with(density) { (totalWidthPx - 8.dp.toPx()).toDp() })
-                                    .height(56.dp)
-                                    .graphicsLayer {
-                                        val progressOffset = dampedDragAnimation.value * tabWidthPx
-                                        translationX = if (isLtr) -progressOffset else progressOffset
-                                    },
-                                verticalAlignment = Alignment.CenterVertically,
-                                content = { content(::activateTab) },
-                            )
-                        }
+                            }
+                        },
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides accentColor) {
+                        Row(
+                            Modifier
+                                .clearAndSetSemantics {}
+                                .fillMaxWidth()
+                                .height(56.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = { content(::activateTab) },
+                        )
                     }
                 }
             }

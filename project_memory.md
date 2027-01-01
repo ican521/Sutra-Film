@@ -143,6 +143,10 @@
     反过来去掉副本、选中项只按 `selected` 着色（曾用 `LocalFloatingBottomBarSelectedAccent`，已删）时拖动中不跟胶囊变色，主人反馈和液态玻璃不一致。
     按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`）；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
     缩小后四周露出的底栏底色是 0.9 缩放的几何结果。胶囊滑到哪格、那格图标文字就变主题色（边缘切到半个图标时胶囊内主题色、外普通色）。
+    非玻璃态指示器位置/宽度由 `plainIndicatorLeft` / `plainIndicatorRight` 两个 `Animatable`（逻辑坐标 px）决定，照抄 MIUI X `GlassNavigationBar` + `NavigationDragTarget` + `GlassMotion` 的水滴感：
+    弹簧 `PlainNavIndicatorSpring`（0.7/0.4s 前导边）、`PlainNavIndicatorTrailSpring`（0.75/0.5s 拖尾边）、`PlainNavDragFollowSpring`（1.0/0.15s 同格跟手），由 `plainFolmeSpring(damping, response)` 按 `(2π/response)²` 算 stiffness；
+    同格拖动两边用跟手弹簧并按 `trail = |deltaLogical|*4`（上限 60px 原始像素）把拖尾边往后拉长；指针跨到相邻 tab 时 trail 归零、前导边快拖尾边慢 → 行进中拉长、停下收缩；松手/取消靠 `plainSettleGeneration` 触发双沿弹簧吸附回收；渲染时左右边夹在 [0, contentWidth]（对应 `navigationIndicatorBounds`），RTL 用 `size.width - right` 镜像，主 Row 挖空与上层整块内容区 overlay 的胶囊绘制/副本裁切都用同一套左右边换算出的 `scaledPill`。
+    手势仍由 `DampedDragAnimation` 驱动（未改手势），只在既有回调里累计 `plainDragLogicalDelta`、记录按下格与指针所在格。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
