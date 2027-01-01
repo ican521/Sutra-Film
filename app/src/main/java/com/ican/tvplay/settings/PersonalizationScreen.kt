@@ -184,13 +184,16 @@ fun PersonalizationScreen(
                     CouiSettingsDivider()
                     CouiSwitchRow(
                         title = "液态玻璃",
-                        summary = if (blurSupported) {
-                            "只作用于悬浮胶囊底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
-                        } else {
-                            "当前系统版本不支持（需要 Android 13 及以上）"
+                        summary = when {
+                            !blurSupported ->
+                                "当前系统版本不支持（需要 Android 13 及以上）"
+                            bottomBarStyle == BottomBarStyle.NORMAL ->
+                                "仅作用于悬浮胶囊底栏；普通样式下不可用"
+                            else ->
+                                "只作用于悬浮胶囊底栏：胶囊折射背后内容、带边缘高光与色散（与底栏毛玻璃互斥）"
                         },
                         checked = glassEnabled,
-                        enabled = blurSupported,
+                        enabled = blurSupported && bottomBarStyle == BottomBarStyle.FLOATING,
                         onCheckedChange = { viewModel.setGlassEnabled(it) },
                     )
                     CouiSettingsDivider()

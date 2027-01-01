@@ -122,8 +122,16 @@ class SettingsRepository(context: Context) {
     val bottomBarStyle: StateFlow<BottomBarStyle> = _bottomBarStyle.asStateFlow()
 
     fun setBottomBarStyle(style: BottomBarStyle) {
-        prefs.edit().putString(KEY_BOTTOM_BAR_STYLE, style.name).apply()
+        prefs.edit().apply {
+            putString(KEY_BOTTOM_BAR_STYLE, style.name)
+            if (style == BottomBarStyle.NORMAL) {
+                putBoolean(KEY_GLASS_ENABLED, false)
+            }
+        }.apply()
         _bottomBarStyle.value = style
+        if (style == BottomBarStyle.NORMAL) {
+            _glassEnabled.value = false
+        }
     }
 
     /** 个性化：底栏模糊（默认关，关掉时与原视觉完全一致） */
