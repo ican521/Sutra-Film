@@ -256,13 +256,19 @@ object Spacing {
     /** 悬浮胶囊导航距屏幕左右边缘的距离（底栏比内容区窄，两侧各留 28dp） */
     val bottomBarHorizontalInset = 28.dp
 
-    /** 悬浮胶囊导航容器高度（含内部 4dp 内边距） */
-    val bottomBarHeight = 64.dp
+    /** 悬浮胶囊导航容器高度（可见胶囊高度，含上下内衬） */
+    val bottomBarHeight = 60.dp
+
+    /** 悬浮底栏内容区高度（图标/指示器/玻璃副本层统一 56dp，不随胶囊外高变化） */
+    val bottomBarContentHeight = 56.dp
+
+    /** 悬浮胶囊上下内衬：(胶囊高度 - 内容区高度) / 2 */
+    val bottomBarVerticalPadding = (bottomBarHeight - bottomBarContentHeight) / 2
 
     /** 页面底部内容与悬浮胶囊导航顶部的间距 */
     val bottomBarGap = 16.dp
 
-    /** 悬浮底栏胶囊内部的内边距（内容区上下、指示器左右） */
+    /** 悬浮底栏胶囊的水平内边距（指示器左右 / 玻璃副本与内容区左右） */
     val bottomBarInnerPadding = 4.dp
 
     /**

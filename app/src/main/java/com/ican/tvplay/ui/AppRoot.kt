@@ -81,9 +81,13 @@ import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.components.CouiDialogTheme
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
+import com.ican.tvplay.ui.coui.rememberCouiMaterialBackdropProvider
+import com.ican.tvplay.ui.coui.rememberCouiPageBackdrop
+import io.github.suqi8.coui.kmp.blur.layerBackdrop as couiLayerBackdrop
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
+import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Contacts
 import io.github.suqi8.coui.kmp.icon.extended.Favorites
@@ -106,8 +110,8 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 
-// ColorOS 17底栏（COUI FloatingNavigationBar）在项目内的等比放大系数：胶囊 56dp → 64dp（对齐悬浮胶囊）
-private const val COUI_BAR_SCALE = 64f / 56f
+// ColorOS 17底栏（COUI FloatingNavigationBar）在项目内的等比放大系数：胶囊 56dp → 60dp
+private const val COUI_BAR_SCALE = 60f / 56f
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -182,6 +186,14 @@ fun AppRoot() {
         val bottomBarBackdrop = rememberBarBlurBackdrop(
             (blurEnabled && bottomBarStyle != BottomBarStyle.COUI_FLOATING) ||
                 (glassEnabled && bottomBarStyle == BottomBarStyle.FLOATING),
+        )
+        // ColorOS 17底栏的 COUI 原生背景模糊（TYPE_FRAMEWORK_BOTTOM_BAR，25px 模糊 + 两层混合色）：
+        // COUI 组件只有拿到 LocalMaterialBackdrop 才绘制毛玻璃，否则退回不透明胶囊。
+        // 仅「ColorOS 17底栏」且「凝光视效」开启时录制页面内容；与 bottomBarBackdrop 的条件互斥，
+        // 两套采样层不会同时创建。
+        val couiBottomBarBackdrop = rememberCouiPageBackdrop(
+            enabled = bottomBarStyle == BottomBarStyle.COUI_FLOATING && couiMaterialEffectsEnabled,
+            backgroundColor = MiuixTheme.colorScheme.surface,
         )
 
 
@@ -383,10 +395,10 @@ fun AppRoot() {
                         modifier = Modifier
                             .fillMaxSize()
                             .then(
-                                if (bottomBarBackdrop != null) {
-                                    Modifier.layerBackdrop(bottomBarBackdrop)
-                                } else {
-                                    Modifier
+                                when {
+                                    bottomBarBackdrop != null -> Modifier.layerBackdrop(bottomBarBackdrop)
+                                    couiBottomBarBackdrop != null -> Modifier.couiLayerBackdrop(couiBottomBarBackdrop)
+                                    else -> Modifier
                                 },
                             ),
                         userScrollEnabled = false,
@@ -496,13 +508,16 @@ fun AppRoot() {
                         // 光效与材质由「凝光视效」总开关（couiMaterialEffectsEnabled）控制；
                         // Tab 数据/图标/合并模式「我的」/触感与其它样式共用同一套 tabPages 逻辑
                         CouiSettingsTheme {
+                            CompositionLocalProvider(
+                                LocalMaterialBackdrop provides rememberCouiMaterialBackdropProvider(couiBottomBarBackdrop),
+                            ) {
                             FloatingNavigationBar(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     // COUI 胶囊高度在库里写死 56dp 且无对外参数（不改 COUI 源码），
-                                    // 在项目里把整条底栏等比放大 64/56：胶囊 56→64dp，图标/文字/间距同比
+                                    // 在项目里把整条底栏等比放大 60/56：胶囊 56→60dp，图标/文字/间距同比
                                     // 放大不变形，COUI 原生描边/聚光/按压形变/毛玻璃全部保留。
-                                    // 变换原点钉在胶囊底边中心，只向上多长出 8dp，水平居中不变；
+                                    // 变换原点钉在胶囊底边中心，只向上多长出 4dp，水平居中不变；
                                     // 命中区跟随图层变换同步放大。
                                     // 底距对齐悬浮胶囊：COUI 原生胶囊底边距导航栏 NavigationBarDistance(8dp)，
                                     // 悬浮胶囊贴导航热区上缘（无导航栏时兜底 20dp），按两者差值平移对齐。
@@ -555,6 +570,7 @@ fun AppRoot() {
                                         selectedIcon = selectedIcon,
                                     )
                                 }
+                            }
                             }
                         }
                     } else {

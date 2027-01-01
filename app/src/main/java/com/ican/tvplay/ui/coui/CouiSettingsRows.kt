@@ -43,6 +43,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -67,10 +68,14 @@ import io.github.suqi8.coui.kmp.basic.rememberPreciseClickState
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.MaterialBlendMode
 import io.github.suqi8.coui.kmp.blur.MaterialBlurStyle
+import io.github.suqi8.coui.kmp.blur.ViewBlurStyle
 import io.github.suqi8.coui.kmp.blur.couiMaterialBlur
+import io.github.suqi8.coui.kmp.blur.couiViewBlur
 import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
 import io.github.suqi8.coui.kmp.effect.LocalCOUIMaterialEffectEnabled
 import io.github.suqi8.coui.kmp.effect.LocalPopupMaterialBlur
+import io.github.suqi8.coui.kmp.effect.MaterialBackdropProvider
+import io.github.suqi8.coui.kmp.effect.MaterialBackdropSpec
 import io.github.suqi8.coui.kmp.effect.MaterialBlurBlendMode
 import io.github.suqi8.coui.kmp.effect.MaterialBlurProvider
 import io.github.suqi8.coui.kmp.icon.COUIIcons
@@ -135,6 +140,40 @@ fun CouiSettingsTheme(
         COUITheme(colors = colors, content = content)
     }
 }
+
+/**
+ * 把项目里的 COUI 页面 backdrop 桥接成 COUI 组件的 [LocalMaterialBackdrop] provider（照 COUI 官方示例
+ * `rememberMaterialBackdropProvider`）：ColorOS 17底栏等组件拿到后走原生背景模糊与叠色材质
+ * （如底栏的 `TYPE_FRAMEWORK_BOTTOM_BAR`：25px 模糊 + 两层混合色），拿不到则退回不透明纯色胶囊。
+ * 「凝光视效」关闭、backdrop 为空或系统不支持 RuntimeShader 时返回 null。
+ *
+ * @param backdrop 记录组件背后内容的层（不能包含组件自身，须挂在同级内容节点上）。
+ */
+@Composable
+fun rememberCouiMaterialBackdropProvider(backdrop: LayerBackdrop?): MaterialBackdropProvider? {
+    val materialEffectsEnabled = LocalCOUIMaterialEffectEnabled.current
+    return remember(backdrop, materialEffectsEnabled) {
+        if (!materialEffectsEnabled || backdrop == null || !isRuntimeShaderSupported()) {
+            null
+        } else {
+            object : MaterialBackdropProvider {
+                override fun materialBackdrop(spec: MaterialBackdropSpec, shape: Shape): Modifier =
+                    Modifier.couiViewBlur(backdrop = backdrop, style = spec.toViewBlurStyle(), shape = shape)
+
+                override fun animatedMaterialBackdrop(spec: () -> MaterialBackdropSpec, shape: Shape): Modifier =
+                    Modifier.couiViewBlur(backdrop = backdrop, style = { spec().toViewBlurStyle() }, shape = shape)
+            }
+        }
+    }
+}
+
+private fun MaterialBackdropSpec.toViewBlurStyle(): ViewBlurStyle = ViewBlurStyle(
+    blurRadiusPx = blurRadiusPx,
+    layer1 = layer1,
+    mode1 = mode1,
+    layer2 = layer2,
+    mode2 = mode2,
+)
 
 private object CouiPageDefaults {
     val horizontalMargin = 16.dp
