@@ -3,7 +3,7 @@
 ## Hard Constraints（不可回退的设计决定）
 
 - **首页「继续观看」横图优先级：退出播放截帧 → 豆瓣横图 → 历史原封面**（2027-01-01 主人确认）
-  - 退出播放页（`handleBack`）时先抓当前画面：TextureView 用 `.bitmap`，默认 SurfaceView 用 `PixelCopy`，按片源内容比例裁切并过滤纯黑/MTK 深蓝空帧，落盘到 App 私有目录 `filesDir/continue_frames/<videoId SHA-256>.jpg`（`util/ContinueFrameStore.kt`），不改历史表 `cover` 字段，避免本机路径进备份/跨设备同步。
+  - 退出播放页时抓当前画面：由 `PlayerActivity.finish()` 的 `beforeFinish` 钩子统一触发（系统返回手势/顶部返回/画中画关闭全覆盖，抓帧落盘后再真正 finish，最多等 500ms），抓帧后再暂停；TextureView 用 `.bitmap`，默认 SurfaceView 用 `PixelCopy`，按片源内容比例裁切并过滤纯黑/MTK 深蓝空帧，落盘到 App 私有目录 `filesDir/continue_frames/<videoId SHA-256>.jpg`（`util/ContinueFrameStore.kt`），不改历史表 `cover` 字段，避免本机路径进备份/跨设备同步。
   - 纯音频/音乐不截；抓帧或落盘失败不挡退出，仍回退豆瓣横图或历史原封面；截帧优先于豆瓣（同名动画/真人版不会串图）。
   - `HomeContinueSection` 按「本地截帧 → `DoubanHeroSource.backdropForTitle(title, categoryName)` → `history.cover`」加载；`PosterImages.posterModel` 需支持 `file://` 本地文件，不能把本机路径当网络 URL 去解析 `@Referer` 后缀。
 

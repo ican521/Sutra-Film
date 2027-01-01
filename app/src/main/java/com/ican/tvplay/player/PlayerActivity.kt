@@ -94,6 +94,13 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
     private var pipVideoSizeListener: Player.Listener? = null
     private var wasInPip = false
 
+    /**
+     * 退出前异步钩子：PlayerScreen 挂上「抓当前画面存继续观看横图」，
+     * 完成后调 done 才真正 finish；系统返回手势/画中画关闭等所有出口都走这里。
+     */
+    var beforeFinish: ((() -> Unit) -> Unit)? = null
+    private var finishDeferred = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -354,8 +361,29 @@ class PlayerActivity : ComponentActivity(), PlayerHost {
         }
     }
 
-    /** 临时诊断（仅 debug 包）：抓「谁把播放页 finish 掉」，定位完删除 */
+    /** 退出前先让页面抓帧落盘（最多等 500ms，抓帧失败/超时也不挡退出） */
     override fun finish() {
+        if (finishDeferred) return
+        val hook = beforeFinish
+        if (!isFinishing && hook != null) {
+            finishDeferred = true
+            beforeFinish = null
+            var proceeded = false
+            val proceed = {
+                if (!proceeded) {
+                    proceeded = true
+                    finishDeferred = false
+                    performFinish()
+                }
+            }
+            window.decorView.postDelayed(proceed, 500L)
+            runCatching { hook(proceed) }.onFailure { proceed() }
+            return
+        }
+        performFinish()
+    }
+
+    private fun performFinish() {
         if (com.ican.tvplay.BuildConfig.DEBUG) {
             android.util.Log.d(
                 "ICAN_EXIT",

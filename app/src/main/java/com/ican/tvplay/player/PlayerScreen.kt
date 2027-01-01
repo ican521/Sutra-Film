@@ -2023,8 +2023,52 @@ fun PlayerScreen(
         }
     }
 
-    // 退出播放页时抓取当前画面当「继续观看」横图：抓帧+落盘期间拦住重复返回
-    var exitFrameCaptureBusy by remember { mutableStateOf(false) }
+    // 退出播放页时抓当前画面当「继续观看」横图：挂到 PlayerActivity.finish() 统一触发，
+    // 覆盖系统返回手势/顶部返回/画中画关闭等所有出口，抓帧落盘后再真正 finish
+    fun captureContinueFrameBeforeExit(onDone: () -> Unit) {
+        // 暂停放在抓帧落盘之后：避免 SurfaceView 已暂停导致 PixelCopy 读不到当前帧；
+        // 退出前暂停仍能保持原效果（转场按屏幕刷新率播放，后台续播模式不暂停）
+        val done = {
+            if (backgroundMode != BACKGROUND_ON) Players.onPause()
+            onDone()
+        }
+        val v = video
+        val audioOnly = (v?.isMusic == true || audioOnlySource) && !explicitVideoSource
+        if (v == null || v.id.isBlank() || audioOnly || !playbackStarted) {
+            done()
+            return
+        }
+        captureExitFrame(sharedPlayerView, playerState.videoAspectRatio) { frame ->
+            if (frame == null) {
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.d("ContinueFrame", "capture failed video=${v.id}")
+                }
+                done()
+            } else {
+                container.appScope.launch {
+                    val saved = runCatching { ContinueFrameStore.save(context, v.id, frame) }
+                        .getOrDefault(false)
+                    if (com.ican.tvplay.BuildConfig.DEBUG) {
+                        android.util.Log.d(
+                            "ContinueFrame",
+                            "saved=$saved video=${v.id} ${frame.width}x${frame.height}",
+                        )
+                    }
+                    withContext(Dispatchers.Main) { done() }
+                }
+            }
+        }
+    }
+    val latestCaptureBeforeExit = rememberUpdatedState { onDone: () -> Unit ->
+        captureContinueFrameBeforeExit(onDone)
+    }
+    val playerActivity = context as? PlayerActivity
+    DisposableEffect(playerActivity) {
+        playerActivity?.beforeFinish = { done -> latestCaptureBeforeExit.value(done) }
+        onDispose {
+            playerActivity?.beforeFinish = null
+        }
+    }
 
     fun handleBack() {
         // 锁定状态下屏蔽返回（对齐 fongmi isLock() 拦截语义），
@@ -2052,38 +2096,9 @@ fun PlayerScreen(
             exitFullscreen()
             return
         }
-        if (exitFrameCaptureBusy) return
-        val finishExit = {
-            // 退出播放页前先暂停：返回转场期间若视频继续出帧，转场观感会被片源帧率（约 25fps）拉低，
-            // 看起来像动画不是满帧；先让画面静止，转场按屏幕刷新率播放。
-            // 后台续播模式不暂停，否则退出后会打断「后台播放」。
-            if (backgroundMode != BACKGROUND_ON) Players.onPause()
-            // release / 后台续播转交由 onDispose 统一处理（popBackStack 后触发）
-            onBack()
-        }
-        // 退出前先抓当前画面（截图落盘完再退），首页继续观看优先用这张图；
-        // 播完态/抓帧失败时仍回退豆瓣横图或历史封面。纯音频/音乐不截。
-        val v = video
-        val audioOnly = (v?.isMusic == true || audioOnlySource) && !explicitVideoSource
-        if (v == null || v.id.isBlank() || audioOnly || !playbackStarted) {
-            finishExit()
-            return
-        }
-        exitFrameCaptureBusy = true
-        captureExitFrame(sharedPlayerView, playerState.videoAspectRatio) { frame ->
-            if (frame == null) {
-                exitFrameCaptureBusy = false
-                finishExit()
-                return@captureExitFrame
-            }
-            container.appScope.launch {
-                runCatching { ContinueFrameStore.save(context, v.id, frame) }
-                withContext(Dispatchers.Main) {
-                    exitFrameCaptureBusy = false
-                    finishExit()
-                }
-            }
-        }
+        // release / 后台续播转交由 onDispose 统一处理（popBackStack 后触发）；
+        // 退出前的抓帧、暂停都在 PlayerActivity.finish() 的 beforeFinish 钩子里做
+        onBack()
     }
     // 返回键 / 三键导航：退回最稳的 BackHandler（手势导航那一侧由下面的预测返回接管）
     // 挂起态也要接管：否则旋转等待中按返回会直接退出播放页
@@ -7150,11 +7165,24 @@ private fun captureExitFrame(
     if (texture != null) {
         val raw = runCatching { texture.bitmap }.getOrNull()
         val frame = raw?.let { runCatching { cropToContent(it, ratio) }.getOrNull() }
-        onCaptured(frame?.takeIf { isUsableFrame(it) })
+        val usable = frame?.takeIf { isUsableFrame(it) }
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "ContinueFrame",
+                "texture raw=${raw?.width}x${raw?.height} frame=${frame?.width}x${frame?.height} usable=${usable != null}",
+            )
+        }
+        onCaptured(usable)
         return
     }
     val surface = findSurfaceView(playerView)
     if (surface == null || surface.width <= 0 || surface.height <= 0) {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "ContinueFrame",
+                "surface missing/null size=${surface?.width}x${surface?.height}",
+            )
+        }
         onCaptured(null)
         return
     }
@@ -7180,11 +7208,24 @@ private fun captureExitFrame(
                 } else {
                     null
                 }
-                onCaptured(frame?.takeIf { isUsableFrame(it) })
+                val usable = frame?.takeIf { isUsableFrame(it) }
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.d(
+                        "ContinueFrame",
+                        "pixelcopy result=$result size=${surface.width}x${surface.height} " +
+                            "frame=${frame?.width}x${frame?.height} usable=${usable != null}",
+                    )
+                }
+                onCaptured(usable)
             },
             handler,
         )
-    }.onFailure { onCaptured(null) }
+    }.onFailure {
+        if (com.ican.tvplay.BuildConfig.DEBUG) {
+            android.util.Log.d("ContinueFrame", "pixelcopy request throw", it)
+        }
+        onCaptured(null)
+    }
 }
 
 /** 过滤解码器空缓冲（纯黑 / MTK 空帧常见的深蓝块）和近乎纯色的坏帧 */
