@@ -6621,11 +6621,11 @@ private fun SubRow(label: String, selected: Boolean, forceDark: Boolean = false,
 private fun RowScope.PlayerProgressRow(onDragFractionChange: (Float?) -> Unit) {
     val progress by Players.progress.collectAsStateWithLifecycle()
     val playerState by Players.state.collectAsStateWithLifecycle()
+    // 加载/缓冲中不触发 IntentSlider 自带的扫描加载动画（页面已有转圈加载态）
     val sliderPlaybackState = when {
-        playerState.buffering || playerState.switching -> IntentSliderPlaybackState.LoadingBuffering
+        !playerState.ready || playerState.buffering || playerState.switching -> IntentSliderPlaybackState.Idle
         playerState.playing -> IntentSliderPlaybackState.Playing
-        playerState.ready -> IntentSliderPlaybackState.Paused
-        else -> IntentSliderPlaybackState.Idle
+        else -> IntentSliderPlaybackState.Paused
     }
     // 缓冲条与 fongmi / media3 一致：只用播放器自己的 bufferedMs，
     // 语义是「从当前位置往前已经缓冲了多久」，单段、跟播放头走，往回拖即归零。
@@ -6848,10 +6848,11 @@ private fun CouiProgressSlider(
                 onDragFractionChange?.invoke(null)
             },
             modifier = Modifier.matchParentSize(),
-            showThumb = true,
+            showThumb = false,
             followThumb = true,
             followSystemTheme = false,
             materialBackdrop = false,
+            conicLight = LocalCOUIMaterialEffectEnabled.current,
             playbackState = playbackState,
             secondaryValue = buffered.coerceIn(0f, 1f),
             onDragHorizontalOffsetChange = { barOffset = it },
