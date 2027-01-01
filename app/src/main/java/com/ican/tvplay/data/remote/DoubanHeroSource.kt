@@ -84,6 +84,8 @@ private data class StillSearchRow(
 private data class StillSearchTarget(
     val id: String = "",
     val title: String = "",
+    /** 豆瓣给的类型/主演摘要，如「中国大陆 / 动作 动画 奇幻 / …」；用来区分同名动画版与真人版 */
+    @SerialName("card_subtitle") val cardSubtitle: String = "",
 )
 
 @Serializable
@@ -215,49 +217,109 @@ object DoubanHeroSource {
     /**
      * 按片名取横版剧照（对齐熊猫 `detail()` 的 `landscapePhoto`）：
      * 先查豆瓣搜索拿到 subject id / kind，再拉该条目 photos 选最优 16:9 横图。
-     * 找不到、网络失败、非横图都返回空串；调用方回退海报封面。
+     * [categoryHint] 是历史记录里的分类名（如「国产动漫」「国产剧」），用于区分同名动画版与真人版；
+     * 找不到、网络失败、非横图、同名版本有歧义都返回空串；调用方回退海报封面。
      */
-    suspend fun backdropForTitle(title: String): String {
+    suspend fun backdropForTitle(title: String, categoryHint: String = ""): String {
         val key = title.trim()
         if (key.isEmpty()) return ""
-        // hero 缓存里已有同名条目时直接复用（零网络）
-        cache?.second?.firstOrNull { it.title == key && it.backdrop.isNotEmpty() }?.let { return it.backdrop }
-        titleBackdropCache[key]?.let { (at, url) ->
+        val version = versionHint(key, categoryHint)
+        val cacheKey = "$key|${version.name}"
+        titleBackdropCache[cacheKey]?.let { (at, url) ->
             val ttl = if (url.isEmpty()) EMPTY_TTL_MS else PHOTO_TTL_MS
             if (System.currentTimeMillis() - at < ttl) return url
         }
         return withContext(Dispatchers.IO) {
             titleBackdropMutex.withLock {
-                titleBackdropCache[key]?.let { (at, url) ->
+                titleBackdropCache[cacheKey]?.let { (at, url) ->
                     val ttl = if (url.isEmpty()) EMPTY_TTL_MS else PHOTO_TTL_MS
                     if (System.currentTimeMillis() - at < ttl) return@withLock url
                 }
                 val url = runCatching {
-                    val subject = searchSubject(key) ?: return@runCatching ""
+                    val subject = searchSubject(key, version) ?: return@runCatching ""
                     backdropOf(subject.second, subject.first)
                 }.onFailure { Log.e(TAG, "title backdrop $key fail", it) }.getOrDefault("")
-                titleBackdropCache[key] = System.currentTimeMillis() to url
+                titleBackdropCache[cacheKey] = System.currentTimeMillis() to url
                 url
             }
         }
     }
 
-    /** 按片名轻量搜索 subject（只取搜索接口本身，不补详情）；返回 (id, kind) */
-    private suspend fun searchSubject(title: String): Pair<String, String>? {
+    /** 豆瓣同名作品版本：动画 / 真人 / 无法判断 */
+    private enum class VersionKind { Animation, LiveAction, Unknown }
+
+    private val animeCategoryKeywords = listOf("动漫", "动画", "番剧", "国漫", "日漫", "欧美动漫", "港台动漫")
+    private val liveCategoryKeywords = listOf(
+        "国产剧", "欧美剧", "日剧", "韩剧", "港剧", "台剧", "海外剧", "连续剧", "短剧",
+        "剧情片", "喜剧片", "爱情片", "动作片", "科幻片", "恐怖片", "犯罪片", "悬疑片",
+        "惊悚片", "战争片", "纪录片", "歌舞片", "冒险片", "奇幻片", "武侠片", "古装片", "灾难片",
+    )
+    private val animeTitleKeywords = listOf("年番", "动画", "动漫", "番剧", "国漫", "日漫", "剧场版", "OVA")
+    private val unknownCategories = setOf("", "未知", "其他", "其它")
+
+    /** 根据历史分类名或片名里的明确关键词推断版本；判断不了就返回 Unknown，后面按候选是否混合来保守处理 */
+    private fun versionHint(title: String, categoryHint: String): VersionKind {
+        val category = categoryHint.trim()
+        if (category !in unknownCategories) {
+            if (animeCategoryKeywords.any { category.contains(it) }) return VersionKind.Animation
+            if (liveCategoryKeywords.any { category.contains(it) }) return VersionKind.LiveAction
+        }
+        if (animeTitleKeywords.any { title.contains(it, ignoreCase = true) }) return VersionKind.Animation
+        if (title.contains("真人")) return VersionKind.LiveAction
+        return VersionKind.Unknown
+    }
+
+    private fun isAnimeGenre(cardSubtitle: String): Boolean =
+        cardSubtitle.contains("动画") || cardSubtitle.contains("动漫")
+
+    private fun normalizeTitle(title: String): String =
+        title.replace(Regex("""[\s\u3000·・:：\-—~～]"""), "").lowercase()
+
+    private data class SearchCandidate(
+        val title: String,
+        val id: String,
+        val kind: String,
+        val anime: Boolean,
+    )
+
+    /**
+     * 按片名轻量搜索 subject（只取搜索接口本身，不补详情）；返回 (id, kind)。
+     *
+     * 同名多版本防护（如「凡人修仙传」同时有动画年番和真人剧）：
+     * - 只保留片名等于关键词或以其开头的候选；
+     * - 有明确版本线索时，只选对应类型（动画 / 非动画）；
+     * - 线索不足且候选里同时有动画和真人时，返回 null（上层保留原封面），绝不猜一个套上去。
+     */
+    private suspend fun searchSubject(title: String, version: VersionKind): Pair<String, String>? {
         val query = URLEncoder.encode(title, Charsets.UTF_8.name()).replace("+", "%20")
-        val body = request("$BASE/search/movie?q=$query&start=0&count=3")
+        val body = request("$BASE/search/movie?q=$query&start=0&count=8")
         val rows = json.decodeFromString<StillSearchResp>(body).items.mapNotNull { row ->
             val target = row.target ?: return@mapNotNull null
             val id = target.id.trim()
             val name = target.title.trim()
             if (id.isEmpty() || name.isEmpty()) return@mapNotNull null
             val kind = row.targetType.ifBlank { "movie" }.let { if (it == "tv") "tv" else "movie" }
-            Triple(name, id, kind)
+            SearchCandidate(name, id, kind, isAnimeGenre(target.cardSubtitle))
         }
-        val pick = rows.firstOrNull { it.first.equals(title, ignoreCase = true) }
-            ?: rows.firstOrNull()
-            ?: return null
-        return pick.second to pick.third
+        val titleKey = normalizeTitle(title)
+        val matched = rows.filter {
+            val candidateKey = normalizeTitle(it.title)
+            candidateKey == titleKey || candidateKey.startsWith(titleKey)
+        }
+        if (matched.isEmpty()) return null
+        val typed = when (version) {
+            VersionKind.Animation -> matched.filter { it.anime }
+            VersionKind.LiveAction -> matched.filter { !it.anime }
+            VersionKind.Unknown -> {
+                val hasAnime = matched.any { it.anime }
+                val hasLive = matched.any { !it.anime }
+                if (hasAnime && hasLive) return null
+                matched
+            }
+        }
+        if (typed.isEmpty()) return null
+        val pick = typed.firstOrNull { normalizeTitle(it.title) == titleKey } ?: typed.first()
+        return pick.id to pick.kind
     }
 
     /** 某条目的横图地址；拿不到返回空串（并缓存这个结论） */

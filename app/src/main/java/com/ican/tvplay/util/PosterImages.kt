@@ -2,11 +2,13 @@ package com.ican.tvplay.util
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.bitmapConfig
 import org.json.JSONObject
+import java.io.File
 
 /**
  * 海报地址解析，逻辑照搬 fongmi ImgUtil.getUrl()。
@@ -27,6 +29,20 @@ fun posterModel(context: Context, raw: String?): Any? {
     val url = raw?.trim().orEmpty()
     if (url.isEmpty()) return null
     if (url.startsWith("data:")) return url
+    // 「继续观看」退出播放时截下的本地画面：直接交给 Coil 读文件，不走网络请求/
+    // 防盗链后缀解析，也不做豆瓣、优酷图床的 URL 升级替换
+    if (url.startsWith("file://") || url.startsWith("/")) {
+        val file = if (url.startsWith("/")) {
+            File(url)
+        } else {
+            runCatching { Uri.parse(url).path?.let(::File) }.getOrNull()
+        }
+        if (file == null || !file.isFile) return null
+        return ImageRequest.Builder(context)
+            .data(file)
+            .bitmapConfig(Bitmap.Config.RGB_565)
+            .build()
+    }
 
     var hasSuffix = false
     val headers = NetworkHeaders.Builder()

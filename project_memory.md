@@ -2,6 +2,11 @@
 
 ## Hard Constraints（不可回退的设计决定）
 
+- **首页「继续观看」横图优先级：退出播放截帧 → 豆瓣横图 → 历史原封面**（2027-01-01 主人确认）
+  - 退出播放页（`handleBack`）时先抓当前画面：TextureView 用 `.bitmap`，默认 SurfaceView 用 `PixelCopy`，按片源内容比例裁切并过滤纯黑/MTK 深蓝空帧，落盘到 App 私有目录 `filesDir/continue_frames/<videoId SHA-256>.jpg`（`util/ContinueFrameStore.kt`），不改历史表 `cover` 字段，避免本机路径进备份/跨设备同步。
+  - 纯音频/音乐不截；抓帧或落盘失败不挡退出，仍回退豆瓣横图或历史原封面；截帧优先于豆瓣（同名动画/真人版不会串图）。
+  - `HomeContinueSection` 按「本地截帧 → `DoubanHeroSource.backdropForTitle(title, categoryName)` → `history.cover`」加载；`PosterImages.posterModel` 需支持 `file://` 本地文件，不能把本机路径当网络 URL 去解析 `@Referer` 后缀。
+
 - **UI 过渡取舍：大图海报必须覆盖过渡，文字类可直接无动画切换**（2026-12-25 主人确定）
   - 大图海报（如音乐页切歌封面、同类大图）直接无动画切换会闪一下、过渡不自然 → 必须「旧图留在下层不动，新图加载完成后 200ms 渐显覆盖，盖满再撤旧图」。
   - 文字类（标题/副标题/歌词/空占位）直接替换、无动画，不会显得不自然；歌词禁止新旧两层叠加（文字会重影）。

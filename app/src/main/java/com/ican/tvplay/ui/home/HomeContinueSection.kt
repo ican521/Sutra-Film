@@ -27,6 +27,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 import com.ican.tvplay.data.EpisodeNumber
@@ -38,6 +39,7 @@ import com.ican.tvplay.ui.components.PosterImage
 import com.ican.tvplay.ui.components.couiCardShape
 import com.ican.tvplay.ui.components.tvCardEffect
 import com.ican.tvplay.ui.theme.Spacing
+import com.ican.tvplay.util.ContinueFrameStore
 import io.github.suqi8.coui.kmp.basic.Card
 import io.github.suqi8.coui.kmp.basic.CardDefaults
 import kotlin.math.roundToLong
@@ -119,6 +121,7 @@ private fun ContinueCard(
     onClick: () -> Unit,
 ) {
     val corner = Spacing.corner
+    val context = LocalContext.current
     val zeroMargin = remember { PaddingValues(0.dp) }
     val surfaceColor = MiuixTheme.colorScheme.surfaceContainer
     val progressColor = MiuixTheme.colorScheme.primary
@@ -127,17 +130,30 @@ private fun ContinueCard(
     } else {
         0f
     }
-    // 豆瓣条目优先换横版剧照（对齐熊猫 wideImage = backdrop ?? poster）；
-    // 普通采集站没有横图数据，仍用历史封面兜底
-    val doubanTitle = remember(history.videoId) { DoubanRoutePlay.titleOf(history.videoId) }
+    // 封面优先级：本地退出截帧（最贴近实际看的版本）→ 豆瓣横版剧照 → 历史原封面。
+    // 豆瓣来源直接用片名，普通采集站用历史里的视频名去豆瓣搜，并把分类名作为版本线索
+    // （区分同名动画版与真人版；判断不了且存在同名多版本时 DoubanHeroSource 会返回空串保留原封面）
+    val doubanTitle = remember(history.videoId, history.title) {
+        DoubanRoutePlay.titleOf(history.videoId).ifEmpty { history.title.trim() }
+    }
+    var localFrame by remember(history.videoId) {
+        mutableStateOf(ContinueFrameStore.frameUri(context, history.videoId))
+    }
     var still by remember(history.videoId) { mutableStateOf("") }
-    LaunchedEffect(history.videoId, doubanTitle) {
+    LaunchedEffect(history.videoId, history.updatedAt, doubanTitle, history.categoryName) {
+        val local = ContinueFrameStore.frameUri(context, history.videoId)
+        if (local != null) {
+            localFrame = local
+            still = ""
+            return@LaunchedEffect
+        }
+        localFrame = null
         if (doubanTitle.isNotEmpty()) {
-            val fetched = DoubanHeroSource.backdropForTitle(doubanTitle)
+            val fetched = DoubanHeroSource.backdropForTitle(doubanTitle, history.categoryName)
             if (fetched.isNotEmpty()) still = fetched
         }
     }
-    val cover = still.ifBlank { history.cover }
+    val cover = localFrame ?: still.ifBlank { history.cover }
 
     Column(modifier = Modifier.width(width)) {
         Card(

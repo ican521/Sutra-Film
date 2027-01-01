@@ -270,6 +270,7 @@ import com.ican.tvplay.ui.theme.SideSheetFillAlpha
 import com.ican.tvplay.ui.theme.SideSheetMutedTextAlpha
 import com.ican.tvplay.ui.theme.SideSheetSectionTextAlpha
 import com.ican.tvplay.ui.theme.Spacing
+import com.ican.tvplay.util.ContinueFrameStore
 import com.ican.tvplay.ui.theme.SquircleShape
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
@@ -2022,6 +2023,9 @@ fun PlayerScreen(
         }
     }
 
+    // 退出播放页时抓取当前画面当「继续观看」横图：抓帧+落盘期间拦住重复返回
+    var exitFrameCaptureBusy by remember { mutableStateOf(false) }
+
     fun handleBack() {
         // 锁定状态下屏蔽返回（对齐 fongmi isLock() 拦截语义），
         // 系统侧滑/返回键不退出全屏、不退出页面，解锁后恢复
@@ -2048,12 +2052,38 @@ fun PlayerScreen(
             exitFullscreen()
             return
         }
-        // 退出播放页前先暂停：返回转场期间若视频继续出帧，转场观感会被片源帧率（约 25fps）拉低，
-        // 看起来像动画不是满帧；先让画面静止，转场按屏幕刷新率播放。
-        // 后台续播模式不暂停，否则退出后会打断「后台播放」。
-        if (backgroundMode != BACKGROUND_ON) Players.onPause()
-        // release / 后台续播转交由 onDispose 统一处理（popBackStack 后触发）
-        onBack()
+        if (exitFrameCaptureBusy) return
+        val finishExit = {
+            // 退出播放页前先暂停：返回转场期间若视频继续出帧，转场观感会被片源帧率（约 25fps）拉低，
+            // 看起来像动画不是满帧；先让画面静止，转场按屏幕刷新率播放。
+            // 后台续播模式不暂停，否则退出后会打断「后台播放」。
+            if (backgroundMode != BACKGROUND_ON) Players.onPause()
+            // release / 后台续播转交由 onDispose 统一处理（popBackStack 后触发）
+            onBack()
+        }
+        // 退出前先抓当前画面（截图落盘完再退），首页继续观看优先用这张图；
+        // 播完态/抓帧失败时仍回退豆瓣横图或历史封面。纯音频/音乐不截。
+        val v = video
+        val audioOnly = (v?.isMusic == true || audioOnlySource) && !explicitVideoSource
+        if (v == null || v.id.isBlank() || audioOnly || !playbackStarted) {
+            finishExit()
+            return
+        }
+        exitFrameCaptureBusy = true
+        captureExitFrame(sharedPlayerView, playerState.videoAspectRatio) { frame ->
+            if (frame == null) {
+                exitFrameCaptureBusy = false
+                finishExit()
+                return@captureExitFrame
+            }
+            container.appScope.launch {
+                runCatching { ContinueFrameStore.save(context, v.id, frame) }
+                withContext(Dispatchers.Main) {
+                    exitFrameCaptureBusy = false
+                    finishExit()
+                }
+            }
+        }
     }
     // 返回键 / 三键导航：退回最稳的 BackHandler（手势导航那一侧由下面的预测返回接管）
     // 挂起态也要接管：否则旋转等待中按返回会直接退出播放页
@@ -7092,6 +7122,103 @@ private fun findTextureView(root: android.view.View?): android.view.TextureView?
         }
     }
     return null
+}
+
+/** 在 PlayerView 的视图树里找 SurfaceView（默认 surface_view 渲染） */
+private fun findSurfaceView(root: android.view.View?): android.view.SurfaceView? {
+    if (root == null) return null
+    if (root is android.view.SurfaceView) return root
+    if (root is android.view.ViewGroup) {
+        for (i in 0 until root.childCount) {
+            val found = findSurfaceView(root.getChildAt(i))
+            if (found != null) return found
+        }
+    }
+    return null
+}
+
+/**
+ * 退出播放页时抓当前画面：TextureView 直接取 bitmap；默认的 SurfaceView 用 PixelCopy 读当前 surface。
+ * 抓到的整帧先裁成片源内容矩形，过滤纯黑/空缓冲，失败回调 null（上层回退豆瓣/原封面，不挡退出）。
+ */
+private fun captureExitFrame(
+    playerView: PlayerView?,
+    ratio: Float,
+    onCaptured: (android.graphics.Bitmap?) -> Unit,
+) {
+    val texture = findTextureView(playerView)
+    if (texture != null) {
+        val raw = runCatching { texture.bitmap }.getOrNull()
+        val frame = raw?.let { runCatching { cropToContent(it, ratio) }.getOrNull() }
+        onCaptured(frame?.takeIf { isUsableFrame(it) })
+        return
+    }
+    val surface = findSurfaceView(playerView)
+    if (surface == null || surface.width <= 0 || surface.height <= 0) {
+        onCaptured(null)
+        return
+    }
+    val bitmap = runCatching {
+        android.graphics.Bitmap.createBitmap(
+            surface.width,
+            surface.height,
+            android.graphics.Bitmap.Config.ARGB_8888,
+        )
+    }.getOrNull()
+    if (bitmap == null) {
+        onCaptured(null)
+        return
+    }
+    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    runCatching {
+        android.view.PixelCopy.request(
+            surface,
+            bitmap,
+            { result ->
+                val frame = if (result == android.view.PixelCopy.SUCCESS) {
+                    runCatching { cropToContent(bitmap, ratio) }.getOrNull()
+                } else {
+                    null
+                }
+                onCaptured(frame?.takeIf { isUsableFrame(it) })
+            },
+            handler,
+        )
+    }.onFailure { onCaptured(null) }
+}
+
+/** 过滤解码器空缓冲（纯黑 / MTK 空帧常见的深蓝块）和近乎纯色的坏帧 */
+private fun isUsableFrame(bitmap: android.graphics.Bitmap): Boolean {
+    if (bitmap.width < 16 || bitmap.height < 16) return false
+    val cols = 8
+    val rows = 8
+    var minLum = 255
+    var maxLum = 0
+    var sumLum = 0
+    var blueEmpty = 0
+    var count = 0
+    for (row in 0 until rows) {
+        val y = ((row + 0.5f) * bitmap.height / rows).toInt().coerceIn(0, bitmap.height - 1)
+        for (col in 0 until cols) {
+            val x = ((col + 0.5f) * bitmap.width / cols).toInt().coerceIn(0, bitmap.width - 1)
+            val pixel = bitmap.getPixel(x, y)
+            val r = (pixel ushr 16) and 0xFF
+            val g = (pixel ushr 8) and 0xFF
+            val b = pixel and 0xFF
+            val lum = (r * 30 + g * 59 + b * 11) / 100
+            if (lum < minLum) minLum = lum
+            if (lum > maxLum) maxLum = lum
+            sumLum += lum
+            if (abs(r - 0) <= 8 && abs(g - 13) <= 8 && abs(b - 127) <= 12) blueEmpty++
+            count++
+        }
+    }
+    if (count == 0) return false
+    if (blueEmpty >= count * 0.9f) return false
+    if (maxLum < 8) return false
+    val avg = sumLum / count
+    if (maxLum - minLum <= 3 && avg < 20) return false
+    return true
 }
 
 /**
