@@ -91,10 +91,8 @@ import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
 import io.github.suqi8.coui.kmp.effect.LocalMaterialBackdrop
 import io.github.suqi8.coui.kmp.icon.COUIIcons
-import io.github.suqi8.coui.kmp.icon.extended.Contacts
 import io.github.suqi8.coui.kmp.icon.extended.Favorites
 import io.github.suqi8.coui.kmp.icon.extended.FavoritesFill
-import io.github.suqi8.coui.kmp.icon.extended.Recent
 import io.github.suqi8.coui.kmp.icon.extended.Settings
 import io.github.suqi8.coui.kmp.icon.extended.SettingsFill
 import io.github.suqi8.coui.kmp.utils.COUIPopupUtils.Companion.COUIPopupHost
@@ -568,16 +566,16 @@ fun AppRoot() {
                                     val destination = mainPagerPages[pageIndex]
                                     val merged = mergeRecords && destination.route == "favorites"
                                     // ColorOS 17底栏图标（icon 未选中镂空 / selectedIcon 选中填充）：
-                                    // 收藏、设置、历史、我的（合并）用 COUI 图标 + 自绘实心变体；
-                                    // 首页未选中用自绘镂空房子，选中沿用悬浮胶囊/普通样式的实心 Miuix Home
+                                    // 首页/历史/我的（合并）用 Miuix 0.9.5 官方静态矢量（Home/HomeFill、
+                                    // Clock/ClockFill、Contacts/ContactsFill）；收藏、设置仍用 COUI 图标
                                     val (icon, selectedIcon) = when (destination.route) {
-                                        "home" -> AppIcons.HomeOutline to destination.icon
+                                        "home" -> AppIcons.HomeOutline to AppIcons.HomeFill
                                         "favorites" -> if (merged) {
-                                            COUIIcons.Contacts to AppIcons.ContactsFill
+                                            AppIcons.ContactsOutline to AppIcons.ContactsFill
                                         } else {
                                             COUIIcons.Favorites to COUIIcons.FavoritesFill
                                         }
-                                        "history" -> COUIIcons.Recent to AppIcons.HistoryFill
+                                        "history" -> AppIcons.HistoryOutline to AppIcons.HistoryFill
                                         "settings" -> COUIIcons.Settings to COUIIcons.SettingsFill
                                         else -> {
                                             val fallback = if (merged) AppIcons.Mine else destination.icon

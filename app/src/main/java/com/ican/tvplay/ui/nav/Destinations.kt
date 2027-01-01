@@ -2,8 +2,6 @@ package com.ican.tvplay.ui.nav
 
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ican.tvplay.ui.components.AppIcons
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
 
 /** 底部胶囊导航的一个入口（route 同时是 pager 内容分派键） */
 data class TopDestination(
@@ -12,7 +10,7 @@ data class TopDestination(
     val icon: ImageVector,
 )
 
-private val homeDestination = TopDestination("home", "首页", MiuixIcons.Regular.Home)
+private val homeDestination = TopDestination("home", "首页", AppIcons.HomeFill)
 private val favoritesDestination = TopDestination("favorites", "收藏", AppIcons.Favorite)
 private val historyDestination = TopDestination("history", "历史", AppIcons.HistoryFill)
 private val settingsDestination = TopDestination("settings", "设置", AppIcons.Settings)
