@@ -5,10 +5,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.graphics.BlendMode
-import android.graphics.Paint
 import android.graphics.Point
-import android.graphics.RuntimeShader
 import android.os.Build
 import android.media.AudioManager
 import android.os.SystemClock
@@ -150,7 +147,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -6825,12 +6821,6 @@ private fun CouiProgressSlider(
         conicLightColor = themeColor,
     )
     val materialEnabled = LocalCOUIMaterialEffectEnabled.current
-    val conicMode = when {
-        !materialEnabled -> ConicLightMode.Off
-        dragProgress != null -> ConicLightMode.Dragging
-        playbackState == IntentSliderPlaybackState.Playing -> ConicLightMode.Playing
-        else -> ConicLightMode.Off
-    }
     val trackPaddingPx = with(LocalDensity.current) { 14.dp.toPx() }
     Box(
         modifier = modifier.pointerInput(Unit) {
@@ -6879,119 +6869,16 @@ private fun CouiProgressSlider(
             showThumb = false,
             followSystemTheme = false,
             materialBackdrop = false,
-            conicLight = false,
+            // 直接用 COUI 原生锥形光效与进度末端高光，材质效果关闭时一并关闭；
+            // 组件自带手势已关闭，拖动时用 holdToSpeedUp 让原生切到 DraggingConeLight 形态
+            conicLight = materialEnabled,
+            holdToSpeedUp = dragProgress != null,
             playbackState = playbackState,
             secondaryValue = buffered.coerceIn(0f, 1f),
             size = IntentSliderSize.Default,
             colors = sliderColors,
             hapticEffect = SliderDefaults.SliderHapticEffect.None,
         )
-        PlayerConicLightOverlay(
-            progress = (dragProgress ?: pendingSeek ?: progress).coerceIn(0f, 1f),
-            mode = conicMode,
-            color = themeColor,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .fillMaxWidth()
-                .requiredHeight(180.dp),
-        )
-    }
-}
-
-@Composable
-private fun PlayerConicLightOverlay(
-    progress: Float,
-    mode: ConicLightMode,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    val conic = remember { ConicLightState() }
-    val shader = remember { RuntimeShader(ConicLightShader.Source) }
-    val paint = remember {
-        Paint().apply {
-            isAntiAlias = true
-            blendMode = BlendMode.SCREEN
-        }
-    }
-    LaunchedEffect(mode) {
-        conic.transitionTo(mode, 0.008f, 0.014f, 0.2f)
-    }
-    // COUI conicStyle：锥形光效开启时，已播放进度末端还会叠一段透明→白的高光渐变
-    // （IntentConicProgressRenderer.drawConicStyleProgress，播放占轨道 1/5、拖动占 1/10）。
-    val gradientAlpha = remember { Animatable(0f) }
-    LaunchedEffect(mode) {
-        gradientAlpha.animateTo(
-            targetValue = if (mode != ConicLightMode.Off) 1f else 0f,
-            animationSpec = spring(dampingRatio = 1f, stiffness = 157.91f, visibilityThreshold = 0.001f),
-        )
-    }
-    var lastGradientLength by remember { mutableFloatStateOf(0f) }
-    val paddingPx = with(LocalDensity.current) { 14.dp.toPx() }
-    val trackHeightPx = with(LocalDensity.current) { 4.dp.toPx() }
-    Canvas(modifier = modifier) {
-        val left = paddingPx
-        val right = size.width - paddingPx
-        val length = right - left
-        if (length <= 0f) return@Canvas
-        val process = progress.coerceIn(0f, 1f)
-        val centerY = size.height / 2f
-        // 1) 进度末端白色高光渐变（与 COUI 同参数）
-        val gradientAlphaValue = gradientAlpha.value
-        if (gradientAlphaValue > 0f && mode != ConicLightMode.Off) {
-            val progressWidth = process * length
-            val gradientLength = when (mode) {
-                ConicLightMode.Playing -> if (process > 0.2f) length / 5f else progressWidth
-                ConicLightMode.Dragging -> if (process > 0.1f) length / 10f else progressWidth
-                ConicLightMode.Off -> 0f
-            }
-            if (gradientLength > 0f) lastGradientLength = gradientLength
-            val drawnLength = if (gradientLength > 0f) gradientLength else lastGradientLength
-            if (progressWidth > 0f && drawnLength > 0f) {
-                val progressEnd = left + progressWidth
-                val startX = progressEnd - drawnLength
-                val radius = trackHeightPx / 2f
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(Color.Transparent, Color.White),
-                        startX = startX,
-                        endX = progressEnd,
-                    ),
-                    topLeft = Offset(startX, centerY - radius),
-                    size = Size(drawnLength, trackHeightPx),
-                    cornerRadius = CornerRadius(radius),
-                    alpha = gradientAlphaValue,
-                )
-            }
-        }
-        // 2) 双层光锥（COUI 同款 AGSL 着色器，Screen 混合；按主人要求不裁在轨道高度内）
-        if (!conic.isVisible) return@Canvas
-        val heightScale = ConicLightShader.heightScale(process)
-        val lightWidth = length + 2f * ConicLightShader.HORIZONTAL_PADDING
-        ConicLightShader.setUniforms(
-            shader = shader,
-            width = lightWidth,
-            process = process,
-            trackLength = length,
-            height = conic.baseHeight * heightScale,
-            heightFalloff = conic.baseHeightFalloff * heightScale,
-            alpha1 = conic.alpha1,
-            alpha2 = conic.alpha2,
-            w0 = conic.w0,
-            coneK = conic.coneK,
-            secondConeK = conic.secondConeK,
-            isRtl = false,
-            color = color,
-        )
-        paint.shader = shader
-        val native = drawContext.canvas.nativeCanvas
-        native.save()
-        native.translate(
-            left - ConicLightShader.HORIZONTAL_PADDING,
-            size.height / 2f - ConicLightShader.LIGHT_HEIGHT / 2f,
-        )
-        native.drawRect(0f, 0f, lightWidth, ConicLightShader.LIGHT_HEIGHT, paint)
-        native.restore()
     }
 }
 
