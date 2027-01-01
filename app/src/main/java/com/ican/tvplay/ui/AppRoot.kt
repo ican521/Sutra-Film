@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -80,6 +82,7 @@ import com.ican.tvplay.ui.theme.LocalDarkTheme
 import com.ican.tvplay.ui.components.CouiDialogTheme
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBar
+import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarDefaults
 import io.github.suqi8.coui.kmp.basic.FloatingNavigationBarItem
 import io.github.suqi8.coui.kmp.icon.COUIIcons
 import io.github.suqi8.coui.kmp.icon.extended.Contacts
@@ -102,6 +105,9 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
+
+// ColorOS 17底栏（COUI FloatingNavigationBar）在项目内的等比放大系数：胶囊 56dp → 60dp
+private const val COUI_BAR_SCALE = 60f / 56f
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -493,6 +499,24 @@ fun AppRoot() {
                             FloatingNavigationBar(
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
+                                    // COUI 胶囊高度在库里写死 56dp 且无对外参数（不改 COUI 源码），
+                                    // 在项目里把整条底栏等比放大 60/56：胶囊 56→60dp，图标/文字/间距同比
+                                    // 放大不变形，COUI 原生描边/聚光/按压形变/毛玻璃全部保留。
+                                    // 变换原点钉在胶囊底边中心：底边仍距导航栏 8dp，只向上多长出 4dp，
+                                    // 水平居中不变；命中区跟随图层变换同步放大。
+                                    .graphicsLayer {
+                                        val scale = COUI_BAR_SCALE
+                                        scaleX = scale
+                                        scaleY = scale
+                                        if (size.height > 0) {
+                                            val insetPad = (navBottom - FloatingNavigationBarDefaults.NavigationBarDistance)
+                                                .coerceAtLeast(0.dp)
+                                            val capsuleBottom = size.height -
+                                                insetPad.toPx() -
+                                                FloatingNavigationBarDefaults.VerticalOutSidePadding.toPx()
+                                            transformOrigin = TransformOrigin(0.5f, capsuleBottom / size.height)
+                                        }
+                                    }
                                     .fillMaxWidth()
                                     .pointerInput(Unit) {
                                         detectTapGestures { }
