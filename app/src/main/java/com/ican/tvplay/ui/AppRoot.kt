@@ -479,7 +479,7 @@ fun AppRoot() {
                         mainPagerState.animateToPage(tabPages[tab])
                     }
                     if (bottomBarStyle == BottomBarStyle.COUI_FLOATING) {
-                        // ColorOS 17底栏：COUI 原生悬浮胶囊（触摸聚光跟随手指 + 胶囊按压/拖动形变），
+                        // ColorOS 17底栏：ColorOS 17复刻悬浮胶囊（触摸聚光跟随手指 + 胶囊按压/拖动形变），
                         // 光效与材质由「凝光视效」总开关（couiMaterialEffectsEnabled）控制；
                         // Tab 数据/图标/合并模式「我的」/触感与其它样式共用同一套 tabPages 逻辑
                         CouiSettingsTheme {

@@ -18,7 +18,7 @@ enum class HomeLayoutSize { SMALL, MEDIUM, LARGE }
 /** 跨站源搜索结果卡片样式：POSTER=竖版海报网格（默认）/ WIDE=长条形横卡（左海报 + 右站源/标题/标签，对齐 fongmi adapter_search） */
 enum class SearchCardStyle { POSTER, WIDE }
 
-/** 底栏样式：FLOATING=悬浮胶囊（默认）/ COUI_FLOATING=ColorOS 17底栏（COUI 原生悬浮胶囊）/ NORMAL=普通样式（铺满全宽直角普通底栏） */
+/** 底栏样式：FLOATING=悬浮胶囊（默认）/ COUI_FLOATING=ColorOS 17底栏（ColorOS 17复刻悬浮胶囊）/ NORMAL=普通样式（铺满全宽直角普通底栏） */
 enum class BottomBarStyle { FLOATING, COUI_FLOATING, NORMAL }
 
 /** 后台播放模式（fongmi「后台播放」三态） */
@@ -111,7 +111,7 @@ class SettingsRepository(context: Context) {
         _mergeRecords.value = enabled
     }
 
-    /** 个性化：底栏样式（默认悬浮胶囊；ColorOS 17底栏用 COUI 原生悬浮胶囊；普通样式铺满全宽直角、无指示器高亮） */
+    /** 个性化：底栏样式（默认悬浮胶囊；ColorOS 17底栏用 ColorOS 17复刻悬浮胶囊；普通样式铺满全宽直角、无指示器高亮） */
     private val _bottomBarStyle = MutableStateFlow(
         runCatching {
             BottomBarStyle.valueOf(

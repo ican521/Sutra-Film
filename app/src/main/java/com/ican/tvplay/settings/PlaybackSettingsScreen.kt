@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -45,7 +44,6 @@ import com.ican.tvplay.ui.coui.CouiDropdownRow
 import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
-import com.ican.tvplay.ui.coui.CouiSettingsNote
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiSliderRow
 import com.ican.tvplay.ui.coui.CouiSwitchRow
@@ -132,9 +130,9 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             CouiDropdownRow(
                                 title = "视频渲染",
                                 summary = if (surface) {
-                                    "独立出层，HDR10/HLG 直通屏幕（小窗圆角仍能裁）"
+                                    "支持 HDR10/HLG 直通显示，画面交给系统独立合成更还原；切换动画可能稍滞后"
                                 } else {
-                                    "画面作为普通 View 参与合成，缩放跟手，HDR 会映射为 SDR"
+                                    "画面参与普通合成，缩放更跟手；HDR 片源会转为 SDR 显示"
                                 },
                                 items = listOf("TextureView", "SurfaceView"),
                                 selectedIndex = if (surface) 1 else 0,
@@ -190,7 +188,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                         CouiSettingsGroup {
                             CouiSwitchRow(
                                 title = "AAC 优先",
-                                summary = "多音轨片源优先选 AAC，避免优先选中设备解不了的 AC3/EAC3",
+                                summary = "多音轨视频优先选择兼容性更好的 AAC 音轨，避免选到播不出声的 AC3/EAC3 音轨（仅 EXO 内核生效）",
                                 checked = aacFirst,
                                 onCheckedChange = { viewModel.setPlayerAacFirst(it) },
                             )
@@ -198,9 +196,9 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             CouiSwitchRow(
                                 title = "隧道模式",
                                 summary = if (surface) {
-                                    "视频/音频走同一条 tunneled 硬件通路（需 SurfaceView，仅 EXO）"
+                                    "由硬件直接处理音视频，画面和声音更同步、更省电；仅 EXO 内核生效"
                                 } else {
-                                    "打开会自动切到 SurfaceView（隧道只支持 Surface 输出）"
+                                    "由硬件直接处理音视频，画面和声音更同步、更省电；打开会自动切到 SurfaceView"
                                 },
                                 checked = tunnel,
                                 onCheckedChange = { viewModel.setPlayerTunnel(it) },
@@ -212,7 +210,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             // 预载总开关（仿 fongmi PreloadSetting.isEnabled，默认关）
                             CouiSwitchRow(
                                 title = "预载",
-                                summary = "下集预载、当前集磁盘预载、网盘段落盘与 MPV 磁盘缓存的总开关",
+                                summary = "开启后提前缓存下一集和当前集后续内容，减少切集与拖动时的等待",
                                 checked = preload,
                                 onCheckedChange = { viewModel.setPlayerPreload(it) },
                             )
@@ -222,7 +220,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                     CouiSettingsDivider()
                                     CouiSwitchRow(
                                         title = "预载下集",
-                                        summary = "播放中提前把下一集开头 10 秒存到本机，切集首帧不用等网络（仅 EXO；网盘/代理源跳过）",
+                                        summary = "播放时提前把下一集开头 10 秒缓存到本机，切到下一集能更快出画面（仅 EXO 内核；网盘/代理源不生效）",
                                         checked = preloadNext,
                                         onCheckedChange = { viewModel.setPlayerPreloadNext(it) },
                                     )
@@ -231,7 +229,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                         CouiSettingsDivider()
                                         CouiSwitchRow(
                                             title = "解码预热",
-                                            summary = "起播前先建好 MediaCodec，减少首帧前的解码器初始化等待",
+                                            summary = "起播前提前准备好解码器，减少开头等待黑屏的时间",
                                             checked = decoderPrewarm,
                                             onCheckedChange = { viewModel.setPlayerDecoderPrewarm(it) },
                                         )
@@ -241,7 +239,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 CouiSettingsDivider()
                                 CouiSliderRow(
                                     title = "预载时间",
-                                    summary = "当前集从播放头往后预载到磁盘的秒数，也是 MPV 磁盘缓存时长；网盘/代理源据此换算段落预取",
+                                    summary = "往后预载多少秒的播放内容到本地；值越大切换进度或网络波动时越稳，但占用磁盘越多",
                                     valueText = "${preloadSeconds} 秒",
                                     value = preloadSeconds.toFloat(),
                                     valueRange = SettingsRepository.MIN_PRELOAD_SECONDS.toFloat() ..
@@ -257,7 +255,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             // 所以不放在「预载」总开关里，关掉后也要能调。
                             CouiSliderRow(
                                 title = "缓存上限",
-                                summary = "已用 ${usedMb}MB / 上限 ${cacheMb}MB；EXO 播放缓存与网盘段落盘共用此上限",
+                                summary = "已占用 ${usedMb}MB，上限 ${cacheMb}MB；本地播放缓存与网盘缓存共用这份空间",
                                 value = cacheLevelIndexFor(cacheMb).toFloat(),
                                 valueRange = 0f..CACHE_MB_LEVELS.lastIndex.toFloat(),
                                 steps = CACHE_MB_LEVELS.size - 2,
@@ -272,9 +270,10 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                 },
                             )
                             CouiSettingsDivider()
-                            // 缓冲倍率（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位，不写副标题
+                            // 缓冲倍率（仿 fongmi BufferDialog）：10 档单选，右侧显示当前档位
                             CouiDropdownRow(
                                 title = "缓冲倍率",
+                                summary = "缓冲时长倍率：档位越高缓冲越多、越耐网络波动，也更占内存（1 最低、10 最高）",
                                 items = BUFFER_LABELS,
                                 selectedIndex = bufferTier - SettingsRepository.MIN_BUFFER_TIER,
                                 onSelectedIndexChange = { index ->
@@ -285,7 +284,7 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                             // 清缓存不弹二次确认：这里的东西随时能重新缓存，弹窗反而是多余一步
                             CouiArrowRow(
                                 title = "清除缓存",
-                                summary = "立即删除已缓存的视频片段（当前占用 ${usedMb}MB，播放中不可清理）",
+                                summary = "清掉已缓存的视频片段，释放本地空间（当前占用 ${usedMb}MB，播放中不能清理）",
                                 enabled = Players.player == null,
                                 onClick = {
                                     // 播放中释放 SimpleCache 会让正在读写的分片报错，等退出播放页再清
@@ -297,35 +296,6 @@ fun PlaybackSettingsScreen(onBack: () -> Unit) {
                                         Toast.makeText(context, "播放缓存已清除", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                            )
-                        }
-                    }
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = Spacing.settingSummaryTopGap, bottom = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.settingSummaryTopGap),
-                        ) {
-                            CouiSettingsNote(
-                                "TextureView：画面作为普通 View 参与合成，横屏小窗↔全屏缩放跟手、支持圆角，" +
-                                    "但 10bit/PQ 在应用内转成 SDR，HDR 片源看不到真 HDR。",
-                            )
-                            CouiSettingsNote(
-                                "SurfaceView：画面交给系统合成器独立出层，HDR10/HLG 片源的 10bit/PQ 才有机会直通到屏幕；" +
-                                    "代价是缩放动画可能滞后一帧、播完的静帧替身也不再抓取。" +
-                                    "圆角照样能裁——预览小窗靠离屏合成实现，实测裁剪不影响出画。",
-                            )
-                            CouiSettingsNote(
-                                "AAC 优先：只影响多音轨片源选哪条（EXO 内核），关掉后按片源默认顺序选，遇到的 AC3/EAC3 可能无声。",
-                            )
-                            CouiSettingsNote(
-                                "隧道模式：画面与声音走同一条 tunneled 通路，亮度/HDR 更贴硬件能力；" +
-                                    "代价是画质/音质的后处理（锐化、均衡器等）全部失效，且只有 SurfaceView + EXO 才生效。",
-                            )
-                            CouiSettingsNote(
-                                "后台播放：关闭时退出播放页就停；选后台续播后切到后台仍继续播，通知栏提供控制；" +
-                                    "选画中画则在全屏播放切到后台时自动缩成小窗（Android 13+ 需要通知权限）。",
                             )
                         }
                     }

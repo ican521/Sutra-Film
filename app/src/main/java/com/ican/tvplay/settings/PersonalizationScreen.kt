@@ -39,7 +39,6 @@ import com.ican.tvplay.ui.coui.CouiReorderRow
 import com.ican.tvplay.ui.coui.CouiSecondaryTopBar
 import com.ican.tvplay.ui.coui.CouiSettingsDivider
 import com.ican.tvplay.ui.coui.CouiSettingsGroup
-import com.ican.tvplay.ui.coui.CouiSettingsNote
 import com.ican.tvplay.ui.coui.CouiSettingsTheme
 import com.ican.tvplay.ui.coui.CouiSwitchRow
 import com.ican.tvplay.ui.coui.CouiTextActionRow
@@ -148,7 +147,12 @@ fun PersonalizationScreen(
                 CouiSettingsGroup {
                     CouiDropdownRow(
                         title = "底栏样式",
-                        summary = "ColorOS 17底栏：COUI 悬浮胶囊，触摸聚光 + 拖动形变；普通样式：铺满全宽直角底栏",
+                        // 副标题按当前选中的样式显示对应说明
+                        summary = when (bottomBarStyle) {
+                            BottomBarStyle.COUI_FLOATING -> "ColorOS 17复刻悬浮胶囊：按住有跟随手指的光效，拖动带形变"
+                            BottomBarStyle.NORMAL -> "铺满全宽直角底栏，无选中指示器"
+                            else -> "经典悬浮胶囊底栏：指示器可跟手拖动，支持毛玻璃与液态玻璃"
+                        },
                         items = listOf("悬浮胶囊", "ColorOS 17底栏", "普通样式"),
                         selectedIndex = when (bottomBarStyle) {
                             BottomBarStyle.COUI_FLOATING -> 1
@@ -354,9 +358,6 @@ fun PersonalizationScreen(
                 }
             }
 
-            item {
-                CouiSettingsNote("毛玻璃、液态玻璃与凝光视效会增加一点渲染开销，低配设备建议关闭。")
-            }
         }
         }
         }
