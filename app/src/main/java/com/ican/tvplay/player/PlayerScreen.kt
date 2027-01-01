@@ -2594,11 +2594,10 @@ fun PlayerScreen(
                             clip = true
                             // 离屏合成：圆角边缘只做一次抗锯齿，避免视频层与覆盖层边缘各自的
                             // 半透明像素叠出弧线黑边。
-                            // 只在 TextureView（!renderSurface）时启用：
-                            // - HDR 片源（forceSurface）离屏会把整窗合成到一张 SDR 图层，10bit/PQ 直通失效；
-                            // - SurfaceView 靠窗口打洞显示独立 Surface，离屏层里洞与 Surface 会错开约 1px，
-                            //   横屏预览小窗底部露出一条细缝（透出窗口底色），且它本来就不吃 shape 裁剪。
-                            if (!renderSurface) {
+                            // HDR 片源（EXO 读到 PQ/HLG → forceSurface）必须放弃 Offscreen：
+                            // 离屏会把整窗合成到一张 SDR 图层，10bit/PQ 直通失效，小窗就发灰。
+                            // 代价是 SurfaceView 不吃 shape 裁剪，HDR 下圆角失效（优先保 HDR）。
+                            if (!playerState.forceSurface) {
                                 compositingStrategy = CompositingStrategy.Offscreen
                             }
                         }
