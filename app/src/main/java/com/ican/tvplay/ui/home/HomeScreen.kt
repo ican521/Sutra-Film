@@ -133,6 +133,8 @@ import com.ican.tvplay.ui.components.ArcStretchSpinner
 import com.ican.tvplay.ui.components.CouiActionButton
 import com.ican.tvplay.ui.components.EmptyState
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
+import io.github.suqi8.coui.kmp.icon.COUIIcons
+import io.github.suqi8.coui.kmp.icon.extended.Recent
 import com.ican.tvplay.ui.components.CouiBottomSheetDialog
 import com.ican.tvplay.ui.components.MiuixSearchInput
 import com.ican.tvplay.ui.components.barBackdropLayer
@@ -2031,7 +2033,7 @@ private fun HomeTopBar(
                         .background(COUITheme.colorScheme.bar),
                 ) {
                     Icon(
-                        imageVector = AppIcons.History,
+                        imageVector = COUIIcons.Recent,
                         contentDescription = "历史",
                         tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         modifier = Modifier.size(22.dp),

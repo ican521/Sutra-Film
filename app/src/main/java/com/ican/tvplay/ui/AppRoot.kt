@@ -573,7 +573,7 @@ fun AppRoot() {
                             ) {
                                 // 颜色不手动指定，由 FloatingBottomBar 的 LocalContentColor 自动着色
                                 Icon(
-                                    imageVector = if (merged) AppIcons.Mine else destination.icon,
+                                    imageVector = if (merged) AppIcons.ContactsFill else destination.icon,
                                     contentDescription = label,
                                 )
                                 Text(

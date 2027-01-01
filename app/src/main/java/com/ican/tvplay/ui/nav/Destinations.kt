@@ -14,7 +14,7 @@ data class TopDestination(
 
 private val homeDestination = TopDestination("home", "首页", MiuixIcons.Regular.Home)
 private val favoritesDestination = TopDestination("favorites", "收藏", AppIcons.Favorite)
-private val historyDestination = TopDestination("history", "历史", AppIcons.History)
+private val historyDestination = TopDestination("history", "历史", AppIcons.HistoryFill)
 private val settingsDestination = TopDestination("settings", "设置", AppIcons.Settings)
 
 /**
