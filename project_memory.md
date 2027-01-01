@@ -130,6 +130,7 @@
   - **糊度统一 8dp**（KernelSU 原值 4dp）：主人要"更糊"，`FloatingBottomBar.kt` 里胶囊主 backdrop
     与液态玻璃那张透明副本**必须同步改**（两处 `blur(...)`），否则两张图错位。
   - **悬浮胶囊外高 2027-01-01 由 64dp 改为 60dp 与 ColorOS 17底栏统一（`Spacing.bottomBarHeight = 60.dp`）**：内层指示器/内容区必须一起缩——主 Row 与非玻璃指示器 Box 统一 `padding(4.dp)` 四周内衬，内容区高度 `Spacing.bottomBarContentHeight = bottomBarHeight - bottomBarInnerPadding * 2 = 52.dp`（定义在 `bottomBarInnerPadding` 之后，避免 Kotlin object 初始化顺序拿到 0），玻璃态指示器 Box、透明副本 Row、纯色遮罩副本 Row 全部用 52dp；**液态玻璃的透明副本节点必须是 `height(52.dp) + padding(horizontal = 4.dp)`**（与指示器同高，采样 UV 才对得上，KernelSU 原样是 56+横向4）。普通样式底栏 `NormalBottomBar` 的 `barHeight` 固定写 56dp，不随悬浮胶囊外高变化。
+  - **悬浮胶囊「底栏毛玻璃」模糊半径 2027-01-01 由 25dp 降为 13dp**（只改 `FloatingBottomBar.kt` 主 `frosted -> Modifier.textureBlur` 的 `blurRadius`，仍为 `surfaceContainer@0.6` + `GlassStrokeMiddle`，无折射/跟手高光）；依据：miuix sigma=半径(dp)×密度×0.45，本机密度 2.75 时 13dp→σ≈16.1px，接近 ColorOS 17底栏（25px→HWUI σ≈14.9px，放大 60/56 后≈16px）。**普通样式 `NormalBottomBar` 的毛玻璃仍 25dp@0.6（无高光）、顶栏 `BarBlur.kt` 的 `barBlurBackground` 仍 25dp@0.8（矩形无高光），均未改**。
     写成 `height(64.dp) + 四周 4dp` 时内容高度一样是 56dp、看着没差，但它登记给 `tabsBackdrop`
     的图层高 64dp，而指示器只有 56dp → 纵向 UV 差约 14%，长按折射的边缘会错位、不贴边（踩过）。
   - **首页顶区也要接**：`HomeScreen.kt` 的内容层 Box 上加 `.barBackdropLayer()` 登记，
