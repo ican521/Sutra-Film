@@ -45,6 +45,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 顶栏渐进模糊溢出带统一高度：设置首页与全部二级页共用 COUI 原生 24dp。 */
 val CouiTopBarGlowExtraHeight = 24.dp
 
+/** 设置类顶栏左右边距固定 16dp（对齐下方分组卡片），不走 COUI 响应式 16/24/40dp。 */
+private val TopBarHorizontalPadding = 16.dp
+
 /** 二级页 COUI 渐进模糊用的页面级 backdrop；模糊关闭或系统不支持时返回 null。 */
 @Composable
 fun rememberCouiPageBackdrop(enabled: Boolean, backgroundColor: Color): LayerBackdrop? {
@@ -204,6 +207,9 @@ fun CouiSecondaryTopBar(
                         modifier = modifier,
                         color = Color.Transparent,
                         titleColor = MiuixTheme.colorScheme.onBackground,
+                        titlePadding = TopBarHorizontalPadding,
+                        navigationIconPadding = TopBarHorizontalPadding,
+                        actionIconPadding = TopBarHorizontalPadding,
                         showDivider = false,
                         navigationIcon = navigationIcon,
                     )
@@ -224,6 +230,9 @@ fun CouiSecondaryTopBar(
                 modifier = modifier,
                 color = barColor,
                 titleColor = MiuixTheme.colorScheme.onBackground,
+                titlePadding = TopBarHorizontalPadding,
+                navigationIconPadding = TopBarHorizontalPadding,
+                actionIconPadding = TopBarHorizontalPadding,
                 showDivider = false,
                 navigationIcon = navigationIcon,
             )

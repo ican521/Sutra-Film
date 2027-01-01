@@ -11,7 +11,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -56,7 +55,6 @@ import androidx.compose.ui.semantics.Role
 
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -97,7 +95,6 @@ import io.github.suqi8.coui.kmp.basic.BasicComponent
 import io.github.suqi8.coui.kmp.basic.EmptyStateSizeType
 import io.github.suqi8.coui.kmp.basic.Icon as CouiIcon
 import io.github.suqi8.coui.kmp.basic.IconButton
-import io.github.suqi8.coui.kmp.basic.TopAppBarDefaults
 import io.github.suqi8.coui.kmp.theme.COUITheme
 import io.github.suqi8.coui.kmp.blur.LayerBackdrop
 import io.github.suqi8.coui.kmp.blur.isRuntimeShaderSupported
@@ -125,21 +122,18 @@ private fun SettingsHomeTopBar(
     color: Color,
     fontSize: TextUnit,
 ) {
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(color)
             .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
             .height(52.dp),
     ) {
-        val windowHeightPx = LocalWindowInfo.current.containerSize.height
-        val windowHeight = with(LocalDensity.current) { windowHeightPx.toDp() }
-        val horizontalPadding = TopAppBarDefaults.horizontalPadding(maxWidth, windowHeight)
         androidx.compose.material3.Text(
             text = title,
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .padding(horizontal = horizontalPadding),
+                .padding(horizontal = 16.dp),
             color = MiuixTheme.colorScheme.onBackground,
             fontSize = fontSize,
             fontWeight = FontWeight.SemiBold,
