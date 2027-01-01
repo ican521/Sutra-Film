@@ -774,8 +774,10 @@ fun PlayerScreen(
             pipExitHold = false
         }
     }
-    // 后台续播返回本页时跳过一次重新解析（直接接管在播的播放器）
+    // 后台续播返回本页时跳过重新解析（直接接管在播的播放器）。
+    // 解析 effect 可能因状态回填/重组连续启动，用已处理的请求键拦住同一次后台恢复。
     var resumeFromBackground by remember { mutableStateOf(false) }
+    var backgroundResumeRequestKey by remember { mutableStateOf<String?>(null) }
     // 画中画进出过渡（含退出保护期）上报给 AppRoot：根底色转黑、关闭导航圆角裁剪，
     // 避免退出放大时配置晚一帧造成的浅色根底（底部白条）与自绘小圆角
     LaunchedEffect(inPip, pipExitHold) {
@@ -886,6 +888,7 @@ fun PlayerScreen(
             openingMs = alive.openingMs
             endingMs = alive.endingMs
             resumeFromBackground = true
+            backgroundResumeRequestKey = null
             initialized = true
             // 状态直接来自存活播放上下文（等价于历史已就绪），允许继续落库
             historyLoaded = true
@@ -1168,11 +1171,6 @@ fun PlayerScreen(
         // 等历史回来再重启解析——网盘类 jar 被连调两次，第一次弹出的扫码窗会被第二次
         // 关掉重建，表现为进详情页时闪一下扫码弹窗。这里等历史落定后再解析，只解析一次。
         if (!historyLoaded) return@LaunchedEffect
-        if (resumeFromBackground) {
-            // 后台续播接管：播放器已在播，无需重新解析
-            resumeFromBackground = false
-            return@LaunchedEffect
-        }
         val v = video ?: return@LaunchedEffect
         val episode = lineEpisodes.getOrNull(episodeIndex) ?: return@LaunchedEffect
         val cached = Players.cachedVideo?.takeIf { it.video.id == v.id }
@@ -1182,6 +1180,48 @@ fun PlayerScreen(
             v.id, cached?.site?.key.orEmpty(), curFlag,
             episodeIndex.toString(), qualityRequest.toString(), refreshNonce.toString(),
         ).joinToString("|")
+        if (resumeFromBackground) {
+            val aliveCtx = Players.playbackContext
+            val sameAlivePlayback = Players.isAlive() &&
+                aliveCtx != null &&
+                aliveCtx.video.id == v.id &&
+                aliveCtx.episodeIndex == episodeIndex &&
+                aliveCtx.lineFlag == curFlag
+            // 画质/刷新轮次属于明确的新解析请求；切集/线路会让存活上下文不再匹配。
+            // 同一次后台恢复因状态回填或重组重复进入时，只按当前请求键拦截。
+            val resumeRequestKey = listOf(
+                v.id, curFlag, episodeIndex.toString(),
+                qualityRequest.toString(), refreshNonce.toString(),
+            ).joinToString("|")
+            if (sameAlivePlayback && backgroundResumeRequestKey == resumeRequestKey) {
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.i(
+                        "MusicResume",
+                        "PlayerScreen.parseResumeSkip sameRequest key=$resumeRequestKey pos=${Players.currentPositionMs()}",
+                    )
+                }
+                return@LaunchedEffect
+            }
+            if (sameAlivePlayback && backgroundResumeRequestKey == null) {
+                backgroundResumeRequestKey = resumeRequestKey
+                if (com.ican.tvplay.BuildConfig.DEBUG) {
+                    android.util.Log.i(
+                        "MusicResume",
+                        "PlayerScreen.parseResumeMark key=$resumeRequestKey pos=${Players.currentPositionMs()}",
+                    )
+                }
+                return@LaunchedEffect
+            }
+            // 请求键变化或存活上下文已不匹配：这是真实切集/线路/画质/刷新，结束后台恢复守卫。
+            resumeFromBackground = false
+            backgroundResumeRequestKey = null
+            if (com.ican.tvplay.BuildConfig.DEBUG) {
+                android.util.Log.i(
+                    "MusicResume",
+                    "PlayerScreen.parseResumeRelease key=$resumeRequestKey aliveMatch=$sameAlivePlayback",
+                )
+            }
+        }
         // 同一次解析请求（站/片/线路/集/画质/刷新轮次全相同）：上一轮仍在跑或已正常结束时跳过，
         // 避免 jar 被连调两次；上一轮已被取消（被新一轮顶掉 / 组合重启）时必须重新发起，
         // 否则取消发生得比新 effect 启动晚时，新 effect 会被去重标记直接吞掉、页面永远卡住。
