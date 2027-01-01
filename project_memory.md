@@ -188,7 +188,7 @@
   曾经做过「按磁盘真实缓存画多段」，因圆点接缝错位、远端孤立小条等问题被否，已整体回退，不要重新引入。
 - **视频播放页底部进度条统一用 COUI 原生 `IntentSlider`**（2027-01-01，小窗/全屏共用 `PlayerProgressRow`）：
   轨道尺寸沿用 `IntentSliderSize.Default`（轨道保持原有静止 4dp，组件手势已关闭所以不触发放大），触摸区保持 26dp；缓冲段走原生 `secondaryValue`，
-  不做自绘 `LineSlider`；配色直接取 `MiuixTheme.colorScheme.primary` 主题色（底 27% / 缓冲 60% / 已播放与光效 100%），`showThumb = false`（不显示实心圆点滑块）、加载/缓冲中映射为 `Idle` 不显示组件自带扫描加载动画（页面已有转圈）。
+  不做自绘 `LineSlider`；配色只把已播放进度和锥形光效用 `MiuixTheme.colorScheme.primary` 主题色，未播放轨道保持 `0x44FFFFFF`、缓冲段保持 `0x99FFFFFF`（不要整条改成主题色），`showThumb = false`（不显示实心圆点滑块）、加载/缓冲中映射为 `Idle` 不显示组件自带扫描加载动画（页面已有转圈）。
   拖动关闭组件手势改为外层自定义触摸处理：`followThumb = false`（拖动按手指相对位移移动进度，不跳到手指位置；点击才跳到点击处），只消费 down 防播放手势穿透，**全屏 Row 父级禁止消费 move 事件**（否则和拖动抢事件导致偶发拖不动），不再依赖反向 `graphicsLayer` 抵消整条位移。
   锥形光效改用项目内 `ConicLightShader.kt`（源自 COUI 同款 AGSL，仅 API 33+）在 180dp 高未裁剪 Canvas 上重绘，跟随主题色并接入 `LocalCOUIMaterialEffectEnabled`，解决 COUI 组件内 Canvas 24dp 高度把光效上下截断的问题；保留松手才 seek、拖动顶部「跳转至」、pendingSeek 防回跳。
 - **后台续播返回不能只靠一次性 `resumeFromBackground` 跳过解析**（2027-01-01）：切后台后 `Players`/`PlaybackService` 保活，系统媒体控件可能重建 `PlayerActivity`；存活接管后解析 effect 仍可能因状态回填或重组再次启动，导致音乐重新解析并从 0 开播。守卫必须同时核对存活 `PlaybackContext`（videoId/episodeIndex/lineFlag）与当前请求签名（id、flag、集数、画质、刷新轮次），同一轮恢复的重复 effect 重启直接跳过；切集、切线路、画质切换、手动刷新等真实请求键变化必须放行。跳过解析时还必须从 `PlaybackContext` 恢复音乐/视频结果态（`playResultReady`、`musicSessionVideoId`、音频/视频判定、封面、歌词、画质列表与当前画质），否则音乐页会因 `pendingMusicEntry` 一直显示加载圈。
