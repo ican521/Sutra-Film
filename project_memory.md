@@ -129,7 +129,7 @@
     是将来升级到 0.9.5 的 `GlassTopAppBar` 之前的替代方案，目前未启用。
   - **糊度统一 8dp**（KernelSU 原值 4dp）：主人要"更糊"，`FloatingBottomBar.kt` 里胶囊主 backdrop
     与液态玻璃那张透明副本**必须同步改**（两处 `blur(...)`），否则两张图错位。
-  - **悬浮胶囊外高 2027-01-01 由 64dp 改为 60dp 与 ColorOS 17底栏统一（`Spacing.bottomBarHeight = 60.dp`）**：内层指示器/内容区必须一起缩——主 Row 与非玻璃指示器 Box 统一 `padding(4.dp)` 四周内衬，内容区高度 `Spacing.bottomBarContentHeight = bottomBarHeight - bottomBarInnerPadding * 2 = 52.dp`（定义在 `bottomBarInnerPadding` 之后，避免 Kotlin object 初始化顺序拿到 0），玻璃态指示器 Box、透明副本 Row、纯色遮罩副本 Row 全部用 52dp；**液态玻璃的透明副本节点必须是 `height(52.dp) + padding(horizontal = 4.dp)`**（与指示器同高，采样 UV 才对得上，KernelSU 原样是 56+横向4）。普通样式底栏 `NormalBottomBar` 的 `barHeight` 固定写 56dp，不随悬浮胶囊外高变化。
+  - **悬浮胶囊外高 2027-01-01 由 64dp 改为 60dp 与 ColorOS 17底栏统一（`Spacing.bottomBarHeight = 60.dp`）**：内层指示器/内容区必须一起缩——主 Row 与非玻璃指示器 Box 统一 `padding(4.dp)` 四周内衬，内容区高度 `Spacing.bottomBarContentHeight = bottomBarHeight - bottomBarInnerPadding * 2 = 52.dp`（定义在 `bottomBarInnerPadding` 之后，避免 Kotlin object 初始化顺序拿到 0），玻璃态指示器 Box、透明副本 Row、纯色遮罩副本 Row 全部用 52dp；**液态玻璃的透明副本节点必须是 `height(52.dp) + padding(horizontal = 4.dp)`**（与指示器同高，采样 UV 才对得上，KernelSU 原样是 56+横向4）。普通样式底栏 `NormalBottomBar` 的 `barHeight` 固定写 56dp，不随悬浮胶囊外高变化；图标文字放在系统导航 inset 之上的 56dp 内容区里垂直居中（2027-01-01 与 QQ/微信对齐确认），不按含手势区的整块底栏居中，也不画顶部 0.5dp `dividerLine` 分割线。
     写成 `height(64.dp) + 四周 4dp` 时内容高度一样是 56dp、看着没差，但它登记给 `tabsBackdrop`
     的图层高 64dp，而指示器只有 56dp → 纵向 UV 差约 14%，长按折射的边缘会错位、不贴边（踩过）。
   - **首页顶区也要接**：`HomeScreen.kt` 的内容层 Box 上加 `.barBackdropLayer()` 登记，

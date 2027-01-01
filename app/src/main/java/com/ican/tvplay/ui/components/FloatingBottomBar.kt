@@ -329,14 +329,6 @@ private fun NormalBottomBar(
                 content(::activateTab)
             }
         }
-        // 顶部细分割线：普通安卓底栏的常见边界，直角贴合、不带圆角
-        Box(
-            Modifier
-                .align(Alignment.TopStart)
-                .fillMaxWidth()
-                .height(0.5.dp)
-                .background(MiuixTheme.colorScheme.dividerLine),
-        )
     }
 }
 
