@@ -138,16 +138,11 @@
     静止时 `p = 0` → 指示器只是「浅色黑 10% / 深色白 10%」一层平涂。**不要把 p 写死成 1**，
     那样就是「一直按住」的一帧被冻住（踩过）。因此 `pressFeedbackEnabled = glassActive`：
     关掉液态玻璃时保持无缩放，开着才吃按压。
-  - **纯色底栏指示器按压缩放（2027-01-01 主人最终确认，照 MIUI X `GlassNavigationIndicator`，方案 1 彻底分离）**：只作用于纯色态
-    （非玻璃且非毛玻璃）。**整条底栏只有一层指示器：主 Row 上 `drawWithCache` 里先 `drawPath` 画背景胶囊，再 `drawContent()` 画内容**；
-    tab 内容里选中项直接按 `selected` 着主题色（`LocalFloatingBottomBarSelectedAccent = !glassActive`），
-    **不再有「整格挖空 `ClipOp.Difference` + 叠一层主题色副本 Row」**——那套结构里挖空窗口整格不缩、副本裁切也整格不缩，
-    0.9 缩小后胶囊外那圈会同时露白又画出蓝色内容（「透明边/带指示器颜色的边」，主人反复反馈过）。
-    缩放只作用于 `drawPath(pill)`：`translate(窗口起点) { scale(s, s, pivot = 胶囊中心) { drawPath } }`，`s = plainIndicatorScale`（0.9），
-    图标文字在内容层完全不参与缩放，**绝不要把缩放挂到外层容器**（主人明确否决过图标跟着缩）。
-    按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`，按下到抬手恒为 true）。
-    缩小后四周露出的底栏底色是 0.9 缩放的几何结果；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
-    纯色态高亮语义同 MIUI X：只有 `selected` 那个 tab 变主题色，拖动中不随胶囊位置切换。
+  - **纯色底栏指示器按压缩放 + 跟手高亮（2027-01-01 主人最终确认，照 MIUI X `GlassNavigationIndicator` + 液态玻璃跟手语义）**：非玻璃态（纯色 / 毛玻璃）结构 = 主 Row 底层内容按「0.9 缩放后的胶囊」`ClipOp.Difference` 挖空，上层叠一个指示器 Box（位置随拖动）：里面是①浅蓝背景胶囊（`matchParentSize` + `graphicsLayer{scaleX=scaleY=plainIndicatorScale}` 0.9，毛玻璃态恒 1）②主题色内容副本 Row（`LocalContentColor provides accentColor`、`-progressOffset` 抵消拖动），副本外层用 `drawWithContent` + `clipPath` 裁到**同一个 0.9 缩放胶囊**，副本本身不缩放（图标文字保持原大小，**绝不要把缩放挂到外层把副本一起缩**，主人明确否决过）。
+    挖空窗口、主题色副本裁切边界、背景胶囊三者必须几何完全重合：旧实现挖空/裁切整格不缩、只有胶囊缩 0.9 时，胶囊外那圈露白又画出蓝色副本 →「一圈带指示器颜色的透明边」（主人反复反馈过）；
+    反过来去掉副本、选中项只按 `selected` 着色（曾用 `LocalFloatingBottomBarSelectedAccent`，已删）时拖动中不跟胶囊变色，主人反馈和液态玻璃不一致。
+    按下缩到 0.9 后**整个拖动过程保持 0.9、松手才回弹**（对应 MIUI X `chipPressed = pressedIndex >= 0`）；弹簧用 MIUI X `pressDown`/`pressUp`（0.99/0.15s、0.99/0.3s）。
+    缩小后四周露出的底栏底色是 0.9 缩放的几何结果。胶囊滑到哪格、那格图标文字就变主题色（边缘切到半个图标时胶囊内主题色、外普通色）。
   - 玻璃态那份 `alpha(0)` 的 tab 副本自己也要 `drawBackdrop(vibrancy + blur + lens 24dp)`，
     指示器采样到的才是「已经过玻璃」的图标；另外还有 `InteractiveHighlight` 跟手高光。
   - **液态玻璃那段必须逐行对齐 KernelSU**（`D:\KernelSU-main` 的
