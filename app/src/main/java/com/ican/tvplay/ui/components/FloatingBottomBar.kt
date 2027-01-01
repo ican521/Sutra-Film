@@ -1013,10 +1013,17 @@ fun FloatingBottomBar(
                         val height = indicatorHeightPx.fastRoundToInt()
                             .coerceIn(1, constraints.maxHeight)
                         val placeable = measurable.measure(Constraints.fixed(width, height))
-                        val x = bounds.x.fastRoundToInt().coerceIn(0, constraints.maxWidth - width)
-                        val y = ((constraints.maxHeight - height) / 2).coerceAtLeast(0)
-                        layout(constraints.maxWidth, constraints.maxHeight) {
-                            placeable.place(x, y)
+                        layout(width, height) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                    .graphicsLayer {
+                        val bounds = resolvedIndicatorBounds(totalWidthPx)
+                        val width = bounds.y - bounds.x
+                        translationX = if (isLtr) {
+                            bounds.x
+                        } else {
+                            bounds.x - (totalWidthPx - width)
                         }
                     },
                 ) {
