@@ -5,6 +5,7 @@ package com.ican.tvplay.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -33,6 +34,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -111,6 +113,10 @@ import kotlin.math.sin
 
 /** 液态玻璃开启时，指示器胶囊会把底下的 tab 内容放大一点再折射，和 KernelSU 一致。 */
 val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
+
+// 纯色底栏指示器按压缩放用的 MIUI X 弹簧：按下 0.99/0.15s，松手 0.99/0.30s
+private val PlainIndicatorPressDownSpring = spring<Float>(dampingRatio = 0.99f, stiffness = 1754f)
+private val PlainIndicatorPressUpSpring = spring<Float>(dampingRatio = 0.99f, stiffness = 439f)
 
 // 玻璃边缘的高光：一圈白色 BloomStroke，主光源在上方偏左，副光源在下方
 private val iosIndicatorSpecular: Highlight = Highlight(
@@ -415,6 +421,17 @@ fun FloatingBottomBar(
     var currentIndex by remember { mutableIntStateOf(selectedIndex) }
     val onSelectedUpdated by rememberUpdatedState(onSelected)
 
+    // 纯色态指示器按压反馈：只缩背景胶囊，图标文字不动；一旦开始拖动就恢复整格，避免拖动时四周露边
+    val plainBarMode = !glassActive && !frosted
+    var plainIndicatorPressed by remember { mutableStateOf(false) }
+    var plainIndicatorDragged by remember { mutableStateOf(false) }
+    val plainIndicatorScaled = plainBarMode && plainIndicatorPressed && !plainIndicatorDragged
+    val plainIndicatorScale by animateFloatAsState(
+        targetValue = if (plainIndicatorScaled) 0.9f else 1f,
+        animationSpec = if (plainIndicatorScaled) PlainIndicatorPressDownSpring else PlainIndicatorPressUpSpring,
+        label = "plainBottomBarIndicatorPress",
+    )
+
     fun indexAt(positionX: Float): Int {
         if (tabWidthPx == 0f) return currentIndex
         val horizontalPaddingPx = with(density) { 4.dp.toPx() }
@@ -439,9 +456,13 @@ fun FloatingBottomBar(
                 offset.x in 0f..totalWidthPx
             },
             onDragStarted = { position ->
+                plainIndicatorPressed = true
+                plainIndicatorDragged = false
                 updateValue(indexAt(position.x).toFloat())
             },
             onDragStopped = {
+                plainIndicatorPressed = false
+                plainIndicatorDragged = false
                 val targetIndex = targetValue.roundToInt().coerceIn(0, tabsCount - 1)
                 if (currentIndex != targetIndex) {
                     currentIndex = targetIndex
@@ -453,6 +474,8 @@ fun FloatingBottomBar(
                 }
             },
             onDragCancelled = {
+                plainIndicatorPressed = false
+                plainIndicatorDragged = false
                 updateValue(currentIndex.toFloat())
                 animationScope.launch {
                     offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
@@ -460,6 +483,7 @@ fun FloatingBottomBar(
             },
             onDrag = { _, dragAmount ->
                 if (tabWidthPx > 0f && dragAmount.x != 0f) {
+                    plainIndicatorDragged = true
                     updateValue(
                         (targetValue + dragAmount.x / tabWidthPx * if (isLtr) 1f else -1f)
                             .coerceIn(0f, (tabsCount - 1).toFloat()),
@@ -765,10 +789,20 @@ fun FloatingBottomBar(
                         .width(tabWidthDp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    // 指示器背景：无任何按压缩放，点击、长按都保持原尺寸
+                    // 指示器背景：仅纯色态按压缩放；毛玻璃和液态玻璃保持原尺寸不动
                     Box(
                         Modifier
                             .matchParentSize()
+                            .then(
+                                if (!frosted) {
+                                    Modifier.graphicsLayer {
+                                        scaleX = plainIndicatorScale
+                                        scaleY = plainIndicatorScale
+                                    }
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clip(pillShape)
                             // 关闭毛玻璃：浅色 #E1ECFE（KernelSU 同款视觉），深色主题色 15%
                             .background(plainIndicatorColor, pillShape),
