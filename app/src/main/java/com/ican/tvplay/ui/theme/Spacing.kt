@@ -13,13 +13,16 @@ import top.yukonga.miuix.kmp.utils.getRoundedCorner
 /** 导航栏高度为 0 时的底部兜底间距，避免悬浮元素贴死屏幕底边。 */
 private val FloatingBottomFallbackGap = 20.dp
 
+/** 有系统导航栏 / 手势热区时，悬浮元素在热区上缘之外额外留出的间隙（对齐 KernelSU 底栏的 8dp）。 */
+private val FloatingBottomInsetGap = 8.dp
+
 /**
  * 底部对齐悬浮元素（弹窗 / 胶囊底栏）距屏幕底边的距离：
- * 直接取系统导航栏 / 手势热区高度，让悬浮元素底边始终贴着热区上缘；
+ * 有系统导航栏 / 手势热区时取热区高度 + 8dp（与 KernelSU 悬浮底栏一致）；
  * 导航栏高度为 0 时兜底 20dp。
  */
 fun floatingDialogBottomGap(navigationBar: Dp): Dp =
-    if (navigationBar > 0.dp) navigationBar else FloatingBottomFallbackGap
+    if (navigationBar > 0.dp) navigationBar + FloatingBottomInsetGap else FloatingBottomFallbackGap
 
 /**
  * 全局 UI 间距/圆角规范（所有 Compose 页面强制遵守，禁止硬编码魔法数字）。
