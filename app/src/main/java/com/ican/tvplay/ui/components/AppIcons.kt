@@ -107,6 +107,12 @@ object AppIcons {
         "M6 19h4V5H6z M14 5v14h4V5z",
     )
 
+    // 预览小窗暂停：双竖条由 4dp 收窄到 3dp，视觉重量与播放三角更接近
+    val PauseNarrow: ImageVector = vector(
+        "pause_narrow",
+        "M6.5 19h3V5h-3z M14.5 5v14h3V5z",
+    )
+
     val Check: ImageVector = vector(
         "check",
         "M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z",

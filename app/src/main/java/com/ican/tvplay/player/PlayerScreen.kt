@@ -3715,19 +3715,19 @@ private fun PreviewPlayerArea(
                         desc = "返回",
                         onClick = { onBack() },
                         boxSize = 48.dp,
-                        iconSize = 32.dp,
+                        iconSize = 30.dp,
                         pressCircleSize = 40.dp,
                     )
                     Spacer(modifier = Modifier.weight(1f))
                     // 投屏（fongmi view_control_vod 顶栏右侧 cast）：与返回/播放/全屏共用同一按压圆底组件，
-                    // 图标缩到 20dp 与其它图标的视觉体量平衡；常驻显示，没有可投内容时点了不动作
+                    // 图标 22dp 与其它图标的视觉体量平衡；常驻显示，没有可投内容时点了不动作
                     onCast?.let { cast ->
                         PlayerOverlayIconButton(
                             icon = AppIcons.Cast,
                             desc = "投屏",
                             onClick = cast,
                             boxSize = 48.dp,
-                            iconSize = 20.dp,
+                            iconSize = 22.dp,
                             pressCircleSize = 40.dp,
                         )
                     }
@@ -3747,8 +3747,9 @@ private fun PreviewPlayerArea(
                         .padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
                 ) {
                     // 片头左侧：播放/暂停（40dp 热区 + 24dp 图标，与顶栏图标中心对齐）
+                    // 暂停用收窄竖条版本，视觉重量与播放三角一致
                     MiniSmallBtn(
-                        icon = if (playerState.playing) AppIcons.Pause else AppIcons.Play,
+                        icon = if (playerState.playing) AppIcons.PauseNarrow else AppIcons.Play,
                         desc = if (playerState.playing) "暂停" else "播放",
                         onClick = { onTogglePlay() },
                     )
@@ -3760,6 +3761,7 @@ private fun PreviewPlayerArea(
                         icon = AppIcons.Fullscreen,
                         desc = "全屏",
                         onClick = { onEnterFullscreen() },
+                        iconSize = 26.dp,
                     )
                 }
             }
@@ -5777,13 +5779,13 @@ private fun MiniLargeBtn(icon: ImageVector, desc: String, onClick: () -> Unit, i
 /** 预览小窗底栏小按钮（播放暂停 / 展开全屏）：40dp 热区 + 24dp 白图标，
  *  图标中心与顶栏返回/投屏左右对齐；按压时显示 40dp 圆形半透明深色底 */
 @Composable
-private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit) {
+private fun MiniSmallBtn(icon: ImageVector, desc: String, onClick: () -> Unit, iconSize: Dp = 24.dp) {
     PlayerOverlayIconButton(
         icon = icon,
         desc = desc,
         onClick = onClick,
         boxSize = 40.dp,
-        iconSize = 24.dp,
+        iconSize = iconSize,
         pressCircleSize = 40.dp,
     )
 }
