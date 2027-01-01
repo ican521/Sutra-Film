@@ -538,8 +538,13 @@ fun AppRoot() {
                                     // 命中区跟随图层变换同步放大。
                                     // 底距对齐悬浮胶囊：COUI 原生胶囊底边距导航栏 NavigationBarDistance(8dp)，
                                     // 悬浮胶囊贴导航热区上缘（无导航栏时兜底 20dp），按两者差值平移对齐。
-                                    // 宽度先按 缩放前宽度 = 悬浮胶囊宽 / (60/56) 约束，缩放后即与悬浮胶囊同宽。
-                                    .width(couiBarWidth / COUI_BAR_SCALE)
+                                    // 宽度先按 缩放前宽度约束，缩放后可见胶囊最外层总宽 = 悬浮胶囊宽。
+                                    // FloatingNavigationBar 内部自带 `.padding(horizontal = HorizontalOutSidePadding=16dp)`
+                                    // （缩放前、左右各一份，会吃掉传入宽度 32dp），所以传入宽度要补回这 32dp。
+                                    .width(
+                                        couiBarWidth / COUI_BAR_SCALE +
+                                            FloatingNavigationBarDefaults.HorizontalOutSidePadding * 2f
+                                    )
                                     .graphicsLayer {
                                         val scale = COUI_BAR_SCALE
                                         scaleX = scale
