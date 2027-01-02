@@ -3369,6 +3369,12 @@ private val SUBTITLE_MIME_TYPES = arrayOf(
 )
 
 /**
+ * 平板横屏上半板块（预览小窗 + 右侧信息列）底部向下延伸量：
+ * 右侧信息列高度 = 视频高 + 本值；下方区块（线路/画质/选集）从同一条下缘起算、顶部 0dp。
+ */
+private val LandscapeTopBlockBottomExtra = 16.dp
+
+/**
  * 横版布局（fongmi activity_detail_land + ChangeBounds 联动）：
  * 全部元素以动画中的播放器边界为锚绝对定位——信息列锚视频右缘（放大时被推出屏幕右侧），
  * 线路/选集/简介锚视频下缘（被推出屏幕下缘），缩放全程跟随，无渐隐渐显切换。
@@ -3466,14 +3472,14 @@ private fun LandscapePlayLayout(
         Column(
             modifier = Modifier
                 .offset { IntOffset((playerLeft.value + playerWidth.value).roundToPx(), playerTop.value.roundToPx()) }
-                // 宽 = 视频右侧剩余宽度；高 = 视频高（动画值在布局阶段读取）。
-                // 关键：高度必须收在视频下缘以内。下方通栏从视频底边起、fillMaxWidth 且有不透明底色，
-                // 绘制顺序在本列之后——列若延伸到屏幕底，下半截会被通栏白底整块盖住，
-                // 既看不到文字也不触发省略号（表现为「文字到视频底就没了」）。
+                // 宽 = 视频右侧剩余宽度；高 = 视频高 + 上半板块底部延伸量（动画值在布局阶段读取）。
+                // 关键：高度必须收在上半板块下缘以内（视频下缘再向下 16dp，见 LandscapeTopBlockBottomExtra）。
+                // 下方通栏从同一条下缘起、fillMaxWidth 且有不透明底色，绘制顺序在本列之后——
+                // 列若再往下延伸，下半截会被通栏白底整块盖住，既看不到文字也不触发省略号。
                 // 定高 + 内部滚动：简介展开后靠这一列滚动看完整
                 .layout { measurable, constraints ->
                     val w = (screenWidth - smallPlayerWidth - playerLeft.value).roundToPx()
-                    val h = playerHeight.value.roundToPx()
+                    val h = (playerHeight.value + LandscapeTopBlockBottomExtra).roundToPx()
                     val placeable = measurable.measure(
                         constraints.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h),
                     )
@@ -3511,14 +3517,22 @@ private fun LandscapePlayLayout(
             }
         }
 
-        // 下方区块：锚在视频下缘，高度为视频下方的剩余空间（放大时随视频增高收缩到 0）
+        // 下方区块：锚在上半板块下缘（视频下缘向下延伸 16dp 后的位置），
+        // 高度为屏幕剩余的对应空间（放大时随视频增高收缩到 0）
         Column(
             modifier = Modifier
-                .offset { IntOffset(0, (playerTop.value + playerHeight.value).roundToPx()) }
+                .offset {
+                    IntOffset(
+                        0,
+                        (playerTop.value + playerHeight.value + LandscapeTopBlockBottomExtra).roundToPx(),
+                    )
+                }
                 .fillMaxWidth()
-                // 高度 = 视频下方剩余空间（动画值在布局阶段读取，等价 height()）
+                // 高度 = 上半板块下缘到底部的剩余空间（动画值在布局阶段读取，等价 height()）
                 .layout { measurable, constraints ->
-                    val h = (screenHeight - playerTop.value - playerHeight.value).roundToPx()
+                    val h = (screenHeight - playerTop.value - playerHeight.value - LandscapeTopBlockBottomExtra)
+                        .roundToPx()
+                        .coerceAtLeast(0)
                     val placeable = measurable.measure(constraints.copy(minHeight = h, maxHeight = h))
                     layout(placeable.width, h) { placeable.place(0, 0) }
                 }
@@ -3526,8 +3540,9 @@ private fun LandscapePlayLayout(
                 // 此处显式覆盖主题背景，确保缩回后恢复浅色
                 .background(MiuixTheme.colorScheme.surface)
                 .verticalScroll(rememberScrollState())
-                // 水平边距下放到各 Section 内部（同竖屏信息流的结构性通栏），此处只保留顶部间距
-                .padding(top = com.ican.tvplay.ui.theme.Spacing.videoTitleRowTopGap),
+                // 水平边距下放到各 Section 内部（同竖屏信息流的结构性通栏）；
+                // 顶部不留间距：第一行紧贴上半板块新底边（0dp）
+                .padding(top = 0.dp),
             // 板块主间距与竖屏信息流统一为 sectionSpacing
             verticalArrangement = Arrangement.spacedBy(com.ican.tvplay.ui.theme.Spacing.sectionSpacing),
         ) {
