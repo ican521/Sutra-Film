@@ -17,8 +17,8 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateBounds
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -82,6 +82,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsTopHeight
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -3274,15 +3275,9 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
-        // 详情信息板块（标题+信息+简介）等详情返回时高度会变大：高度用 200ms 平滑过渡，
-        // 下方「线路」「选集」跟着逐帧下移（平移），不再瞬间被顶下去；
-        // clipToBounds：新出现的行在高度尚未撑开时不越界压到下面标题，随展开渐显露出
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clipToBounds()
-                .animateContentSize(animationSpec = tween(DETAIL_HEIGHT_EXPAND_MS)),
-        ) {
+        // 详情信息板块（标题+信息+简介）等详情返回时直接按完整高度占位，不裁切展开；
+        // 下方「线路」「选集」即时让位到位，信息与简介在预留空间内 400ms 渐显
+        Column(modifier = Modifier.fillMaxWidth()) {
             // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
             VideoMetaSection(
                 v = v,
@@ -3355,9 +3350,6 @@ private const val LAND_ZOOM_DURATION_MS = 200
 
 /** 竖屏预览小窗高度随片源比例变化时的过渡时长 */
 private const val PREVIEW_HEIGHT_ANIM_MS = 400
-
-/** 详情信息板块高度展开时长（线路/选集随高度平移让位，保持 200ms 不变） */
-private const val DETAIL_HEIGHT_EXPAND_MS = 200
 
 /** 异步到位内容（详情信息/简介 / 线路 chips / 画质行 / 选集网格）的渐显时长 */
 private const val DETAIL_CONTENT_FADE_IN_MS = 400
@@ -3557,6 +3549,8 @@ private fun LandscapePlayLayout(
 
         // 下方区块：锚在上半板块下缘（视频下缘向下延伸 16dp 后的位置），
         // 高度为屏幕剩余的对应空间（放大时随视频增高收缩到 0）
+        LookaheadScope {
+        val lookaheadScope = this
         Column(
             modifier = Modifier
                 .offset {
@@ -3586,11 +3580,8 @@ private fun LandscapePlayLayout(
         ) {
             if (current != null) {
                 // 线路 + 画质：两行同属一组选项，行间距同「选项→下一个标题」的 16dp
-                // 只横屏：线路 chips 异步到位撑开高度时 400ms 过渡，下方「选集」标题平滑向下平移让位
+                // 线路内容直接按完整高度出现（只淡入，不做高度展开/裁切），选集位置变化由 animateBounds 平移
                 Column(
-                    modifier = Modifier.animateContentSize(
-                        animationSpec = tween(DETAIL_CONTENT_FADE_IN_MS),
-                    ),
                     verticalArrangement = Arrangement.spacedBy(com.ican.tvplay.ui.theme.Spacing.sectionSpacing),
                 ) {
                     LineSection(v = current, lineFlag = lineFlag, onLineChange = onLineChange, horizontalPadding = pageHorizontal)
@@ -3609,10 +3600,15 @@ private fun LandscapePlayLayout(
                     onEpisodeSelect = onEpisodeSelect,
                     onEpisodeReselect = onEnterFullscreen,
                     horizontalPadding = pageHorizontal,
+                    modifier = Modifier.animateBounds(
+                        lookaheadScope = lookaheadScope,
+                        boundsTransform = { _, _ -> tween(DETAIL_CONTENT_FADE_IN_MS) },
+                    ),
                 )
 
                 Spacer(modifier = Modifier.height(60.dp))
             }
+        }
         }
     }
 }
@@ -4538,8 +4534,9 @@ private fun EpisodeSection(
     /** 重复点当前已选中的集：对齐 fongmi shouldEnterFullscreen，直接转全屏、不重解析 */
     onEpisodeReselect: () -> Unit = {},
     horizontalPadding: Dp,
+    modifier: Modifier = Modifier,
 ) {
-    Column {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
