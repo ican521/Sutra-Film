@@ -1050,14 +1050,6 @@ fun PlayerScreen(
             // 详情已就绪（详情页/播放页已完整进入）：恢复刚才为让路而取消的追番检测。
             // 延迟 15s 避开起播缓冲，5 分钟内已检测过的剧不重复拉；下次再进详情会重新让路再恢复
             container.favoriteUpdateChecker.resumeAfterDetail()
-            // 点开即补刷这部收藏的集数：复用当前详情已加载的选集算集数，不再发第二次详情请求；
-            // 站点与收藏记录不一致时 checker 内部不回写。收藏副标题集数不随追更开关关闭。
-            val refreshSiteKey = Players.cachedVideo?.takeIf { it.video.id == videoId }?.siteKey.orEmpty()
-            container.favoriteUpdateChecker.refreshFavoriteOnce(
-                videoId,
-                refreshSiteKey,
-                com.ican.tvplay.data.EpisodeNumber.latest(v),
-            )
             val history = savedHistory
             // 恢复上次所选线路：调用方未指定线路（搜索页等）或指定的线路在新详情中不存在时，
             // 用历史记录的 lineFlag 兜底；都没有才落回首条线路。
@@ -1101,6 +1093,18 @@ fun PlayerScreen(
             historyLoaded = true
         }
         initialized = true
+        // 点开即补刷这部收藏的集数：复用当前详情已加载的选集算集数，不再发第二次详情请求；
+        // 站点与收藏记录不一致时 checker 内部不回写。收藏副标题集数不随追更开关关闭。
+        // 必须放在 video/episodeIndex/lineFlag 全部落定之后：refreshFavoriteOnce 内有 IO 挂起点，
+        // 放在 video=v 与历史恢复之间会让选集先以默认第 0 集画一帧、再跳到历史集（选集闪烁）。
+        if (v != null) {
+            val refreshSiteKey = Players.cachedVideo?.takeIf { it.video.id == videoId }?.siteKey.orEmpty()
+            container.favoriteUpdateChecker.refreshFavoriteOnce(
+                videoId,
+                refreshSiteKey,
+                com.ican.tvplay.data.EpisodeNumber.latest(v),
+            )
+        }
     }
 
     // ---- 播放失败自动切换（fongmi VodFallbackPolicy：先换线路，再换站源） ----
