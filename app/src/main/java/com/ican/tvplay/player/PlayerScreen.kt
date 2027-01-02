@@ -3288,7 +3288,6 @@ private fun DetailInfoColumn(
                 v = v,
                 lineFlag = lineFlag,
                 infoReady = detailReady,
-                revealDelayMs = DETAIL_CONTENT_FADE_IN_MS,
                 modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
                 metaTopPadding = Spacing.videoTitleToMetaGap,
             )
@@ -3299,11 +3298,10 @@ private fun DetailInfoColumn(
             if (detailReady && visibleDescription(v).isNotEmpty()) {
                 Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
             }
-            // 常驻组合：无简介时自身不渲染；就绪后先让高度展开带动线路/选集平移，再渐显简介
+            // 常驻组合：无简介时自身不渲染；就绪后与高度展开/线路选集平移同步渐显，不延迟
             DescriptionSection(
                 v = v,
                 revealReady = detailReady,
-                revealDelayMs = DETAIL_CONTENT_FADE_IN_MS,
                 modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
             )
         }
@@ -3936,8 +3934,6 @@ private fun VideoMetaSection(
     lineFlag: String,
     /** 完整详情是否已就绪：标题始终即时显示；站源/年份/地区/类型/更新至X集/演职员整块渐显 */
     infoReady: Boolean,
-    /** 渐显延迟（竖屏先让高度展开带动线路/选集平移，再开始渐显） */
-    revealDelayMs: Int = 0,
     modifier: Modifier = Modifier,
     // 标题行 → 下方信息行的间距：竖屏补 8dp（收藏钮缩 32dp 后需恢复呼吸感）；
     // 横屏 0（横屏标题顶部需与小窗顶对齐，仅标题下方要呼吸感，由 metaTopPadding 提供）
@@ -4039,9 +4035,9 @@ private fun VideoMetaSection(
         }
 
         // 标题下方整块（含站源、更新备注、年份/地区/类型、演职员）等详情返回后才渐显：
-        // 详情未就绪时不参与组合、不占高度（加载期不留空白间隙），就绪后 0→1 渐显一次；标题不参与。
-        // 竖屏由调用方传 revealDelayMs=DETAIL_CONTENT_FADE_IN_MS：等高度展开把线路/选集推下去后再渐显
-        val infoAlpha = rememberAsyncRevealAlpha(infoReady, revealDelayMs)
+        // 详情未就绪时不参与组合、不占高度（加载期不留空白间隙），就绪后立刻 0→1 渐显一次；标题不参与。
+        // 不延迟渐显：高度展开让线路/选集平移让位与信息渐显同起同落
+        val infoAlpha = rememberAsyncRevealAlpha(infoReady)
         if (infoReady && (remark.isNotBlank() || detailItems.isNotEmpty() ||
             directorText.isNotBlank() || actorText.isNotBlank())
         ) {
@@ -4310,17 +4306,14 @@ private fun BloomDot(spec: BloomDotSpec, beat: Int, density: Density) {
  * - 仅在 false→true（数据等一会才到位）时 0→1 渐显一次，之后状态变化不重复播放。
  */
 @Composable
-private fun rememberAsyncRevealAlpha(ready: Boolean, delayMillis: Int = 0): Float {
+private fun rememberAsyncRevealAlpha(ready: Boolean): Float {
     val alpha = remember { Animatable(if (ready) 1f else 0f) }
     val started = remember { mutableStateOf(ready) }
     LaunchedEffect(ready) {
         if (ready && !started.value) {
             started.value = true
             alpha.snapTo(0f)
-            alpha.animateTo(
-                1f,
-                tween(DETAIL_CONTENT_FADE_IN_MS, delayMillis = delayMillis),
-            )
+            alpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
         }
     }
     return alpha.value
@@ -4811,15 +4804,13 @@ private fun DescriptionSection(
     v: Video,
     /** 完整详情是否已就绪：就绪后简介与详情信息板块一起渐显 */
     revealReady: Boolean,
-    /** 渐显延迟（竖屏等线路/选集平移完再渐显简介） */
-    revealDelayMs: Int = 0,
     modifier: Modifier = Modifier,
     collapsedLines: Int = 3,
     expandedMaxLines: Int? = null,
 ) {
     val descriptionText = visibleDescription(v)
-    // 必须在空简介/未就绪提前 return 之前创建渐显状态：就绪前不占高度，就绪后 0→1 渐显
-    val descriptionAlpha = rememberAsyncRevealAlpha(revealReady, revealDelayMs)
+    // 必须在空简介/未就绪提前 return 之前创建渐显状态：就绪前不占高度，就绪后立刻 0→1 渐显
+    val descriptionAlpha = rememberAsyncRevealAlpha(revealReady)
     // 对齐 fongmi setText(mBinding.content)：vod_content 为空时整块「简介」隐藏，
     // 不展示「暂无简介」占位（音乐站源详情不返回简介，FM 上就只剩标题/演员/选集）；
     // 详情未就绪时同样不渲染，避免以 α=0 占着行高在标题下方留出空白
