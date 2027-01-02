@@ -3281,7 +3281,7 @@ private fun DetailInfoColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .clipToBounds()
-                .animateContentSize(animationSpec = tween(DETAIL_CONTENT_FADE_IN_MS)),
+                .animateContentSize(animationSpec = tween(DETAIL_HEIGHT_EXPAND_MS)),
         ) {
             // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
             VideoMetaSection(
@@ -3353,11 +3353,14 @@ private const val LAND_PLAYER_WIDTH_FRACTION = 0.38f
 /** 小窗↔全屏放大/缩回动画时长（横屏/竖屏缩放共用，对齐项目内进出场 200ms） */
 private const val LAND_ZOOM_DURATION_MS = 200
 
-/** 竖屏预览小窗高度随片源比例变化时的过渡时长（对齐项目内控制层/侧栏的 200ms，不再用 fongmi 的 300ms） */
-private const val PREVIEW_HEIGHT_ANIM_MS = 200
+/** 竖屏预览小窗高度随片源比例变化时的过渡时长 */
+private const val PREVIEW_HEIGHT_ANIM_MS = 400
 
-/** 异步到位内容（线路 chips / 画质行 / 选集网格）的渐显时长：200ms，对齐项目内其他显隐动画 */
-private const val DETAIL_CONTENT_FADE_IN_MS = 200
+/** 详情信息板块高度展开时长（线路/选集随高度平移让位，保持 200ms 不变） */
+private const val DETAIL_HEIGHT_EXPAND_MS = 200
+
+/** 异步到位内容（详情信息/简介 / 线路 chips / 画质行 / 选集网格）的渐显时长 */
+private const val DETAIL_CONTENT_FADE_IN_MS = 400
 
 /**
  * 状态栏高度（Dp）。直接读窗口度量里的 statusBar inset：组合期同步可用，
