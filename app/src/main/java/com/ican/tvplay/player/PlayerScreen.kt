@@ -3279,10 +3279,11 @@ private fun DetailInfoColumn(
                 v = v,
                 modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
             )
-
-            // 简介 → 线路：统一走板块主间距（选项→下一个标题 16dp）
-            Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
         }
+
+        // 简介（或加载中暂无简介）→ 线路：统一走板块主间距（选项→下一个标题 16dp），
+        // 简介隐藏时也要保留，避免「线路」标题紧贴上方标题/信息行
+        Spacer(modifier = Modifier.height(Spacing.sectionSpacing))
 
         // 线路（标题↔chips 的次间距在组件内部）
         LineSection(

@@ -635,3 +635,6 @@ es/drawable-nodpi/xianqi_static.png + Image(painterResource(...))，点击/长�
 - miuix 依赖保持 0.9.4 不升级（0.9.5-rc08 要 Kotlin 2.5/Compose foundation 1.13，还删掉了 `blur.highlight.*` 液态玻璃 API）。0.9.5 图标是 `VariableSymbol`（Base91 编码 TrueType 轮廓 + gvar 变重数据），按官方 `SymbolOutline.kt` 算法离线解码成静态 `ImageVector` 写进 `AppIcons.kt`（`symbolVector`，视口 1330×1330，wght=330 Regular，与官方 `toImageVector()` 等效）。
 - 替换规则：原本镂空→官方镂空版、原本填充→官方填充版：`HomeOutline`=Symbol.Home、`HomeFill`=Symbol.HomeFill、`HistoryOutline`=Symbol.Clock、`HistoryFill`=Symbol.ClockFill、`ContactsOutline`=Symbol.Contacts、`ContactsFill`=Symbol.ContactsFill。ColorOS 17 底栏首页/历史/合并我的按未选中镂空、选中填充切换；悬浮胶囊与普通底栏首页用 `AppIcons.HomeFill`、合并我的用 `AppIcons.ContactsFill`、历史用 `AppIcons.HistoryFill`。**收藏爱心不换 0.9.5**：`AppIcons.Favorite`/`FavoriteBorder` 保留 Miuix 0.9.4 `Normal.FavoritesFill`/`Normal.Favorites`，播放详情页/音乐页、悬浮胶囊/普通底栏及 ColorOS 17 底栏（未选中镂空、选中填充）都用这两枚 0.9.4 爱心（ColorOS 17 收藏不再用 COUI Favorites）。设置仍用 COUI 原生图标。不要再为此升级 miuix。
 
+
+### 播放页竖屏信息流线路前间距（2027-01-02）
+- `PlayerScreen.kt` 的 `DetailInfoColumn`：简介块隐藏（详情未加载完/无简介）时也要在「线路」前保留 `Spacing.sectionSpacing`（16dp），与「线路→选集」同档，避免「线路」标题紧贴上方标题信息行。
