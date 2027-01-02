@@ -3275,8 +3275,14 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
+        // 竖屏内容放进独立 LookaheadScope（在滚动容器内，避免滚动位移触发位置动画）：
+        // 详情返回时上方板块直接完整占位，线路/选集用 animateBounds 从旧位置 400ms 平滑下移
+        LookaheadScope {
+        val detailLookaheadScope = this
+        Column(modifier = Modifier.fillMaxWidth()) {
+
         // 详情信息板块（标题+信息+简介）等详情返回时直接按完整高度占位，不裁切展开；
-        // 下方「线路」「选集」即时让位到位，信息与简介在预留空间内 400ms 渐显
+        // 下方「线路」「选集」通过 animateBounds 400ms 平移让位，信息与简介在预留空间内 400ms 渐显
         Column(modifier = Modifier.fillMaxWidth()) {
             // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
             VideoMetaSection(
@@ -3311,6 +3317,10 @@ private fun DetailInfoColumn(
             lineFlag = lineFlag,
             onLineChange = onLineChange,
             horizontalPadding = pageHorizontalPadding(),
+            modifier = Modifier.animateBounds(
+                lookaheadScope = detailLookaheadScope,
+                boundsTransform = { _, _ -> tween(DETAIL_CONTENT_FADE_IN_MS) },
+            ),
         )
 
         // 画质：与线路同属一组选项行（fongmi activity_video.xml 里 flag 与 quality 两行间距 16dp，
@@ -3334,9 +3344,15 @@ private fun DetailInfoColumn(
             onEpisodeSelect = onEpisodeSelect,
             onEpisodeReselect = onEpisodeReselect,
             horizontalPadding = pageHorizontalPadding(),
+            modifier = Modifier.animateBounds(
+                lookaheadScope = detailLookaheadScope,
+                boundsTransform = { _, _ -> tween(DETAIL_CONTENT_FADE_IN_MS) },
+            ),
         )
 
         Spacer(modifier = Modifier.height(60.dp))
+        }
+        }
     }
 }
 
@@ -4334,6 +4350,7 @@ private fun LineSection(
     lineFlag: String,
     onLineChange: (String) -> Unit,
     horizontalPadding: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val darkMode = LocalDarkTheme.current
     // 当前选中线路在列表中的索引
@@ -4371,7 +4388,7 @@ private fun LineSection(
             }
         }
     }
-    Column {
+    Column(modifier = modifier) {
         Text(
             text = "线路",
             style = MaterialTheme.typography.titleMedium,
