@@ -3263,6 +3263,12 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
+        // 详情异步返回后标题+信息+简介整块才出现：200ms 渐显一次（进页时 current 为空，该块不参与组合）
+        val infoAlpha = remember { Animatable(0f) }
+        LaunchedEffect(Unit) {
+            infoAlpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
+        }
+        Column(modifier = Modifier.alpha(infoAlpha.value)) {
         // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
         VideoMetaSection(
             v = v,
@@ -3279,6 +3285,7 @@ private fun DetailInfoColumn(
                 v = v,
                 modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
             )
+        }
         }
 
         // 简介（或加载中暂无简介）→ 线路：统一走板块主间距（选项→下一个标题 16dp），
@@ -3507,7 +3514,13 @@ private fun LandscapePlayLayout(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (current != null) {
+                // 详情异步返回后右侧信息列整块才出现：200ms 渐显一次
+                val infoAlpha = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    infoAlpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
+                }
                 Column(
+                    modifier = Modifier.alpha(infoAlpha.value),
                     verticalArrangement = Arrangement.spacedBy(
                         com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     ),
