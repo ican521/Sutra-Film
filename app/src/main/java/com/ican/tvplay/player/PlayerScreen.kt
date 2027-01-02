@@ -4561,8 +4561,10 @@ private fun EpisodeGridInline(
             (currentIndex / itemCount).coerceIn(0, pageCount - 1)
         } else 0
 
-        val pagerState = rememberPagerState(initialPage = currentPage, pageCount = { pageCount })
-        val tabListState = rememberLazyListState(initialFirstVisibleItemIndex = currentPage)
+        // 选集从「空（详情加载中）」变为就绪时重建分页状态：否则加载期记住的 initialPage=0
+        // 会先画一帧第一页，再靠下面的 LaunchedEffect 跳到历史集所在页（首帧闪第一页选集）。
+        val pagerState = key(episodes) { rememberPagerState(initialPage = currentPage, pageCount = { pageCount }) }
+        val tabListState = key(episodes) { rememberLazyListState(initialFirstVisibleItemIndex = currentPage) }
         val scope = rememberCoroutineScope()
 
         // 切集/换线路后当前页变化：pager 与 Tab 跟过去（无动画，避免抢用户正在做的翻页）
