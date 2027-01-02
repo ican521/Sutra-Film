@@ -3586,7 +3586,13 @@ private fun LandscapePlayLayout(
         ) {
             if (current != null) {
                 // 线路 + 画质：两行同属一组选项，行间距同「选项→下一个标题」的 16dp
-                Column(verticalArrangement = Arrangement.spacedBy(com.ican.tvplay.ui.theme.Spacing.sectionSpacing)) {
+                // 只横屏：线路 chips 异步到位撑开高度时 400ms 过渡，下方「选集」标题平滑向下平移让位
+                Column(
+                    modifier = Modifier.animateContentSize(
+                        animationSpec = tween(DETAIL_CONTENT_FADE_IN_MS),
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(com.ican.tvplay.ui.theme.Spacing.sectionSpacing),
+                ) {
                     LineSection(v = current, lineFlag = lineFlag, onLineChange = onLineChange, horizontalPadding = pageHorizontal)
                     if (qualities.size > 1) {
                         QualityRow(
