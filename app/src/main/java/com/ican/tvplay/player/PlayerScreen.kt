@@ -428,6 +428,8 @@ fun PlayerScreen(
     // 撑高小窗、再缩回 16:9 来回跳两帧。
     var episodeIndex by remember { mutableIntStateOf(startEpisode) }
     var initialized by remember { mutableStateOf(false) }
+    // 完整详情（标题下方的站源/年份/地区/类型/更新至X集/简介等）已就绪：用于整块渐显
+    var detailReady by remember { mutableStateOf(false) }
     // 本地历史读取完成前禁止写历史：慢站源进页要异步拉详情（几秒到十几秒），
     // 这期间 episodeIndex/openingMs 还是默认值，周期保存/开播锚点/退出保存
     // 会用「第 0 集 + 进度 0 + 片头 0」把旧记录整条覆盖，表现为续播丢失
@@ -905,6 +907,7 @@ fun PlayerScreen(
             // 状态直接来自存活播放上下文（等价于历史已就绪），允许继续落库
             historyLoaded = true
             playbackStarted = true
+            detailReady = true
             return@LaunchedEffect
         }
         // 开新片：把播放器实例里上一部片的画面比例退回 16:9（播放器全局复用，不清的话
@@ -1047,6 +1050,7 @@ fun PlayerScreen(
             )
         }
         if (v != null) {
+            detailReady = true
             // 详情已就绪（详情页/播放页已完整进入）：恢复刚才为让路而取消的追番检测。
             // 延迟 15s 避开起播缓冲，5 分钟内已检测过的剧不重复拉；下次再进详情会重新让路再恢复
             container.favoriteUpdateChecker.resumeAfterDetail()
@@ -2904,6 +2908,7 @@ fun PlayerScreen(
             // 信息列/下方区块锚定动画中的播放器边界，随缩放一起滑出滑入（ChangeBounds 效果）
             LandscapePlayLayout(
                 current = current,
+                detailReady = detailReady,
                 episodeIndex = episodeIndex,
                 lineEpisodes = lineEpisodes,
                 // 传入解析后的实际播放线路：进入播放页未手动点选时 lineFlag 可能为空，
@@ -2952,6 +2957,7 @@ fun PlayerScreen(
         // 竖屏手机 / 退全屏旋转过渡期：统一竖屏布局
         PortraitPlayLayout(
             current = current,
+            detailReady = detailReady,
             episodeIndex = episodeIndex,
             lineEpisodes = lineEpisodes,
             // 同 LandscapePlayLayout：解析后的实际播放线路，保证初始就有选中高亮
@@ -3067,6 +3073,7 @@ fun PlayerScreen(
 @Composable
 private fun PortraitPlayLayout(
     current: Video?,
+    detailReady: Boolean,
     episodeIndex: Int,
     lineEpisodes: List<Episode>,
     lineFlag: String,
@@ -3189,6 +3196,7 @@ private fun PortraitPlayLayout(
             DetailInfoColumn(
                 modifier = Modifier.fillMaxSize(),
                 current = current,
+                detailReady = detailReady,
                 lineFlag = lineFlag,
                 qualities = qualities,
                 qualityPosition = qualityPosition,
@@ -3204,6 +3212,7 @@ private fun PortraitPlayLayout(
         DetailInfoColumn(
             modifier = Modifier.weight(1f),
             current = current,
+            detailReady = detailReady,
             lineFlag = lineFlag,
             qualities = qualities,
             qualityPosition = qualityPosition,
@@ -3244,6 +3253,7 @@ private fun PortraitPlayLayout(
 private fun DetailInfoColumn(
     modifier: Modifier,
     current: Video?,
+    detailReady: Boolean,
     lineFlag: String,
     qualities: List<com.ican.tvplay.data.remote.PlayQuality>,
     qualityPosition: Int,
@@ -3263,16 +3273,11 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
-        // 详情异步返回后标题+信息+简介整块才出现：200ms 渐显一次（进页时 current 为空，该块不参与组合）
-        val infoAlpha = remember { Animatable(0f) }
-        LaunchedEffect(Unit) {
-            infoAlpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
-        }
-        Column(modifier = Modifier.alpha(infoAlpha.value)) {
         // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
         VideoMetaSection(
             v = v,
             lineFlag = lineFlag,
+            infoReady = detailReady,
             modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
             metaTopPadding = Spacing.videoTitleToMetaGap,
         )
@@ -3281,12 +3286,13 @@ private fun DetailInfoColumn(
         // 站源没给简介、或简介只是重复了标题/专辑名（音乐站源）时整块连同上下间距一起隐藏
         if (visibleDescription(v).isNotEmpty()) {
             Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
-            DescriptionSection(
-                v = v,
-                modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
-            )
         }
-        }
+        // 常驻组合：无简介时自身不渲染；详情就绪后与信息板块一起 200ms 渐显
+        DescriptionSection(
+            v = v,
+            revealReady = detailReady,
+            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+        )
 
         // 简介（或加载中暂无简介）→ 线路：统一走板块主间距（选项→下一个标题 16dp），
         // 简介隐藏时也要保留，避免「线路」标题紧贴上方标题/信息行
@@ -3398,6 +3404,7 @@ private val LandscapeTopBlockBottomExtra = 16.dp
 @Composable
 private fun LandscapePlayLayout(
     current: Video?,
+    detailReady: Boolean,
     episodeIndex: Int,
     lineEpisodes: List<Episode>,
     lineFlag: String,
@@ -3514,13 +3521,7 @@ private fun LandscapePlayLayout(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (current != null) {
-                // 详情异步返回后右侧信息列整块才出现：200ms 渐显一次
-                val infoAlpha = remember { Animatable(0f) }
-                LaunchedEffect(Unit) {
-                    infoAlpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
-                }
                 Column(
-                    modifier = Modifier.alpha(infoAlpha.value),
                     verticalArrangement = Arrangement.spacedBy(
                         com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     ),
@@ -3529,11 +3530,12 @@ private fun LandscapePlayLayout(
                     VideoMetaSection(
                         v = current,
                         lineFlag = lineFlag,
+                        infoReady = detailReady,
                         metaTopPadding = com.ican.tvplay.ui.theme.Spacing.videoTitleToMetaGap,
                     )
                     // 简介：默认折叠 3 行、末尾「…」；点整段展开/收起（无按压特效）。
                     // 展开后整段显示、靠信息列的 verticalScroll 滚动，所以不传 expandedMaxLines
-                    DescriptionSection(v = current, collapsedLines = 3)
+                    DescriptionSection(v = current, revealReady = detailReady, collapsedLines = 3)
                 }
             }
         }
@@ -3918,6 +3920,8 @@ private fun buildClickableText(text: String): String {
 private fun VideoMetaSection(
     v: Video,
     lineFlag: String,
+    /** 完整详情是否已就绪：标题始终即时显示；站源/年份/地区/类型/更新至X集/演职员整块渐显 */
+    infoReady: Boolean,
     modifier: Modifier = Modifier,
     // 标题行 → 下方信息行的间距：竖屏补 8dp（收藏钮缩 32dp 后需恢复呼吸感）；
     // 横屏 0（横屏标题顶部需与小窗顶对齐，仅标题下方要呼吸感，由 metaTopPadding 提供）
@@ -4017,10 +4021,16 @@ private fun VideoMetaSection(
             categoryText?.let { add(it) }
         }
 
+        // 标题下方整块（含站源、更新备注、年份/地区/类型、演职员）等详情返回后才渐显：
+        // 详情未就绪时整块隐藏（α=0，不显示站源），就绪后 200ms 0→1 渐显一次；标题不参与
+        val infoAlpha = rememberAsyncRevealAlpha(infoReady)
         if (remark.isNotBlank() || detailItems.isNotEmpty() ||
             directorText.isNotBlank() || actorText.isNotBlank()
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap)) {
+            Column(
+                modifier = Modifier.alpha(infoAlpha),
+                verticalArrangement = Arrangement.spacedBy(Spacing.videoTitleToMetaGap),
+            ) {
                 // 第一行：更新备注单独一行（更新至第X集 / 已完结）
                 if (remark.isNotBlank()) {
                     Text(
@@ -4277,12 +4287,12 @@ private fun BloomDot(spec: BloomDotSpec, beat: Int, density: Density) {
 
 /** 线路区块（fongmi: detail_flag）：横向滚动 chips */
 /**
- * 异步入位内容的渐显修饰符（200ms）：
- * - 首帧 [ready] 已为 true（进页即有的缓存数据）：直接 α=1，不做动画；
- * - 仅在 false→true（数据等一会才到位）时 0→1 渐显一次，之后切线路/切集等变化不重复播放。
+ * 异步到位内容的渐显透明度（200ms）：
+ * - 首帧 [ready] 已为 true（进页即有的数据）：直接 1，不做动画；
+ * - 仅在 false→true（数据等一会才到位）时 0→1 渐显一次，之后状态变化不重复播放。
  */
 @Composable
-private fun Modifier.asyncContentFadeIn(ready: Boolean): Modifier {
+private fun rememberAsyncRevealAlpha(ready: Boolean): Float {
     val alpha = remember { Animatable(if (ready) 1f else 0f) }
     val started = remember { mutableStateOf(ready) }
     LaunchedEffect(ready) {
@@ -4292,8 +4302,12 @@ private fun Modifier.asyncContentFadeIn(ready: Boolean): Modifier {
             alpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
         }
     }
-    return this.alpha(alpha.value)
+    return alpha.value
 }
+
+@Composable
+private fun Modifier.asyncContentFadeIn(ready: Boolean): Modifier =
+    this.alpha(rememberAsyncRevealAlpha(ready))
 
 @Composable
 private fun LineSection(
@@ -4774,11 +4788,15 @@ private fun Activity?.restoreDefaultOrientation() {
 @Composable
 private fun DescriptionSection(
     v: Video,
+    /** 完整详情是否已就绪：就绪后简介与详情信息板块一起 200ms 渐显 */
+    revealReady: Boolean,
     modifier: Modifier = Modifier,
     collapsedLines: Int = 3,
     expandedMaxLines: Int? = null,
 ) {
     val descriptionText = visibleDescription(v)
+    // 必须在空简介提前 return 之前创建渐显状态：详情未就绪时先以 α=0 挂载，就绪后才有 0→1
+    val descriptionAlpha = rememberAsyncRevealAlpha(revealReady)
     // 对齐 fongmi setText(mBinding.content)：vod_content 为空时整块「简介」隐藏，
     // 不展示「暂无简介」占位（音乐站源详情不返回简介，FM 上就只剩标题/演员/选集）
     if (descriptionText.isEmpty()) return
@@ -4793,7 +4811,7 @@ private fun DescriptionSection(
         overflow = TextOverflow.Ellipsis,
         onTextLayout = { overflows = it.hasVisualOverflow },
         // 点整段文字展开/收起，**不带任何按压特效**（indication = null）
-        modifier = modifier.clickable(
+        modifier = modifier.alpha(descriptionAlpha).clickable(
             interactionSource = remember { MutableInteractionSource() },
             indication = null,
             enabled = expanded || overflows,
