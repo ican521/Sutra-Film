@@ -18,6 +18,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -3273,26 +3274,36 @@ private fun DetailInfoColumn(
     ) {
         val v = current ?: return@Column
 
-        // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
-        VideoMetaSection(
-            v = v,
-            lineFlag = lineFlag,
-            infoReady = detailReady,
-            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
-            metaTopPadding = Spacing.videoTitleToMetaGap,
-        )
+        // 详情信息板块（标题+信息+简介）等详情返回时高度会变大：高度用 200ms 平滑过渡，
+        // 下方「线路」「选集」跟着逐帧下移（平移），不再瞬间被顶下去；
+        // clipToBounds：新出现的行在高度尚未撑开时不越界压到下面标题，随展开渐显露出
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .animateContentSize(animationSpec = tween(DETAIL_CONTENT_FADE_IN_MS)),
+        ) {
+            // 标题+收藏 / 站源·年份·地区·类型·更新至第X集 一行（标题↔信息行的次间距在组件内部）
+            VideoMetaSection(
+                v = v,
+                lineFlag = lineFlag,
+                infoReady = detailReady,
+                modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+                metaTopPadding = Spacing.videoTitleToMetaGap,
+            )
 
-        // 简介紧跟信息行下方（无「简介」标题，默认 2 行、点击展开/收起）；
-        // 站源没给简介、或简介只是重复了标题/专辑名（音乐站源）时整块连同上下间距一起隐藏
-        if (visibleDescription(v).isNotEmpty()) {
-            Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
+            // 简介紧跟信息行下方（无「简介」标题，默认 2 行、点击展开/收起）；
+            // 站源没给简介、或简介只是重复了标题/专辑名（音乐站源）时整块连同上下间距一起隐藏
+            if (visibleDescription(v).isNotEmpty()) {
+                Spacer(modifier = Modifier.height(Spacing.videoTitleToMetaGap))
+            }
+            // 常驻组合：无简介时自身不渲染；详情就绪后与信息板块一起 200ms 渐显
+            DescriptionSection(
+                v = v,
+                revealReady = detailReady,
+                modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
+            )
         }
-        // 常驻组合：无简介时自身不渲染；详情就绪后与信息板块一起 200ms 渐显
-        DescriptionSection(
-            v = v,
-            revealReady = detailReady,
-            modifier = Modifier.padding(horizontal = pageHorizontalPadding()),
-        )
 
         // 简介（或加载中暂无简介）→ 线路：统一走板块主间距（选项→下一个标题 16dp），
         // 简介隐藏时也要保留，避免「线路」标题紧贴上方标题/信息行
