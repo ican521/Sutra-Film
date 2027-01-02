@@ -3331,6 +3331,9 @@ private const val LAND_ZOOM_DURATION_MS = 200
 /** 竖屏预览小窗高度随片源比例变化时的过渡时长（对齐项目内控制层/侧栏的 200ms，不再用 fongmi 的 300ms） */
 private const val PREVIEW_HEIGHT_ANIM_MS = 200
 
+/** 异步到位内容（线路 chips / 画质行 / 选集网格）的渐显时长：200ms，对齐项目内其他显隐动画 */
+private const val DETAIL_CONTENT_FADE_IN_MS = 200
+
 /**
  * 状态栏高度（Dp）。直接读窗口度量里的 statusBar inset：组合期同步可用，
  * 与系统栏可见性无关（全屏隐藏状态栏也不影响），值本该恒定。
@@ -4260,6 +4263,25 @@ private fun BloomDot(spec: BloomDotSpec, beat: Int, density: Density) {
 }
 
 /** 线路区块（fongmi: detail_flag）：横向滚动 chips */
+/**
+ * 异步入位内容的渐显修饰符（200ms）：
+ * - 首帧 [ready] 已为 true（进页即有的缓存数据）：直接 α=1，不做动画；
+ * - 仅在 false→true（数据等一会才到位）时 0→1 渐显一次，之后切线路/切集等变化不重复播放。
+ */
+@Composable
+private fun Modifier.asyncContentFadeIn(ready: Boolean): Modifier {
+    val alpha = remember { Animatable(if (ready) 1f else 0f) }
+    val started = remember { mutableStateOf(ready) }
+    LaunchedEffect(ready) {
+        if (ready && !started.value) {
+            started.value = true
+            alpha.snapTo(0f)
+            alpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
+        }
+    }
+    return this.alpha(alpha.value)
+}
+
 @Composable
 private fun LineSection(
     v: Video,
@@ -4318,6 +4340,9 @@ private fun LineSection(
         state = listState,
         contentPadding = PaddingValues(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.spacedBy(Spacing.dialogItemGap),
+        // 异步到位的线路 chips 渐显：首帧已有线路（缓存详情）直接显示不动画；
+        // 等详情加载后才出现的才 200ms 渐显一次，「线路」标题不参与
+        modifier = Modifier.asyncContentFadeIn(ready = v.playSources.isNotEmpty()),
     ) {
         items(v.playSources, key = { it.flag }, contentType = { "line" }) { source ->
             val selected = source.flag == lineFlag
@@ -4397,7 +4422,12 @@ private fun QualityRow(
             }
         }
     }
-    Column {
+    // 画质行只在播放解析返回多条画质后才出现（条件组合首次进入）：整行 200ms 渐显
+    val appearAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appearAlpha.animateTo(1f, tween(DETAIL_CONTENT_FADE_IN_MS))
+    }
+    Column(modifier = Modifier.alpha(appearAlpha.value)) {
         Text(
             text = "画质",
             style = MaterialTheme.typography.titleMedium,
@@ -4512,7 +4542,9 @@ private fun EpisodeGridInline(
         with(density) { textMeasurer.measure("国", chipTextStyle).size.height.toDp() }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+    // 异步就绪的选集内容（分页 Tab + 网格）渐显：首帧已有选集直接显示不动画；
+    // 加载完成后才出现的 200ms 渐显一次，「选集」标题不参与
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().asyncContentFadeIn(ready = episodes.isNotEmpty())) {
         // 网格可用宽度 = 页面宽 − 左右页面基准线（与线路 chip 同一基准）
         val gridWidth = (maxWidth - horizontalPadding * 2).coerceAtLeast(80.dp)
         // 单个 chip 最小宽 = 文字宽 + 左右各 12dp 内边距 + 8dp 余量（选中加粗、字体渲染差异）
